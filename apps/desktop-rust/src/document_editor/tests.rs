@@ -644,6 +644,33 @@ mod ui {
         })
     }
     #[gpui_kit::test]
+    fn appearance_reflows_content_without_editing_the_document(cx: &mut TestAppContext) {
+        let source = "# 标题\n\n正文 hello 🦀";
+        let (handle, editor) = open(cx, source);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let revision = editor.read(cx).view_revision;
+            let mut preferences = anynote_core::workspace::Preferences::default();
+            preferences.body_font_size = 22.;
+            preferences.wide_body = true;
+            preferences.show_word_count = false;
+            editor.update(cx, |editor, cx| editor.apply_preferences(&preferences, cx));
+            window.render_frame(cx);
+            let view = editor.read(cx);
+            assert!(view.view_revision > revision);
+            assert_eq!(view.body_width(), rems(64.));
+            assert_eq!(view.source(), source);
+            assert_eq!(view.undo_steps(), 0);
+            assert_eq!(view.word_count, 10);
+            assert!(!view.appearance.show_word_count);
+            assert!(!view.geometry.borrow().leaves.is_empty());
+            assert!(view.caret_bounds(window).is_some());
+            window.remove_window();
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
     fn task_card_completion_tracks_checkbox_and_undo(cx: &mut TestAppContext) {
         use gpui_kit::test::TestQueryExt;
         let (handle, editor) = open(cx, "- [x] 第一项\n- [ ] 第二项\n- [ ] 第三项");

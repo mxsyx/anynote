@@ -293,38 +293,8 @@ impl Workspace {
             )
     }
 
-    fn shortcuts(&self, window: &mut Window, cx: &mut Context<Self>) {
-        window.open_dialog(cx, |dialog, _, _| {
-            let command = if cfg!(target_os = "macos") {
-                "⌘"
-            } else {
-                "Ctrl+"
-            };
-            let mut list = div().flex().flex_col().gap_3();
-            for (label, key) in [
-                ("新建笔记", "N"),
-                ("搜索笔记", "K"),
-                ("保存", "S"),
-                ("撤销", "Z"),
-                ("加粗", "B"),
-                ("斜体", "I"),
-                ("设置", ","),
-            ] {
-                list = list.child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .gap_6()
-                        .text_sm()
-                        .child(label)
-                        .child(format!("{command}{key}")),
-                );
-            }
-            dialog
-                .title("键盘快捷键")
-                .child(list)
-                .footer(DialogFooter::new().child(DialogClose::new().trigger(|b| b.label("关闭"))))
-        });
+    fn shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_settings(settings::Page::Shortcuts, window, cx);
     }
     fn notebook_empty(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
@@ -1201,17 +1171,35 @@ impl Workspace {
         ));
         let client = self.client(cx);
         pane.child(
-            div().flex_1().min_h_0().px_6().py_3().child(
-                TextView::new(&self.reader)
-                    .markdown_extensions(self.reading_extensions.clone())
-                    .image_source(move |uri| {
-                        reading::image_source(uri, image_scope.clone(), client.clone())
-                    })
-                    .scrollable(true)
-                    .on_link_click(move |url, _, window, cx| {
-                        let _ = owner.update(cx, |this, cx| this.follow_link(url, window, cx));
-                    }),
-            ),
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .max_w(rems(if self.preferences.wide_body {
+                    64.
+                } else {
+                    47.5
+                }))
+                .mx_auto()
+                .px_6()
+                .py_3()
+                .font_family(if self.preferences.body_font.is_empty() {
+                    cx.theme().font_family.clone()
+                } else {
+                    self.preferences.body_font.clone().into()
+                })
+                .text_size(rems(self.preferences.body_font_size / 16.))
+                .child(
+                    TextView::new(&self.reader)
+                        .markdown_extensions(self.reading_extensions.clone())
+                        .image_source(move |uri| {
+                            reading::image_source(uri, image_scope.clone(), client.clone())
+                        })
+                        .scrollable(true)
+                        .on_link_click(move |url, _, window, cx| {
+                            let _ = owner.update(cx, |this, cx| this.follow_link(url, window, cx));
+                        }),
+                ),
         )
         .into_any_element()
     }

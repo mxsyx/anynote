@@ -678,6 +678,16 @@ impl DocumentEditor {
                     .disabled(self.saving)
                     .on_click(cx.listener(|this, _, window, cx| this.retry_save(window, cx))),
             )
+            .when(self.appearance.show_word_count, |bar| {
+                bar.child(
+                    div()
+                        .id("document-word-count")
+                        .test_support()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!("{} 字", self.word_count)),
+                )
+            })
             .when(save.dirty(), |bar| {
                 bar.child(
                     icon_button("copy-draft", IconName::Copy, "复制草稿").on_click(cx.listener(

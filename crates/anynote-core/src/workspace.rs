@@ -261,6 +261,14 @@ pub struct Preferences {
     pub theme: String,
     #[serde(deserialize_with = "finite_number")]
     pub font_size: f32,
+    pub ui_font: String,
+    pub body_font: String,
+    #[serde(deserialize_with = "finite_number")]
+    pub body_font_size: f32,
+    pub wide_body: bool,
+    pub reduce_motion: bool,
+    pub show_word_count: bool,
+    pub restore_last_book: bool,
     pub active_book: Option<Uuid>,
     pub recent: Vec<DocumentId>,
     pub positions: Vec<ReadingPosition>,
@@ -270,6 +278,13 @@ impl Default for Preferences {
         Self {
             theme: "system".into(),
             font_size: 16.,
+            ui_font: String::new(),
+            body_font: String::new(),
+            body_font_size: 16.,
+            wide_body: false,
+            reduce_motion: false,
+            show_word_count: true,
+            restore_last_book: true,
             active_book: None,
             recent: vec![],
             positions: vec![],
@@ -281,6 +296,11 @@ impl Preferences {
         matches!(self.theme.as_str(), "system" | "light" | "dark")
             && self.font_size.is_finite()
             && (12. ..=32.).contains(&self.font_size)
+            && self.body_font_size.is_finite()
+            && (12. ..=24.).contains(&self.body_font_size)
+            && [&self.ui_font, &self.body_font]
+                .iter()
+                .all(|name| name.len() <= 256 && !name.chars().any(char::is_control))
             && self.recent.len() <= 100
             && self.positions.len() <= 100
             && self.positions.iter().all(|p| {

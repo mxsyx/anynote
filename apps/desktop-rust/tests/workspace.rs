@@ -213,6 +213,13 @@ fn external_detach_retains_files_and_preferences_survive_reconnect() {
     let mut prefs = Preferences::default();
     prefs.theme = "dark".into();
     prefs.font_size = 24.;
+    prefs.ui_font = "Test UI Font".into();
+    prefs.body_font = "Test Reading Font".into();
+    prefs.body_font_size = 19.;
+    prefs.wide_body = true;
+    prefs.reduce_motion = true;
+    prefs.show_word_count = false;
+    prefs.restore_last_book = false;
     b.call(WorkspaceCommand::SetPreferences(prefs));
     b.request(Command::Shutdown).unwrap();
     while !b.client.has_exited() {
@@ -235,6 +242,11 @@ fn external_detach_retains_files_and_preferences_survive_reconnect() {
     };
     assert_eq!(prefs.theme, "dark");
     assert_eq!(prefs.font_size, 24.);
+    assert_eq!(prefs.ui_font, "Test UI Font");
+    assert_eq!(prefs.body_font, "Test Reading Font");
+    assert_eq!(prefs.body_font_size, 19.);
+    assert!(prefs.wide_body && prefs.reduce_motion);
+    assert!(!prefs.show_word_count && !prefs.restore_last_book);
     client
         .submit(Command::Shutdown, WAIT)
         .unwrap()
@@ -260,6 +272,15 @@ fn search_cancellation_and_invalid_settings_do_not_break_session() {
         b.request(Command::Workspace(WorkspaceCommand::SetPreferences(prefs)))
             .is_err()
     );
+    for (size, font) in [(11., ""), (25., ""), (16., "invalid\nfont")] {
+        let mut prefs = Preferences::default();
+        prefs.body_font_size = size;
+        prefs.body_font = font.into();
+        assert!(
+            b.request(Command::Workspace(WorkspaceCommand::SetPreferences(prefs)))
+                .is_err()
+        );
+    }
     assert!(matches!(b.request(Command::Ping), Ok(Reply::Pong)));
 }
 

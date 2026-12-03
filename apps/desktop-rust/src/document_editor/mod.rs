@@ -93,6 +93,8 @@ pub fn install_actions(cx: &mut App) {
 /// Continuous and source views share one document, history and save controller.
 pub struct DocumentEditor {
     embedded: bool,
+    appearance: anynote_core::workspace::Preferences,
+    word_count: usize,
     state: DocumentSession,
     focus: FocusHandle,
     layout: ListState,
@@ -163,8 +165,16 @@ impl DocumentEditor {
         );
         let focus = cx.focus_handle().tab_stop(true);
         focus.focus(window, cx);
+        let word_count = state
+            .projection
+            .text
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .count();
         let mut this = Self {
             embedded,
+            appearance: Default::default(),
+            word_count,
             state,
             focus,
             layout,
@@ -220,6 +230,34 @@ impl DocumentEditor {
         this.rekey();
         this.install_lifecycle(window, cx);
         this
+    }
+    pub(crate) fn apply_preferences(
+        &mut self,
+        preferences: &anynote_core::workspace::Preferences,
+        cx: &mut Context<Self>,
+    ) {
+        let typography_changed = self.appearance.body_font_size != preferences.body_font_size
+            || self.appearance.body_font != preferences.body_font
+            || self.appearance.ui_font != preferences.ui_font
+            || self.appearance.wide_body != preferences.wide_body;
+        self.appearance = preferences.clone();
+        if typography_changed {
+            self.view_revision += 1;
+            self.layout.remeasure();
+            self.geometry.borrow_mut().leaves.clear();
+            self.accessible_positions.borrow_mut().clear();
+        }
+        cx.notify();
+    }
+    fn body_width(&self) -> Rems {
+        rems(if self.appearance.wide_body { 64. } else { 47.5 })
+    }
+    fn body_font(&self, cx: &App) -> SharedString {
+        if self.appearance.body_font.is_empty() {
+            cx.theme().font_family.clone()
+        } else {
+            self.appearance.body_font.clone().into()
+        }
     }
     pub fn source(&self) -> &str {
         self.state.editor.document().source()
@@ -298,6 +336,7 @@ impl DocumentEditor {
         });
         let previous_rows = std::mem::replace(&mut self.composition_rows, composition_rows.clone());
         if generation != self.projected_generation {
+            self.word_count = self.text().chars().filter(|c| !c.is_whitespace()).count();
             self.stop_video(cx);
         }
         if generation != self.projected_generation
@@ -662,7 +701,7 @@ impl DocumentEditor {
         let style = render_context.style().clone().with_foreground(foreground);
         let render_context = render_context
             .with_style(style)
-            .with_body_font_size(window.rem_size())
+            .with_body_font_size(window.rem_size() * (self.appearance.body_font_size / 16.))
             .on_link_click(|url, event, _, cx| {
                 let follow = if cfg!(target_os = "macos") {
                     event.modifiers().platform
@@ -1092,7 +1131,7 @@ impl Render for DocumentEditor {
                         .child(
                             div()
                                 .w_full()
-                                .max_w(rems(47.5))
+                                .max_w(this.body_width())
                                 .mx_auto()
                                 .child(this.render_row(ix, window, cx)),
                         )
@@ -1213,7 +1252,7 @@ impl Render for DocumentEditor {
                                 view.child(
                                     div()
                                         .w_full()
-                                        .max_w(rems(47.5))
+                                        .max_w(self.body_width())
                                         .mx_auto()
                                         .bg(cx.theme().background)
                                         .border_t_1()
@@ -1249,7 +1288,7 @@ impl Render for DocumentEditor {
                         div()
                             .id("document-content")
                             .w_full()
-                            .max_w(rems(47.5))
+                            .max_w(self.body_width())
                             .mx_auto()
                             .bg(cx.theme().background)
                             .border_x_1()
@@ -1379,6 +1418,8 @@ impl Render for DocumentEditor {
                                     cx.propagate();
                                 }
                             }))
+                            .font_family(self.body_font(cx))
+                            .text_size(rems(self.appearance.body_font_size / 16.))
                             .child(content)
                             .when_some(self.slash.clone(), |div, menu| {
                                 div.child(

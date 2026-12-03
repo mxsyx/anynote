@@ -3,9 +3,133 @@ use anynote_core::{
     document_session::DocumentId,
     workspace::{Book, Entry},
 };
+use gpui_kit::component::WindowExt;
 use gpui_kit::test::TestWindowExt;
 use gpui_kit::{AppContext, Bounds, TestAppContext, WindowBounds, WindowOptions, px, size};
 use uuid::Uuid;
+
+#[gpui_kit::test]
+fn app_settings_updates_preferences_switches_sections_and_restores_focus(cx: &mut TestAppContext) {
+    let (window, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        install_actions(cx);
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(1200.), px(900.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            |w, cx| cx.new(|cx| Workspace::new(w, cx)),
+        )
+        .unwrap()
+    });
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        w.click("workspace-settings", cx);
+    })
+    .unwrap();
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        let bounds = w.find("app-settings").bounds();
+        assert!(bounds.left() >= px(0.) && bounds.top() >= px(0.));
+        assert!(
+            bounds.right() <= w.viewport_size().width
+                && bounds.bottom() <= w.viewport_size().height
+        );
+        w.click("settings-theme-dark", cx);
+        w.render_frame(cx);
+        assert_eq!(view.read(cx).preferences.theme, "dark");
+        w.click("settings-font-increase", cx);
+        w.render_frame(cx);
+        assert_eq!(view.read(cx).preferences.body_font_size, 17.);
+        w.click("settings-reduce-motion", cx);
+        w.render_frame(cx);
+        assert!(view.read(cx).preferences.reduce_motion);
+        assert!(cx.reduce_motion());
+        w.click("settings-nav-editor", cx);
+        w.render_frame(cx);
+        w.click("settings-word-count", cx);
+        w.render_frame(cx);
+        assert!(!view.read(cx).preferences.show_word_count);
+        for page in ["general", "shortcuts", "backup", "about", "appearance"] {
+            w.click(format!("settings-nav-{page}"), cx);
+            w.render_frame(cx);
+            assert!(w.try_find("settings-done").is_some());
+        }
+    })
+    .unwrap();
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        w.press("escape", cx);
+        w.render_frame(cx);
+    })
+    .unwrap();
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        assert!(!view.read(cx).settings_open);
+        assert!(!w.has_active_dialog(cx));
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-,"
+            } else {
+                "ctrl-,"
+            },
+            cx,
+        );
+    })
+    .unwrap();
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        assert!(view.read(cx).settings_open);
+        w.click("settings-done", cx);
+        w.render_frame(cx);
+        assert!(!view.read(cx).settings_open);
+        w.remove_window();
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn app_settings_fits_a_narrow_window_at_double_zoom(cx: &mut TestAppContext) {
+    let (window, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(800.), px(600.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            |w, cx| cx.new(|cx| Workspace::new(w, cx)),
+        )
+        .unwrap()
+    });
+    cx.update_window(window, |_, w, cx| {
+        view.update(cx, |v, cx| {
+            v.preferences.font_size = 32.;
+            v.apply_theme(w, cx);
+            v.settings(w, cx);
+        });
+        w.render_frame(cx);
+        let bounds = w.find("app-settings").bounds();
+        assert!(bounds.top() >= px(0.) && bounds.left() >= px(0.));
+        assert!(
+            bounds.right() <= w.viewport_size().width
+                && bounds.bottom() <= w.viewport_size().height
+        );
+        let done = w.find("settings-done").bounds();
+        assert!(
+            done.bottom() <= w.viewport_size().height && done.right() <= w.viewport_size().width
+        );
+        w.remove_window();
+    })
+    .unwrap();
+}
 
 #[gpui_kit::test]
 fn ten_thousand_rows_are_virtualized_and_home_end_work_at_double_zoom(cx: &mut TestAppContext) {

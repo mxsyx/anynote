@@ -3,7 +3,9 @@ use std::borrow::Cow;
 
 gpui_kit::assets::icon_assets!(
     WorkspaceIcons,
-    [Files, Clock, Tags, Trash, FolderPlus, Import, ListTree]
+    [
+        Files, Clock, Tags, Trash, FolderPlus, Import, ListTree, Keyboard, Cloud
+    ]
 );
 
 gpui_kit::assets::icon_assets!(
@@ -96,5 +98,32 @@ impl AssetSource for AppAssets {
         paths.sort();
         paths.dedup();
         Ok(paths)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppAssets;
+    use gpui_kit::AssetSource;
+    use gpui_kit::assets::IconName;
+
+    #[test]
+    fn workspace_utility_icons_load_as_svg() {
+        for icon in [
+            IconName::Sun,
+            IconName::Moon,
+            IconName::Keyboard,
+            IconName::Cloud,
+            IconName::Settings,
+        ] {
+            let path = icon.path();
+            let bytes = AppAssets
+                .load(&path)
+                .unwrap_or_else(|error| panic!("{path}: {error}"))
+                .unwrap_or_else(|| panic!("missing icon: {path}"));
+            let tree = resvg::usvg::Tree::from_data(&bytes, &resvg::usvg::Options::default())
+                .unwrap_or_else(|error| panic!("{path}: {error}"));
+            assert!(!tree.root().children().is_empty(), "empty icon: {path}");
+        }
     }
 }

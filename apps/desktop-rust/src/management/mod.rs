@@ -33,6 +33,9 @@ pub fn install_actions(cx: &mut App) {
     });
 }
 pub fn open(cx: &mut App) -> gpui_kit::Result<()> {
+    open_page(Page::Tasks, cx)
+}
+pub(crate) fn open_page(page: Page, cx: &mut App) -> gpui_kit::Result<()> {
     let (window, _) = gpui_kit::open_window(
         gpui_kit::WindowOptions {
             // Physical native window bounds; all content uses rem layout.
@@ -51,7 +54,13 @@ pub fn open(cx: &mut App) -> gpui_kit::Result<()> {
             ..Default::default()
         },
         cx,
-        |window, cx| cx.new(|cx| ManagementView::new(window, cx)),
+        |window, cx| {
+            cx.new(|cx| {
+                let mut view = ManagementView::new(window, cx);
+                view.page = page;
+                view
+            })
+        },
     )?;
     window.update(cx, |_, window, cx| {
         window.activate_window();
@@ -60,7 +69,7 @@ pub fn open(cx: &mut App) -> gpui_kit::Result<()> {
     Ok(())
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Page {
+pub(crate) enum Page {
     Tasks,
     Diagnostics,
     Local,

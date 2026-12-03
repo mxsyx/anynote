@@ -23,6 +23,9 @@ impl Workspace {
             return;
         }
         let editor = cx.new(|cx| DocumentEditor::embedded(snapshot.clone(), window, cx));
+        editor.update(cx, |editor, cx| {
+            editor.apply_preferences(&self.preferences, cx)
+        });
         self.editor_subscription = Some(cx.observe(&editor, |this, editor, cx| {
             if let Some(saved) = editor.read(cx).saved_snapshot()
                 && this
@@ -719,54 +722,5 @@ impl Workspace {
             self.restore_reading_target(cx);
             cx.notify();
         }
-    }
-    pub(super) fn settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let owner = cx.weak_entity();
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let Some(view) = owner.upgrade() else {
-                return dialog;
-            };
-            let prefs = view.read(cx).preferences.clone();
-            let mut content = div().flex().flex_col().gap_3().child("外观");
-            for (value, label) in [("system", "跟随系统"), ("light", "浅色"), ("dark", "深色")]
-            {
-                let owner = owner.clone();
-                content = content.child(
-                    Button::new(value)
-                        .label(label)
-                        .selected(prefs.theme == value)
-                        .on_click(move |_, window, cx| {
-                            let _ = owner.update(cx, |this, cx| {
-                                this.preferences.theme = value.into();
-                                this.apply_theme(window, cx);
-                                this.persist_preferences(window, cx);
-                            });
-                        }),
-                );
-            }
-            let owner_zoom = owner.clone();
-            dialog
-                .title("设置")
-                .child(content)
-                .child(
-                    Button::new("workspace-zoom")
-                        .label(format!(
-                            "界面缩放：{}%",
-                            (prefs.font_size / 16. * 100.) as i32
-                        ))
-                        .on_click(move |_, window, cx| {
-                            let _ = owner_zoom.update(cx, |this, cx| {
-                                this.preferences.font_size = if this.preferences.font_size >= 32. {
-                                    12.
-                                } else {
-                                    this.preferences.font_size + 2.
-                                };
-                                this.apply_theme(window, cx);
-                                this.persist_preferences(window, cx);
-                            });
-                        }),
-                )
-                .footer(DialogFooter::new().child(DialogClose::new().trigger(|b| b.label("关闭"))))
-        });
     }
 }

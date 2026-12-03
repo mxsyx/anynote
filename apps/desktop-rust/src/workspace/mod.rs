@@ -5,6 +5,7 @@ mod navigation;
 mod reading;
 mod render;
 mod search;
+mod settings;
 mod theme;
 use crate::{
     backend_client::{BackendClient, Response},
@@ -208,6 +209,10 @@ pub struct Workspace {
     status: String,
     preferences: Preferences,
     preferences_loaded: bool,
+    preferences_saving: bool,
+    preferences_pending: bool,
+    preferences_error: Option<String>,
+    settings_open: bool,
     subscriptions: Vec<Subscription>,
     operation: Option<WorkspaceCommand>,
 }
@@ -279,6 +284,10 @@ impl Workspace {
             status: String::new(),
             preferences: Default::default(),
             preferences_loaded: false,
+            preferences_saving: false,
+            preferences_pending: false,
+            preferences_error: None,
+            settings_open: false,
             subscriptions: vec![],
             operation: None,
         };
@@ -309,8 +318,7 @@ impl Workspace {
         this.subscriptions
             .push(cx.observe_window_appearance(window, |this, window, cx| {
                 if this.preferences.theme == "system" {
-                    Theme::sync_system_appearance(Some(window), cx);
-                    theme::paper(cx);
+                    this.apply_theme(window, cx);
                 }
             }));
         this.subscriptions
@@ -554,18 +562,45 @@ impl Workspace {
             self.persist_preferences(window, cx);
         }
     }
-    fn persist_preferences(&self, window: &mut Window, cx: &mut Context<Self>) {
+    fn persist_preferences(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.preferences_pending = true;
+        if self.preferences_saving {
+            return;
+        }
         if let Some(client) = self.client(cx) {
-            let prefs = self.preferences.clone();
+            self.preferences_saving = true;
             cx.spawn_in(window, async move |this, cx| {
-                if let Err(error) = call(&client, WorkspaceCommand::SetPreferences(prefs)).await {
-                    let _ = this.update(cx, |this, cx| {
-                        this.status = format!("无法保存阅读偏好：{}", error_text(&error));
-                        cx.notify();
-                    });
+                loop {
+                    let Ok(prefs) = this.update(cx, |this, _| {
+                        this.preferences_pending = false;
+                        this.preferences.clone()
+                    }) else {
+                        break;
+                    };
+                    let result = call(&client, WorkspaceCommand::SetPreferences(prefs)).await;
+                    let again = this
+                        .update(cx, |this, cx| {
+                            this.preferences_error = result
+                                .err()
+                                .map(|error| format!("无法保存设置：{}", error_text(&error)));
+                            let again =
+                                this.preferences_pending && this.preferences_error.is_none();
+                            if !again {
+                                this.preferences_saving = false;
+                            }
+                            cx.notify();
+                            again
+                        })
+                        .unwrap_or(false);
+                    if !again {
+                        break;
+                    }
                 }
             })
             .detach();
+        } else {
+            self.preferences_error = Some("后端尚未连接，设置尚未保存".into());
+            cx.notify();
         }
     }
     fn apply_theme(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -584,7 +619,20 @@ impl Workspace {
         }
         theme::paper(cx);
         // Base font anchors the rem scale; content and virtualized rows follow it.
-        Theme::update(cx, |theme| theme.font_size = px(self.preferences.font_size));
+        Theme::update(cx, |theme| {
+            theme.font_size = px(self.preferences.font_size);
+            theme.font_family = if self.preferences.ui_font.is_empty() {
+                ".SystemUIFont".into()
+            } else {
+                self.preferences.ui_font.clone().into()
+            };
+        });
+        cx.set_reduce_motion(self.preferences.reduce_motion);
+        if let Some(editor) = &self.editor {
+            editor.update(cx, |editor, cx| {
+                editor.apply_preferences(&self.preferences, cx)
+            });
+        }
         cx.notify();
     }
 }
@@ -596,8 +644,18 @@ fn preferred_book(
 ) -> Option<Uuid> {
     current
         .into_iter()
-        .chain(preferences.active_book)
-        .chain(preferences.recent.iter().map(DocumentId::notebook))
+        .chain(
+            preferences
+                .active_book
+                .filter(|_| preferences.restore_last_book),
+        )
+        .chain(
+            preferences
+                .recent
+                .iter()
+                .filter(|_| preferences.restore_last_book)
+                .map(DocumentId::notebook),
+        )
         .chain(books.iter().map(|book| book.id))
         .find(|id| books.iter().any(|book| book.id == *id && !book.unavailable))
 }
