@@ -129,7 +129,6 @@ impl Workspace {
         self.nodes.clear();
         self.expanded.clear();
         self.tag = None;
-        self.show_search = false;
         self.collection = Collection::Tree;
         self.tree.update(cx, |tree, cx| tree.set_items(vec![], cx));
     }
@@ -542,24 +541,17 @@ impl Workspace {
     pub(super) fn search_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.cancel_search(window, cx);
         self.hits.clear();
+        self.search_message.clear();
+        self.search_results.update(cx, |list, cx| {
+            list.set_selected_index(None, window, cx);
+            cx.notify();
+        });
         let Some(client) = self.client(cx) else {
             return;
         };
         let mut query = Search::new(self.query.read(cx).value().to_string());
-        if !self.search_all {
-            query.book = self.book;
-        }
-        let tag = self.search_tag.read(cx).value().trim().to_owned();
-        query.tag = (!tag.is_empty()).then_some(tag);
         query.kind = self.search_kind.clone();
         query.after = self.search_cursor.clone();
-        query.updated_after = self.search_days.map(|days| {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis() as i64;
-            now.saturating_sub(i64::from(days) * 86_400_000).max(0)
-        });
         let token = query.token;
         self.search_token = Some(token);
         self.search_task = Some(cx.spawn_in(window, async move |this, cx| {
@@ -567,7 +559,7 @@ impl Workspace {
                 .timer(Duration::from_millis(250))
                 .await;
             let result = call(&client, WorkspaceCommand::Search(query)).await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 if this.search_token != Some(token) {
                     return;
                 }
@@ -593,7 +585,17 @@ impl Workspace {
                             None
                         };
                         this.hits = hits;
-                        this.status = if cancelled {
+                        this.search_results.update(cx, |list, cx| {
+                            list.set_selected_index(
+                                (!this.hits.is_empty())
+                                    .then_some(gpui_kit::component::IndexPath::new(0)),
+                                window,
+                                cx,
+                            );
+                            list.scroll_to_selected_item(window, cx);
+                            cx.notify();
+                        });
+                        this.search_message = if cancelled {
                             "搜索已取消".into()
                         } else if !complete {
                             format!(
@@ -606,7 +608,7 @@ impl Workspace {
                             warnings.join("；")
                         };
                     }
-                    Err(error) => this.status = format!("搜索失败：{}", error_text(&error)),
+                    Err(error) => this.search_message = format!("搜索失败：{}", error_text(&error)),
                     _ => {}
                 }
                 cx.notify();

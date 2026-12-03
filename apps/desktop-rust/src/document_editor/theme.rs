@@ -1,11 +1,11 @@
 use gpui_kit::base::text::editor_host::RenderContext;
 use gpui_kit::{App, Hsla, Styled, component::ActiveTheme, div, rgb};
 
-pub(super) fn canvas(cx: &App) -> Hsla {
+pub(crate) fn canvas(cx: &App) -> Hsla {
     rgb(if cx.theme().is_dark() {
         0x0f0f11
     } else {
-        0xf5f5f7
+        0xf6f6f8
     })
     .into()
 }
@@ -28,7 +28,7 @@ pub(super) fn text_context(cx: &App) -> RenderContext {
     let (foreground, code_background) = if cx.theme().is_dark() {
         (0xc7c4d7, 0x0b0b0d)
     } else {
-        (0x374151, 0xf7f8fa)
+        (0x334155, 0xf8fafc)
     };
     let style = context
         .style()

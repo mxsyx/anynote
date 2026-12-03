@@ -1,6 +1,15 @@
 use super::*;
 
 impl DocumentEditor {
+    pub(crate) fn focus_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_composing() || self.source.is_some() {
+            return;
+        }
+        let result = self.state.select(0, 0);
+        self.changed(result, window, cx);
+        self.focus.focus(window, cx);
+    }
+
     pub(crate) fn headings(&self) -> impl Iterator<Item = (u64, u8, &str)> {
         self.state
             .projection

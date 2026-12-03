@@ -4,6 +4,7 @@ mod inspector;
 mod navigation;
 mod reading;
 mod render;
+mod search;
 mod theme;
 use crate::{
     backend_client::{BackendClient, Response},
@@ -50,7 +51,12 @@ actions!(
         Refresh,
         TreeFirst,
         TreeLast,
-        OpenSelected
+        OpenSelected,
+        SearchPrevious,
+        SearchNext,
+        SearchFirst,
+        SearchLast,
+        OpenSearchResult
     ]
 );
 
@@ -94,13 +100,7 @@ pub fn install_actions(cx: &mut App) {
     cx.on_action(|_: &CloseNote, cx| in_workspace(cx, |this, w, cx| this.close_note(w, cx)));
     cx.on_action(|_: &Refresh, cx| in_workspace(cx, |this, w, cx| this.refresh(w, cx)));
     cx.on_action(|_: &ImportFiles, cx| in_workspace(cx, |this, w, cx| this.pick(false, w, cx)));
-    cx.on_action(|_: &SearchNotes, cx| {
-        in_workspace(cx, |this, w, cx| {
-            this.show_search = true;
-            this.query.update(cx, |q, cx| q.focus(w, cx));
-            this.search(w, cx);
-        })
-    });
+    cx.on_action(|_: &SearchNotes, cx| in_workspace(cx, |this, w, cx| this.open_search(w, cx)));
 
     fn key(mac: &'static str, other: &'static str) -> &'static str {
         if cfg!(target_os = "macos") {
@@ -123,6 +123,13 @@ pub fn install_actions(cx: &mut App) {
         KeyBinding::new(key("cmd-r", "ctrl-r"), Refresh, None),
     ]);
     cx.bind_keys([
+        KeyBinding::new("up", SearchPrevious, Some("NoteSearch")),
+        KeyBinding::new("down", SearchNext, Some("NoteSearch")),
+        KeyBinding::new("ctrl-home", SearchFirst, Some("NoteSearch")),
+        KeyBinding::new("ctrl-end", SearchLast, Some("NoteSearch")),
+        KeyBinding::new("enter", OpenSearchResult, Some("NoteSearch")),
+    ]);
+    cx.bind_keys([
         KeyBinding::new("home", TreeFirst, Some("Tree")),
         KeyBinding::new("end", TreeLast, Some("Tree")),
         KeyBinding::new("enter", OpenSelected, Some("Tree")),
@@ -136,7 +143,7 @@ pub fn menu() -> Menu {
         MenuItem::action("新建目录…", NewFolder),
         MenuItem::action("导入文件…", ImportFiles),
         MenuItem::separator(),
-        MenuItem::action("搜索", SearchNotes),
+        MenuItem::action("搜索笔记…", SearchNotes),
         MenuItem::action("关闭当前笔记", CloseNote),
         MenuItem::action("设置…", Settings),
     ])
@@ -184,16 +191,15 @@ pub struct Workspace {
     revision: Option<Uuid>,
     backlinks: Vec<Entry>,
     query: Entity<InputState>,
-    search_tag: Entity<InputState>,
-    search_days: Option<u32>,
     search_kind: Option<String>,
-    search_all: bool,
     show_search: bool,
     sidebar_visible: bool,
     sidebar_split: Entity<ResizableState>,
     sidebar_width_rem: f32,
     inspector_visible: bool,
     hits: Vec<Hit>,
+    search_results: Entity<gpui_kit::component::list::ListState<search::SearchResults>>,
+    search_message: String,
     search_token: Option<Uuid>,
     search_cursor: Option<SearchCursor>,
     search_task: Option<Task<()>>,
@@ -224,10 +230,14 @@ async fn call(client: &BackendClient, command: WorkspaceCommand) -> ServiceResul
 impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.set_global(WorkspaceWindow(window.window_handle(), cx.weak_entity()));
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("搜索所有笔记"));
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder("搜索笔记…"));
         let tree = cx.new(|cx| TreeState::new(cx));
         let focus = cx.focus_handle().tab_stop(true);
         focus.focus(window, cx);
+        let owner = cx.weak_entity();
+        let search_results = cx.new(|cx| {
+            gpui_kit::component::list::ListState::new(search::SearchResults::new(owner), window, cx)
+        });
         let mut this = Self {
             focus,
             notebook_focus: cx.focus_handle().tab_stop(true),
@@ -252,16 +262,15 @@ impl Workspace {
             revision: None,
             backlinks: vec![],
             query: query.clone(),
-            search_tag: cx.new(|cx| InputState::new(window, cx).placeholder("标签")),
-            search_days: None,
             search_kind: None,
-            search_all: true,
             show_search: false,
             sidebar_visible: true,
             sidebar_split: cx.new(|_| ResizableState::default()),
-            sidebar_width_rem: 15.,
+            sidebar_width_rem: 16.,
             inspector_visible: true,
             hits: vec![],
+            search_results,
+            search_message: String::new(),
             search_token: None,
             search_cursor: None,
             search_task: None,
@@ -275,7 +284,7 @@ impl Workspace {
         };
         this.subscriptions.push(
             cx.subscribe_in(&query, window, |this, _, event, window, cx| {
-                if matches!(event, InputEvent::Change) {
+                if this.show_search && matches!(event, InputEvent::Change) {
                     this.search(window, cx);
                 }
             }),

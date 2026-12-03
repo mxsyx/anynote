@@ -43,3 +43,5 @@ apps/cloudflare-backup/wrangler.ci.json
 # Rust build artifacts.
 /target/
 /targets/
+
+.stitch

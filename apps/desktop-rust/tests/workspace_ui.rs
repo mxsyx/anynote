@@ -3,7 +3,7 @@ use anynote_core::{backend::*, workspace::*};
 use anynote_desktop::{backend_session::BackendSession, workspace::Workspace};
 use gpui_kit::{
     AppContext, Bounds, TestAppContext, WindowBounds, WindowOptions, px, size,
-    test::{TestQueryExt, TestWindowExt},
+    test::{TestEventExt, TestQueryExt, TestWindowExt},
 };
 #[path = "support/media_ui.rs"]
 mod support;
@@ -160,12 +160,15 @@ fn notebook_create_read_search_history_theme_and_dialog_focus(cx: &mut TestAppCo
         assert!(content.size.height > px(300.));
         let inspector = w.find("workspace-inspector").bounds();
         let toolbar = w.find("document-toolbar").bounds();
-        assert!((f32::from(toolbar.top()) - f32::from(inspector.top())).abs() < 1.);
+        assert!(inspector.top() >= toolbar.bottom());
+        assert!(inspector.bottom() < w.viewport_size().height - px(100.));
         let outline_header = w.find("workspace-outline-header").bounds();
-        assert!((f32::from(outline_header.top()) - f32::from(toolbar.top())).abs() < 1.);
+        assert!((f32::from(outline_header.top()) - f32::from(inspector.top())).abs() <= 1.);
         assert!(outline_header.bottom() <= content.top());
         let workspace_toolbar = w.find("workspace-toolbar").bounds();
-        assert!(w.find("workspace-history").bounds().bottom() <= workspace_toolbar.bottom());
+        assert!(toolbar.top() >= workspace_toolbar.bottom());
+        let search = w.find("workspace-search").bounds();
+        assert!((search.center().x - w.viewport_size().width / 2.).abs() < px(1.));
         assert!(content.right() <= inspector.left());
         assert!(inspector.size.width >= px(240.));
         w.click("workspace-inspector-toggle", cx);
@@ -194,7 +197,8 @@ fn notebook_create_read_search_history_theme_and_dialog_focus(cx: &mut TestAppCo
             },
             cx,
         );
-        w.click("workspace-history", cx);
+        w.click("workspace-node-actions", cx);
+        click_label(w, "版本历史", cx);
     })
     .unwrap();
     let id = entries[0].id.clone();
@@ -237,9 +241,9 @@ fn notebook_create_read_search_history_theme_and_dialog_focus(cx: &mut TestAppCo
             .is_some_and(|b| b.disabled() != Some(true))
     });
     cx.update_window(window, |_, w, cx| {
-        w.click("workspace-settings", cx);
+        w.click("workspace-dark", cx);
         w.render_frame(cx);
-        w.click("dark", cx);
+        w.click("workspace-settings", cx);
         w.render_frame(cx);
         w.press("escape", cx);
         w.render_frame(cx);
@@ -644,6 +648,200 @@ fn directory_drag_updates_real_parent_and_keyboard_remains_operable(cx: &mut Tes
         window,
         |_, _| matches!(workspace_reply(&backend,WorkspaceCommand::Nodes{book:book.id,trash:false,offset:0}),WorkspaceReply::Nodes{entries,..} if entries.iter().any(|n|n.id==note.id&&n.parent==Some(folder.id.note()))),
     );
+    spin(cx, window, |w, _| {
+        w.find("workspace-notebooks").disabled() != Some(true)
+    });
+    cx.update_window(window, |_, w, cx| {
+        let point = w.find(folder_id.clone()).bounds().center();
+        w.pointer_move(point, None, cx);
+        w.pointer_down(point, gpui_kit::MouseButton::Right, cx);
+        w.pointer_up(point, gpui_kit::MouseButton::Right, cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| {
+        !w.find_all_by_label("重命名…").is_empty()
+    });
+    cx.update_window(window, |_, w, cx| {
+        click_label(w, "重命名…", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| {
+        w.try_find("workspace-name-submit").is_some()
+    });
+    cx.update_window(window, |_, w, cx| {
+        click_label(w, "重命名", cx);
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-a"
+            } else {
+                "ctrl-a"
+            },
+            cx,
+        );
+        w.input("目录已重命名", cx);
+        w.click("workspace-name-submit", cx);
+    })
+    .unwrap();
+    spin(
+        cx,
+        window,
+        |_, _| matches!(workspace_reply(&backend, WorkspaceCommand::Nodes { book: book.id, trash: false, offset: 0 }), WorkspaceReply::Nodes { entries, .. } if entries.iter().any(|node| node.id == folder.id && node.title == "目录已重命名")),
+    );
     cx.update_window(window, |_, w, _| w.remove_window())
         .unwrap();
+}
+
+#[gpui_kit::test]
+fn search_modal_keyboard_filters_clear_and_focus(cx: &mut TestAppContext) {
+    cx.background_executor.allow_parking();
+    let backend = Backend::new();
+    let Reply::Workspace(WorkspaceReply::Book(book)) = reply(
+        &backend.client,
+        Command::Workspace(WorkspaceCommand::CreateBook {
+            title: "旅行资料".into(),
+        }),
+    ) else {
+        panic!()
+    };
+    let mut entries = Vec::new();
+    for title in ["春日旅行计划", "周末旅行清单"] {
+        let Reply::Workspace(WorkspaceReply::Node(entry)) = reply(
+            &backend.client,
+            Command::Workspace(WorkspaceCommand::CreateNode {
+                book: book.id,
+                parent: None,
+                title: title.into(),
+                folder: false,
+            }),
+        ) else {
+            panic!()
+        };
+        entries.push(entry);
+    }
+    let Reply::Workspace(WorkspaceReply::Search { hits, .. }) = reply(
+        &backend.client,
+        Command::Workspace(WorkspaceCommand::Search(Search::new("旅行".into()))),
+    ) else {
+        panic!()
+    };
+    assert_eq!(hits.len(), 2);
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        anynote_desktop::shell::install_actions(cx);
+        BackendSession::install(backend.client.clone(), cx);
+    });
+    let (window, _) = cx.update(|cx| {
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(900.), px(640.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            |w, cx| cx.new(|cx| Workspace::new(w, cx)),
+        )
+        .unwrap()
+    });
+    spin(cx, window, |w, _| w.try_find("workspace-search").is_some());
+    let hit_ids: Vec<_> = entries
+        .iter()
+        .map(|entry| format!("hit-{}-{}", entry.id.notebook(), entry.id.note()))
+        .collect();
+    let previous_focus = cx.update_window(window, |_, w, cx| w.focused(cx)).unwrap();
+    cx.update_window(window, |_, w, cx| {
+        w.click("workspace-search", cx);
+        w.render_frame(cx);
+        let panel = w.find("surface").bounds();
+        assert!(panel.origin.x > px(0.));
+        assert!(panel.origin.y > px(0.));
+        assert!(panel.bottom() < px(640.));
+        assert!(panel.right() < px(900.));
+        assert_eq!(w.find("workspace-query").focused(), Some(true));
+        assert_eq!(w.find("search-filter-board").disabled(), Some(true));
+        assert_eq!(w.find("search-filter-web").disabled(), Some(true));
+        w.input("旅行", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| {
+        hit_ids.iter().all(|id| w.try_find(id.clone()).is_some())
+    });
+    cx.update_window(window, |_, w, cx| {
+        let selected = hit_ids
+            .iter()
+            .find(|id| w.find((*id).clone()).selected() == Some(true))
+            .unwrap();
+        let first = selected.clone();
+        w.press("down", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find(first.clone()).selected(), Some(false));
+        w.press("up", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find(first).selected(), Some(true));
+        w.click("search-filter-pdf", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| {
+        hit_ids.iter().all(|id| w.try_find(id.clone()).is_none())
+            && w.find("search-result-count").label() == Some("0 个结果")
+    });
+    cx.update_window(window, |_, w, cx| {
+        w.press("enter", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("workspace-query").is_some());
+        w.click("search-filter-all", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| {
+        hit_ids.iter().all(|id| w.try_find(id.clone()).is_some())
+    });
+    cx.update_window(window, |_, w, cx| {
+        support::click_label(w, "清除搜索", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            w.within("workspace-query").find("input-state").value(),
+            Some("")
+        );
+        assert_eq!(w.find("workspace-query").focused(), Some(true));
+        w.input("不存在的笔记", cx);
+        w.press("escape", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| w.try_find("workspace-query").is_none());
+    cx.update_window(window, |_, w, cx| {
+        assert_eq!(w.focused(cx), previous_focus);
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-k"
+            } else {
+                "ctrl-k"
+            },
+            cx,
+        );
+        w.render_frame(cx);
+        w.click("search-close", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("workspace-query").is_none());
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-k"
+            } else {
+                "ctrl-k"
+            },
+            cx,
+        );
+        w.render_frame(cx);
+        w.click("search-clear", cx);
+        w.input("春日旅行", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| w.try_find(hit_ids[0].clone()).is_some());
+    cx.update_window(window, |_, w, cx| {
+        w.press("enter", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| {
+        w.try_find("workspace-query").is_none() && w.try_find("workspace-edit").is_some()
+    });
 }

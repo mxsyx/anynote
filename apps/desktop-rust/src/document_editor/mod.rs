@@ -21,6 +21,7 @@ mod source_mode;
 #[cfg(test)]
 mod tests;
 mod theme;
+pub(crate) use theme::canvas as canvas_color;
 
 use anynote_editor::structure::NodeKind;
 use gpui_kit::{
@@ -363,15 +364,59 @@ impl DocumentEditor {
         self.slash_first = matching.first().map(|(name, _, _)| (*name).into());
         self.slash_start = Some(leaf.logical.start + slash);
         let focus = self.focus.clone();
-        self.slash = Some(PopupMenu::build(window, cx, move |menu, _, _| {
-            matching.into_iter().fold(
-                menu.action_context(focus.clone()),
+        self.slash = Some(PopupMenu::build(window, cx, move |menu, window, _| {
+            matching.iter().copied().fold(
+                menu.action_context(focus.clone())
+                    .min_w(window.rem_size() * 18.)
+                    .label("插入内容 · Esc 关闭"),
                 |menu, (id, label, icon)| {
-                    menu.menu_with_icon(label, icon, Box::new(RunCommand::new(id)))
+                    let hint = match id {
+                        "h1" => ("大节章节标题", "#"),
+                        "h2" => ("子章节标题", "##"),
+                        "h3" => ("三级章节标题", "###"),
+                        "task" => ("交互式勾选框", "[]"),
+                        "code" => ("语法高亮代码片段", "```"),
+                        "quote" => ("引用段落", ">"),
+                        "bullet" => ("无序条目", "-"),
+                        "ordered" => ("编号条目", "1."),
+                        _ => ("", ""),
+                    };
+                    menu.menu_element(Box::new(RunCommand::new(id)), move |_, cx| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .w_full()
+                            .gap_3()
+                            .py_1()
+                            .child(Icon::new(icon).small().text_color(cx.theme().primary))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .text_xs()
+                                    .child(label)
+                                    .when(!hint.0.is_empty(), |view| {
+                                        view.child(
+                                            div()
+                                                .text_color(cx.theme().muted_foreground)
+                                                .child(hint.0),
+                                        )
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(hint.1),
+                            )
+                    })
                 },
             )
         }));
     }
+
     fn source_composing(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         self.source.as_ref().is_some_and(|source| {
             source.update(cx, |source, cx| {
@@ -705,15 +750,21 @@ impl DocumentEditor {
             .flex()
             .items_start()
             .gap_2()
-            .px_8()
+            .px_10()
             .py_2()
+            .when(
+                window.viewport_size().width < window.rem_size() * 70.,
+                |view| view.px_6(),
+            )
             .when(leaf.task.is_some(), |view| view.py_1())
             .w_full()
-            .when(leaf.indent > 0, |div| div.pl(rems(2. + leaf.indent as f32)))
+            .when(leaf.indent > 0, |div| {
+                div.pl(rems(2.5 + leaf.indent as f32))
+            })
             .when(leaf.quote, |div| {
                 div.w_auto()
-                    .ml(rems(2. + leaf.indent as f32))
-                    .mr_8()
+                    .ml(rems(2.5 + leaf.indent as f32))
+                    .mr_10()
                     .px_4()
                     .border_l_2()
                     .border_color(cx.theme().border)
@@ -806,13 +857,27 @@ impl DocumentEditor {
                         view.child(
                             div()
                                 .flex()
-                                .justify_end()
-                                .px_2()
+                                .items_center()
+                                .justify_between()
+                                .px_3()
                                 .py_1()
                                 .border_1()
                                 .border_color(cx.theme().border)
                                 .rounded_t(cx.theme().radius)
-                                .bg(theme::text_context(cx).style().code_background())
+                                .bg(cx.theme().muted)
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(cx.theme().primary)
+                                        .child(match &leaf.kind {
+                                            NodeKind::Code { language } => language
+                                                .clone()
+                                                .filter(|s| !s.is_empty())
+                                                .unwrap_or_else(|| "纯文本".into()),
+                                            _ => String::new(),
+                                        }),
+                                )
                                 .child(
                                     icon_button(("copy-code", key), IconName::Copy, "复制代码")
                                         .label("复制代码")
@@ -881,6 +946,74 @@ impl DocumentEditor {
                     this.toggle_source(window, cx);
                 })),
             );
+        }
+        if leaf.task.is_some() {
+            let is_peer = |candidate: &projection::Leaf| {
+                candidate.task.is_some()
+                    && candidate.id.block == leaf.id.block
+                    && candidate.indent == leaf.indent
+            };
+            let first_in_group = first == 0 || !is_peer(&self.state.projection.leaves[first - 1]);
+            let last_in_group = self
+                .state
+                .projection
+                .leaves
+                .get(first + 1)
+                .is_none_or(|next| !is_peer(next));
+            let mut card = div()
+                .id(("task-card", key))
+                .test_support()
+                .mx_10()
+                .px_3()
+                .when(
+                    window.viewport_size().width < window.rem_size() * 70.,
+                    |view| view.mx_6(),
+                )
+                .border_x_1()
+                .border_color(cx.theme().border)
+                .bg(cx.theme().sidebar)
+                .when(first_in_group, |view| {
+                    view.mt_2()
+                        .pt_3()
+                        .border_t_1()
+                        .rounded_t(cx.theme().radius_lg)
+                })
+                .when(last_in_group, |view| {
+                    view.mb_2()
+                        .pb_3()
+                        .border_b_1()
+                        .rounded_b(cx.theme().radius_lg)
+                });
+            if first_in_group {
+                let group = self.state.projection.leaves[first..]
+                    .iter()
+                    .take_while(|candidate| is_peer(candidate));
+                let (total, completed) = group.fold((0, 0), |(total, done), task| {
+                    (
+                        total + 1,
+                        done + usize::from(task.task.as_ref().is_some_and(|(_, checked)| *checked)),
+                    )
+                });
+                card = card.child(
+                    div()
+                        .id(("task-progress", key))
+                        .test_support()
+                        .aria_label(format!("已完成 {completed} / {total}"))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .pb_2()
+                        .text_xs()
+                        .child("待办清单")
+                        .child(
+                            div()
+                                .text_color(cx.theme().success)
+                                .child(format!("已完成 {completed} / {total}")),
+                        ),
+                );
+            }
+            return card.child(content.px_1()).into_any_element();
         }
         content.into_any_element()
     }
@@ -959,7 +1092,7 @@ impl Render for DocumentEditor {
                         .child(
                             div()
                                 .w_full()
-                                .max_w(rems(48.))
+                                .max_w(rems(47.5))
                                 .mx_auto()
                                 .child(this.render_row(ix, window, cx)),
                         )
@@ -1041,7 +1174,7 @@ impl Render for DocumentEditor {
             .when_some(self.menu.clone(), |view, menu| {
                 view.child(gpui_kit::div().h_8().flex_shrink_0().child(menu))
             })
-            .child(self.render_toolbar(cx))
+            .when(!self.embedded, |view| view.child(self.render_toolbar(cx)))
             .when(self.show_search, |div| {
                 div.child(
                     gpui_kit::div()
@@ -1066,8 +1199,8 @@ impl Render for DocumentEditor {
                     .flex_1()
                     .min_h_0()
                     .min_w_0()
-                    .px_6()
-                    .py_8()
+                    .px_8()
+                    .py_5()
                     .when(
                         window.viewport_size().width < window.rem_size() * 70.,
                         |view| view.px_3().py_4(),
@@ -1080,15 +1213,17 @@ impl Render for DocumentEditor {
                                 view.child(
                                     div()
                                         .w_full()
-                                        .max_w(rems(48.))
+                                        .max_w(rems(47.5))
                                         .mx_auto()
                                         .bg(cx.theme().background)
                                         .border_t_1()
                                         .border_x_1()
                                         .border_color(cx.theme().border)
-                                        .rounded_t(cx.theme().radius_lg)
-                                        .px_8()
-                                        .pt_8()
+                                        .rounded_t(cx.theme().radius_2xl())
+                                        .id("document-title")
+                                        .test_support()
+                                        .px_10()
+                                        .pt_10()
                                         .pb_4()
                                         .when(
                                             window.viewport_size().width < window.rem_size() * 70.,
@@ -1096,11 +1231,11 @@ impl Render for DocumentEditor {
                                         )
                                         .child(
                                             div()
-                                                .text_size(rems(1.75))
+                                                .text_size(rems(1.875))
                                                 .when(
                                                     window.viewport_size().width
                                                         >= window.rem_size() * 90.,
-                                                    |title| title.text_3xl(),
+                                                    |title| title.text_size(rems(2.125)),
                                                 )
                                                 .line_height(relative(1.25))
                                                 .font_weight(FontWeight::BOLD)
@@ -1114,18 +1249,19 @@ impl Render for DocumentEditor {
                         div()
                             .id("document-content")
                             .w_full()
-                            .max_w(rems(48.))
+                            .max_w(rems(47.5))
                             .mx_auto()
                             .bg(cx.theme().background)
                             .border_x_1()
                             .border_b_1()
                             .border_color(cx.theme().border)
-                            .rounded_b(cx.theme().radius_lg)
+                            .rounded_b(cx.theme().radius_2xl())
+                            .shadow_sm()
                             .when(
                                 self.source.is_some()
                                     || self.images.active.is_some()
                                     || self.state.save.is_none(),
-                                |view| view.border_t_1().rounded_t(cx.theme().radius_lg),
+                                |view| view.border_t_1().rounded_t(cx.theme().radius_2xl()),
                             )
                             .flex()
                             .flex_col()
@@ -1265,7 +1401,16 @@ impl Render for DocumentEditor {
                                         .border_1()
                                         .border_color(cx.theme().border)
                                         .bg(cx.theme().popover)
-                                        .rounded(cx.theme().radius);
+                                        .rounded(cx.theme().radius_lg)
+                                        .shadow_lg()
+                                        .child(self.block_style("selection-block-style"))
+                                        .child(
+                                            gpui_kit::div()
+                                                .h_4()
+                                                .mx_1()
+                                                .border_l_1()
+                                                .border_color(cx.theme().border),
+                                        );
                                     for &(id, label, icon) in FORMATTING {
                                         toolbar =
                                             toolbar.child(

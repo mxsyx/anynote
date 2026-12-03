@@ -81,20 +81,59 @@ impl DocumentEditor {
             )
     }
 
-    pub(super) fn render_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn block_style(&self, id: &'static str) -> AnyElement {
+        let kind = &self.state.projection.leaves[self.state.projection.at(self.state.head).0].kind;
+        let label = match kind {
+            NodeKind::Heading(1) => "一级标题",
+            NodeKind::Heading(2) => "二级标题",
+            NodeKind::Heading(3) => "三级标题",
+            NodeKind::Heading(4) => "四级标题",
+            NodeKind::Heading(5) => "五级标题",
+            NodeKind::Heading(6) => "六级标题",
+            NodeKind::Heading(_) => "标题",
+            NodeKind::Code { .. } => "代码块",
+            _ => "正文",
+        };
+        let focus = self.focus.clone();
+        Button::new(id)
+            .small()
+            .ghost()
+            .label(label)
+            .dropdown_caret(true)
+            .accessibility_label("段落样式")
+            .disabled(self.is_composing() || self.source.is_some())
+            .dropdown_menu(move |menu, _, _| {
+                COMMANDS
+                    .iter()
+                    .filter(|(id, _, _)| {
+                        matches!(*id, "paragraph" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
+                    })
+                    .fold(
+                        menu.action_context(focus.clone()),
+                        |menu, (id, label, icon)| {
+                            menu.menu_with_icon(*label, *icon, Box::new(RunCommand::new(*id)))
+                        },
+                    )
+            })
+            .into_any_element()
+    }
+
+    pub(crate) fn render_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         let focus = self.focus.clone();
         let mut toolbar = div()
             .id("document-toolbar")
             .test_support()
             .flex()
-            .flex_wrap()
+            .overflow_x_scroll()
+            .min_w_0()
             .items_center()
             .gap_1()
             .px_3()
-            .min_h_10()
+            .h_10()
             .py_1()
-            .border_b_1()
-            .border_color(cx.theme().border);
+            .when(!self.embedded, |view| {
+                view.border_b_1().border_color(cx.theme().border)
+            });
         let mut history = div().flex().flex_shrink_0().items_center().gap_1();
         for (id, label, icon, steps) in [
             (
@@ -122,58 +161,9 @@ impl DocumentEditor {
             );
         }
         toolbar = toolbar.child(history);
-        let kind = &self.state.projection.leaves[self.state.projection.at(self.state.head).0].kind;
-        let block_label = match kind {
-            NodeKind::Heading(1) => "一级标题",
-            NodeKind::Heading(2) => "二级标题",
-            NodeKind::Heading(3) => "三级标题",
-            NodeKind::Heading(4) => "四级标题",
-            NodeKind::Heading(5) => "五级标题",
-            NodeKind::Heading(6) => "六级标题",
-            NodeKind::Heading(_) => "标题",
-            NodeKind::Code { .. } => "代码块",
-            _ => "正文",
-        };
-        let block_focus = focus.clone();
-        let block_style = div()
-            .flex()
-            .flex_shrink_0()
-            .items_center()
-            .gap_1()
-            .child(
-                div()
-                    .h_4()
-                    .mx_2()
-                    .border_l_1()
-                    .border_color(cx.theme().border),
-            )
-            .child(
-                Button::new("block-style")
-                    .small()
-                    .ghost()
-                    .label(block_label)
-                    .dropdown_caret(true)
-                    .accessibility_label("段落样式")
-                    .disabled(self.is_composing() || self.source.is_some())
-                    .dropdown_menu(move |menu, _, _| {
-                        COMMANDS
-                            .iter()
-                            .filter(|(id, _, _)| {
-                                matches!(*id, "paragraph" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
-                            })
-                            .fold(
-                                menu.action_context(block_focus.clone()),
-                                |menu, (id, label, icon)| {
-                                    menu.menu_with_icon(
-                                        *label,
-                                        *icon,
-                                        Box::new(RunCommand::new(*id)),
-                                    )
-                                },
-                            )
-                    }),
-            );
-        toolbar = toolbar.child(block_style);
+        toolbar = toolbar
+            .child(separator(cx))
+            .child(self.block_style("block-style"));
         let mut formatting = div().flex().flex_shrink_0().items_center().gap_1().child(
             div()
                 .h_4()
@@ -314,4 +304,12 @@ impl DocumentEditor {
             )
             .into_any_element()
     }
+}
+
+fn separator(cx: &App) -> impl IntoElement {
+    div()
+        .h_4()
+        .mx_1()
+        .border_l_1()
+        .border_color(cx.theme().border)
 }

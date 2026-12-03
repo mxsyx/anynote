@@ -20,14 +20,14 @@ pub(super) fn paper(cx: &mut App) {
             theme.primary_foreground = rgb(0x1000a9).into();
         } else {
             theme.background = rgb(0xffffff).into();
-            theme.foreground = rgb(0x161922).into();
-            theme.sidebar = rgb(0xf7f8fa).into();
+            theme.foreground = rgb(0x18181b).into();
+            theme.sidebar = rgb(0xf8f9fa).into();
             theme.sidebar_foreground = theme.foreground;
-            theme.border = rgb(0xe4e5e9).into();
-            theme.muted = rgb(0xf5f5f7).into();
-            theme.muted_foreground = rgb(0x6b7280).into();
-            theme.accent = rgb(0xeeefff).into();
-            theme.accent_foreground = rgb(0x5145cd).into();
+            theme.border = rgb(0xe5e5e8).into();
+            theme.muted = rgb(0xf6f6f8).into();
+            theme.muted_foreground = rgb(0x64748b).into();
+            theme.accent = rgb(0xeef2ff).into();
+            theme.accent_foreground = rgb(0x4f46e5).into();
             theme.popover = theme.background;
             theme.secondary = theme.muted;
             theme.secondary_foreground = theme.foreground;

@@ -1,7 +1,7 @@
 use super::*;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::kbd::Kbd;
-use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
+use gpui_kit::component::button::ButtonGroup;
+use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 
 impl Workspace {
@@ -9,130 +9,175 @@ impl Workspace {
         let owner = cx.weak_entity();
         let books = self.books.clone();
         let active = self.book;
+        let selected_collection = self.collection;
+        let sidebar_visible = self.sidebar_visible;
+        let selected_node = self.selected(cx);
         let notebook_focus = self.notebook_focus.clone();
-        let current = books.iter().find(|book| Some(book.id) == active);
-        let title = current
+        let title = books
+            .iter()
+            .find(|book| Some(book.id) == active)
             .map(|book| book.title.clone())
             .unwrap_or_else(|| "笔记本".into());
+        let wide = window.viewport_size().width >= window.rem_size() * 60.;
         div()
             .id("workspace-toolbar")
             .test_support()
             .flex()
             .items_center()
             .flex_shrink_0()
-            .gap_1()
+            .h_10()
             .px_3()
-            .py_2()
+            .gap_3()
             .border_b_1()
             .border_color(cx.theme().border)
             .child(
-                Button::new("workspace-sidebar")
-                    .small()
-                    .ghost()
-                    .icon(IconName::PanelLeft)
-                    .accessibility_label("切换侧栏")
-                    .tooltip("显示 / 隐藏侧栏")
-                    .selected(self.sidebar_visible)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.sidebar_visible = !this.sidebar_visible;
-                        cx.notify();
-                    })),
-            )
-            .child(
-                Button::new("workspace-notebooks")
-                    .track_focus(&self.notebook_focus)
-                    .small()
-                    .ghost()
-                    .icon(IconName::BookOpen)
-                    .accessibility_label(format!("切换笔记本：{title}"))
-                    .max_w_64()
-                    .min_w_0()
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title),
-                    )
-                    .dropdown_caret(true)
-                    .disabled(self.busy)
-                    .dropdown_menu(move |mut menu, _, _| {
-                        menu = menu
-                            .action_context(notebook_focus.clone())
-                            .label("切换笔记本");
-                        for book in &books {
-                            let owner = owner.clone();
-                            let id = book.id;
-                            let label = if book.unavailable {
-                                format!("{} · 不可用", book.title)
-                            } else if book.external {
-                                format!("{} · 外部", book.title)
-                            } else {
-                                book.title.clone()
-                            };
-                            menu = menu.item(
-                                PopupMenuItem::new(label)
-                                    .checked(Some(id) == active)
-                                    .disabled(book.unavailable)
-                                    .on_click(move |_, window, cx| {
-                                        let _ = owner.update(cx, |this, cx| {
-                                            this.switch_book(id, window, cx)
-                                        });
-                                    }),
-                            );
-                        }
-                        let create = owner.clone();
-                        let open = owner.clone();
-                        menu = menu
-                            .separator()
-                            .item(
-                                PopupMenuItem::new("新建笔记本…")
-                                    .icon(IconName::Plus)
-                                    .on_click(move |_, window, cx| {
-                                        let _ = create.update(cx, |this, cx| {
-                                            this.name_dialog("book", window, cx)
-                                        });
-                                    }),
-                            )
-                            .item(
-                                PopupMenuItem::new("打开笔记本…")
-                                    .icon(IconName::FolderOpen)
-                                    .on_click(move |_, window, cx| {
-                                        let _ =
-                                            open.update(cx, |this, cx| this.pick(true, window, cx));
-                                    }),
-                            );
-                        if active.is_some() {
-                            let rename = owner.clone();
-                            menu =
-                                menu.separator()
-                                    .item(PopupMenuItem::new("笔记本设置…").on_click(
+                div().flex_1().min_w_0().flex().items_center().child(
+                    Button::new("workspace-notebooks")
+                        .track_focus(&self.notebook_focus)
+                        .small()
+                        .ghost()
+                        .icon(IconName::BookOpen)
+                        .accessibility_label(format!("切换笔记本：{title}"))
+                        .max_w_48()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(title),
+                        )
+                        .dropdown_caret(true)
+                        .disabled(self.busy)
+                        .dropdown_menu(move |mut menu, window, cx| {
+                            menu = menu
+                                .action_context(notebook_focus.clone())
+                                .label("切换笔记本");
+                            for book in &books {
+                                let owner = owner.clone();
+                                let id = book.id;
+                                let label = if book.unavailable {
+                                    format!("{} · 不可用", book.title)
+                                } else if book.external {
+                                    format!("{} · 外部", book.title)
+                                } else {
+                                    book.title.clone()
+                                };
+                                menu = menu.item(
+                                    PopupMenuItem::new(label)
+                                        .checked(Some(id) == active)
+                                        .disabled(book.unavailable)
+                                        .on_click(move |_, window, cx| {
+                                            let _ = owner.update(cx, |this, cx| {
+                                                this.switch_book(id, window, cx)
+                                            });
+                                        }),
+                                );
+                            }
+                            let create = owner.clone();
+                            let open = owner.clone();
+                            menu = menu
+                                .separator()
+                                .item(
+                                    PopupMenuItem::new("新建笔记本…")
+                                        .icon(IconName::Plus)
+                                        .on_click(move |_, window, cx| {
+                                            let _ = create.update(cx, |this, cx| {
+                                                this.name_dialog("book", window, cx)
+                                            });
+                                        }),
+                                )
+                                .item(
+                                    PopupMenuItem::new("打开笔记本…")
+                                        .icon(IconName::FolderOpen)
+                                        .on_click(move |_, window, cx| {
+                                            let _ = open
+                                                .update(cx, |this, cx| this.pick(true, window, cx));
+                                        }),
+                                );
+                            if active.is_some() {
+                                let rename = owner.clone();
+                                menu = menu.separator().item(
+                                    PopupMenuItem::new("笔记本设置…").on_click(
                                         move |_, window, cx| {
                                             let _ = rename.update(cx, |this, cx| {
                                                 this.name_dialog("rename-book", window, cx)
                                             });
                                         },
-                                    ));
-                        }
-                        for book in books.iter().filter(|book| book.external) {
-                            let detach = owner.clone();
-                            let id = book.id;
-                            menu = menu.item(
-                                PopupMenuItem::new(format!("取消登记“{}”", book.title)).on_click(
-                                    move |_, window, cx| {
-                                        let _ = detach.update(cx, |this, cx| {
-                                            this.mutate(
-                                                WorkspaceCommand::Detach { book: id },
-                                                window,
-                                                cx,
-                                            );
-                                        });
+                                    ),
+                                );
+                            }
+                            for book in books.iter().filter(|book| book.external) {
+                                let detach = owner.clone();
+                                let id = book.id;
+                                menu = menu.item(
+                                    PopupMenuItem::new(format!("取消登记“{}”", book.title))
+                                        .on_click(move |_, window, cx| {
+                                            let _ = detach.update(cx, |this, cx| {
+                                                this.mutate(
+                                                    WorkspaceCommand::Detach { book: id },
+                                                    window,
+                                                    cx,
+                                                );
+                                            });
+                                        }),
+                                );
+                            }
+                            menu = menu.separator().label("浏览");
+                            for (collection, label, icon) in [
+                                (Collection::Tree, "全部笔记", IconName::Files),
+                                (Collection::Recent, "最近", IconName::Clock),
+                                (Collection::Favorites, "收藏", IconName::Star),
+                                (Collection::Tags, "标签", IconName::Tags),
+                                (Collection::Trash, "回收站", IconName::Trash),
+                            ] {
+                                let owner = owner.clone();
+                                menu = menu.item(
+                                    PopupMenuItem::new(label)
+                                        .icon(icon)
+                                        .checked(collection == selected_collection)
+                                        .disabled(active.is_none())
+                                        .on_click(move |_, window, cx| {
+                                            let _ = owner.update(cx, |this, cx| {
+                                                this.set_collection(collection, window, cx)
+                                            });
+                                        }),
+                                );
+                            }
+                            if selected_node.is_some() {
+                                let node = selected_node.clone();
+                                let owner = owner.clone();
+                                menu = menu.separator().submenu(
+                                    "所选内容",
+                                    window,
+                                    cx,
+                                    move |menu, _, _| {
+                                        Self::node_menu(menu, node.clone(), owner.clone(), false)
                                     },
-                                ),
-                            );
-                        }
-                        menu
-                    }),
+                                );
+                            }
+                            let sidebar_owner = owner.clone();
+                            menu.separator()
+                                .item(
+                                    PopupMenuItem::new(if sidebar_visible {
+                                        "隐藏侧栏"
+                                    } else {
+                                        "显示侧栏"
+                                    })
+                                    .on_click(
+                                        move |_, _, cx| {
+                                            let _ = sidebar_owner.update(cx, |this, cx| {
+                                                this.sidebar_visible = !this.sidebar_visible;
+                                                cx.notify();
+                                            });
+                                        },
+                                    ),
+                                )
+                                .menu("导入文件…", Box::new(ImportFiles))
+                                .menu("刷新", Box::new(Refresh))
+                        }),
+                ),
             )
             .child(
                 Button::new("workspace-search")
@@ -140,110 +185,146 @@ impl Workspace {
                     .outline()
                     .bg(cx.theme().muted)
                     .min_w_0()
-                    .when(
-                        window.viewport_size().width > window.rem_size() * 52.,
-                        |button| {
-                            button
-                                .w_64()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .text_left()
-                                        .truncate()
-                                        .font_weight(FontWeight::NORMAL)
-                                        .when(!self.show_search, |label| {
-                                            label.text_color(cx.theme().muted_foreground)
-                                        })
-                                        .child("搜索笔记…"),
-                                )
-                                .when_some(
-                                    Kbd::global_binding_for_action(&SearchNotes, window),
-                                    |button, shortcut| button.child(shortcut),
-                                )
-                        },
-                    )
                     .icon(IconName::Search)
+                    .when(wide, |button| {
+                        button
+                            .w_64()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .text_left()
+                                    .truncate()
+                                    .text_xs()
+                                    .font_weight(FontWeight::NORMAL)
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child("搜索笔记…"),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(if cfg!(target_os = "macos") {
+                                        "⌘K"
+                                    } else {
+                                        "Ctrl K"
+                                    }),
+                            )
+                    })
                     .accessibility_label("搜索笔记")
                     .tooltip_with_action("搜索笔记", &SearchNotes, None)
                     .selected(self.show_search)
                     .on_click(cx.listener(|this, _, window, cx| {
-                        this.show_search = !this.show_search;
-                        if this.show_search {
-                            this.query.update(cx, |q, cx| q.focus(window, cx));
-                            this.search(window, cx);
-                        } else {
-                            this.cancel_search(window, cx);
-                        }
-                        cx.notify();
+                        this.open_search(window, cx);
                     })),
             )
-            .child(div().flex_1())
-            .when(self.snapshot.is_some() && !self.show_search, |view| {
-                view.child(self.document_actions(cx))
-                    .child(div().h_4().w_px().mx_2().bg(cx.theme().border))
-            })
             .child(
-                Button::new("workspace-theme")
-                    .small()
-                    .ghost()
-                    .icon(if cx.theme().is_dark() {
-                        IconName::Sun
-                    } else {
-                        IconName::Moon
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .justify_end()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        ButtonGroup::new("workspace-appearance")
+                            .compact()
+                            .outline()
+                            .child(
+                                Button::new("workspace-light")
+                                    .small()
+                                    .ghost()
+                                    .icon(IconName::Sun)
+                                    .accessibility_label("浅色模式")
+                                    .selected(!cx.theme().is_dark()),
+                            )
+                            .child(
+                                Button::new("workspace-dark")
+                                    .small()
+                                    .ghost()
+                                    .icon(IconName::Moon)
+                                    .accessibility_label("深色模式")
+                                    .selected(cx.theme().is_dark()),
+                            )
+                            .on_click(cx.listener(|this, selected: &Vec<usize>, window, cx| {
+                                this.preferences.theme = if selected.first() == Some(&1) {
+                                    "dark"
+                                } else {
+                                    "light"
+                                }
+                                .into();
+                                this.apply_theme(window, cx);
+                                this.persist_preferences(window, cx);
+                            })),
+                    )
+                    .when(wide, |view| {
+                        view.child(
+                            Button::new("workspace-shortcuts")
+                                .small()
+                                .ghost()
+                                .icon(IconName::Keyboard)
+                                .accessibility_label("键盘快捷键…")
+                                .tooltip("键盘快捷键…")
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.shortcuts(window, cx)),
+                                ),
+                        )
                     })
-                    .accessibility_label("切换明暗主题")
-                    .tooltip("切换明暗主题")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.preferences.theme = if cx.theme().is_dark() {
-                            "light"
-                        } else {
-                            "dark"
-                        }
-                        .into();
-                        this.apply_theme(window, cx);
-                        this.persist_preferences(window, cx);
-                    })),
-            )
-            .child(
-                Button::new("workspace-inspector-toggle")
-                    .small()
-                    .ghost()
-                    .icon(IconName::PanelRight)
-                    .accessibility_label("切换大纲")
-                    .tooltip("显示 / 隐藏大纲（宽窗口）")
-                    .selected(
-                        self.inspector_visible
-                            && window.viewport_size().width >= window.rem_size() * 70.,
+                    .child(
+                        Button::new("workspace-backup")
+                            .small()
+                            .ghost()
+                            .icon(IconName::Cloud)
+                            .accessibility_label("备份与恢复…")
+                            .tooltip("备份与恢复…")
+                            .on_click(|_, _, cx| {
+                                let _ = crate::management::open(cx);
+                            }),
                     )
-                    .disabled(
-                        self.snapshot.is_none()
-                            || window.viewport_size().width < window.rem_size() * 70.,
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.inspector_visible = !this.inspector_visible;
-                        cx.notify();
-                    })),
+                    .child(
+                        Button::new("workspace-settings")
+                            .small()
+                            .ghost()
+                            .icon(IconName::Settings)
+                            .accessibility_label("设置…")
+                            .tooltip("设置…")
+                            .on_click(cx.listener(|this, _, window, cx| this.settings(window, cx))),
+                    ),
             )
-            .child(
-                Button::new("workspace-refresh")
-                    .small()
-                    .ghost()
-                    .icon(IconName::RefreshCw)
-                    .accessibility_label("刷新")
-                    .tooltip("刷新")
-                    .disabled(self.busy)
-                    .on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))),
-            )
-            .child(
-                Button::new("workspace-settings")
-                    .small()
-                    .ghost()
-                    .icon(IconName::Settings)
-                    .accessibility_label("设置…")
-                    .tooltip("设置…")
-                    .on_click(cx.listener(|this, _, window, cx| this.settings(window, cx))),
-            )
+    }
+
+    fn shortcuts(&self, window: &mut Window, cx: &mut Context<Self>) {
+        window.open_dialog(cx, |dialog, _, _| {
+            let command = if cfg!(target_os = "macos") {
+                "⌘"
+            } else {
+                "Ctrl+"
+            };
+            let mut list = div().flex().flex_col().gap_3();
+            for (label, key) in [
+                ("新建笔记", "N"),
+                ("搜索笔记", "K"),
+                ("保存", "S"),
+                ("撤销", "Z"),
+                ("加粗", "B"),
+                ("斜体", "I"),
+                ("设置", ","),
+            ] {
+                list = list.child(
+                    div()
+                        .flex()
+                        .justify_between()
+                        .gap_6()
+                        .text_sm()
+                        .child(label)
+                        .child(format!("{command}{key}")),
+                );
+            }
+            dialog
+                .title("键盘快捷键")
+                .child(list)
+                .footer(DialogFooter::new().child(DialogClose::new().trigger(|b| b.label("关闭"))))
+        });
     }
     fn notebook_empty(&self, cx: &mut Context<Self>) -> AnyElement {
         div()
@@ -315,7 +396,7 @@ impl Workspace {
                 Button::new("workspace-edit")
                     .small()
                     .ghost()
-                    .label(label)
+                    .accessibility_label(label)
                     .tooltip(label)
                     .icon(if label == "编辑" {
                         IconName::FilePen
@@ -325,57 +406,17 @@ impl Workspace {
                     .disabled(self.busy || self.revision.is_some())
                     .on_click(cx.listener(|this, _, window, cx| this.edit(window, cx))),
             )
-            .child(
-                Button::new("workspace-history")
-                    .small()
-                    .ghost()
-                    .icon(IconName::Clock)
-                    .accessibility_label("历史")
-                    .tooltip("版本历史")
-                    .on_click(cx.listener(|this, _, window, cx| this.details(true, window, cx))),
-            )
-            .child(
-                Button::new("workspace-backlinks")
-                    .small()
-                    .ghost()
-                    .icon(IconName::Link)
-                    .accessibility_label("反向链接")
-                    .tooltip("反向链接")
-                    .on_click(cx.listener(|this, _, window, cx| this.details(false, window, cx))),
-            )
             .into_any_element()
     }
 
     fn sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
         let owner = cx.weak_entity();
-        let mut filters = div().flex().items_center().justify_between().gap_1();
-        for (collection, label, icon) in [
-            (Collection::Tree, "全部笔记", IconName::Files),
-            (Collection::Recent, "最近", IconName::Clock),
-            (Collection::Favorites, "收藏", IconName::Star),
-            (Collection::Tags, "标签", IconName::Tags),
-            (Collection::Trash, "回收站", IconName::Trash),
-        ] {
-            filters = filters.child(
-                Button::new(label)
-                    .small()
-                    .ghost()
-                    .accessibility_label(label)
-                    .tooltip(label)
-                    .icon(icon)
-                    .selected(self.collection == collection)
-                    .disabled(self.busy)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.set_collection(collection, window, cx)
-                    })),
-            );
-        }
         let mut content = div()
             .flex()
             .flex_col()
             .size_full()
             .gap_2()
-            .px_3()
+            .px_1()
             .pb_3()
             .bg(cx.theme().sidebar)
             .text_color(cx.theme().sidebar_foreground)
@@ -384,6 +425,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .gap_1()
+                    .px_2()
                     .h_10()
                     .flex_shrink_0()
                     .child(
@@ -393,18 +435,6 @@ impl Workspace {
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(cx.theme().muted_foreground)
                             .child("笔记本目录"),
-                    )
-                    .child(
-                        Button::new("workspace-new-note")
-                            .small()
-                            .ghost()
-                            .icon(IconName::Plus)
-                            .accessibility_label("新建笔记…")
-                            .tooltip("新建笔记…")
-                            .disabled(self.busy)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.name_dialog("note", window, cx)
-                            })),
                     )
                     .child(
                         Button::new("workspace-new-folder")
@@ -419,16 +449,16 @@ impl Workspace {
                             })),
                     )
                     .child(
-                        Button::new("workspace-import")
+                        Button::new("workspace-new-note")
                             .small()
                             .ghost()
-                            .icon(IconName::Import)
-                            .accessibility_label("导入文件…")
-                            .tooltip("导入文件…")
+                            .icon(IconName::Plus)
+                            .accessibility_label("新建笔记…")
+                            .tooltip("新建笔记…")
                             .disabled(self.busy)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.pick(false, window, cx)),
-                            ),
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.name_dialog("note", window, cx)
+                            })),
                     ),
             );
         if self.collection == Collection::Tags {
@@ -452,155 +482,167 @@ impl Workspace {
                 }),
             ));
         }
-        content = content
-            .child(
-                div().flex_1().min_h_0().child(
-                    gpui_kit::base::Tree::new(&self.tree)
-                        .item(move |_, entry, row_state, _, cx| {
-                            let key = entry.item().id.clone();
-                            let owner_open = owner.clone();
-                            let owner_drop = owner.clone();
-                            let node = owner.upgrade().and_then(|view| {
-                                view.read(cx)
-                                    .nodes
-                                    .iter()
-                                    .find(|n| n.id.note().to_string() == key.as_ref())
-                                    .cloned()
-                            });
-                            let Some(node) = node else {
-                                return div().into_any_element();
-                            };
-                            let drag = node.clone();
-                            let target = node.clone();
-                            let id = node.id.clone();
-                            let title = node.title.clone();
-                            div()
-                                .id(SharedString::from(format!("node-{}", id.note())))
-                                .test_support()
-                                .on_drag(DragNode(drag), |drag, _, _, cx| cx.new(|_| drag.clone()))
-                                .on_drop(move |drag: &DragNode, window, cx| {
-                                    let _ = owner_drop.update(cx, |this, cx| {
-                                        if drag.0.id.notebook() != target.id.notebook() {
-                                            return;
-                                        }
-                                        this.mutate(
-                                            WorkspaceCommand::Place {
-                                                id: drag.0.id.clone(),
-                                                expected: drag.0.revision,
-                                                parent: if target.folder {
-                                                    Some(target.id.note())
-                                                } else {
-                                                    target.parent
-                                                },
-                                                before: if target.folder {
-                                                    None
-                                                } else {
-                                                    Some(target.id.note())
-                                                },
-                                            },
-                                            window,
-                                            cx,
-                                        );
-                                    });
-                                })
-                                .child(
-                                    div()
-                                        .id(SharedString::from(format!("open-{}", id.note())))
-                                        .test_support()
-                                        .tooltip(move |window, cx| {
-                                            Tooltip::new(title.clone()).build(window, cx)
-                                        })
-                                        .w_full()
-                                        .h_7()
-                                        .min_w_0()
-                                        .rounded(cx.theme().radius)
-                                        .border_1()
-                                        .border_color(gpui_kit::transparent_black())
-                                        .text_sm()
-                                        .gap_2()
-                                        .hover(|style| style.bg(cx.theme().list_hover))
-                                        .flex()
-                                        .items_center()
-                                        .px_2()
-                                        .when(row_state.is_selected(), |view| {
-                                            view.bg(cx.theme().accent)
-                                                .text_color(cx.theme().accent_foreground)
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .when(cx.theme().is_dark(), |view| {
-                                                    view.border_color(cx.theme().border)
-                                                })
-                                        })
-                                        .pl(rems(0.5 + entry.depth() as f32 * 0.75))
-                                        .child(div().w_3().flex_shrink_0().when(
-                                            node.folder,
-                                            |view| {
-                                                view.child(
-                                                    gpui_kit::component::Icon::new(
-                                                        if entry.is_expanded() {
-                                                            IconName::ChevronDown
-                                                        } else {
-                                                            IconName::ChevronRight
-                                                        },
-                                                    )
-                                                    .xsmall(),
-                                                )
-                                            },
-                                        ))
-                                        .child(
-                                            gpui_kit::component::Icon::new(if node.folder {
-                                                if entry.is_expanded() {
-                                                    IconName::FolderOpen
-                                                } else {
-                                                    IconName::Folder
-                                                }
+        content = content.child(
+            div().flex_1().min_h_0().child(
+                gpui_kit::base::Tree::new(&self.tree)
+                    .item(move |_, entry, row_state, _, cx| {
+                        let key = entry.item().id.clone();
+                        let owner_open = owner.clone();
+                        let owner_drop = owner.clone();
+                        let owner_menu = owner.clone();
+                        let node = owner.upgrade().and_then(|view| {
+                            view.read(cx)
+                                .nodes
+                                .iter()
+                                .find(|n| n.id.note().to_string() == key.as_ref())
+                                .cloned()
+                        });
+                        let Some(node) = node else {
+                            return div().into_any_element();
+                        };
+                        let menu_node = node.clone();
+                        let menu_key = key.clone();
+                        let drag = node.clone();
+                        let target = node.clone();
+                        let id = node.id.clone();
+                        let title = node.title.clone();
+                        div()
+                            .id(SharedString::from(format!("node-{}", id.note())))
+                            .test_support()
+                            .on_drag(DragNode(drag), |drag, _, _, cx| cx.new(|_| drag.clone()))
+                            .on_drop(move |drag: &DragNode, window, cx| {
+                                let _ = owner_drop.update(cx, |this, cx| {
+                                    if drag.0.id.notebook() != target.id.notebook() {
+                                        return;
+                                    }
+                                    this.mutate(
+                                        WorkspaceCommand::Place {
+                                            id: drag.0.id.clone(),
+                                            expected: drag.0.revision,
+                                            parent: if target.folder {
+                                                Some(target.id.note())
                                             } else {
-                                                IconName::FileText
+                                                target.parent
+                                            },
+                                            before: if target.folder {
+                                                None
+                                            } else {
+                                                Some(target.id.note())
+                                            },
+                                        },
+                                        window,
+                                        cx,
+                                    );
+                                });
+                            })
+                            .child(
+                                div()
+                                    .id(SharedString::from(format!("open-{}", id.note())))
+                                    .test_support()
+                                    .tooltip(move |window, cx| {
+                                        Tooltip::new(title.clone()).build(window, cx)
+                                    })
+                                    .w_full()
+                                    .h_7()
+                                    .min_w_0()
+                                    .rounded(cx.theme().radius)
+                                    .border_1()
+                                    .border_color(gpui_kit::transparent_black())
+                                    .text_xs()
+                                    .gap_2()
+                                    .hover(|style| style.bg(cx.theme().list_hover))
+                                    .flex()
+                                    .items_center()
+                                    .px_2()
+                                    .when(row_state.is_selected(), |view| {
+                                        view.bg(cx.theme().accent)
+                                            .text_color(cx.theme().accent_foreground)
+                                            .font_weight(FontWeight::MEDIUM)
+                                            .when(cx.theme().is_dark(), |view| {
+                                                view.border_color(cx.theme().border)
                                             })
-                                            .small(),
-                                        )
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .truncate()
-                                                .child(node.title.clone()),
-                                        )
-                                        .when(row_state.is_selected() && !node.folder, |view| {
-                                            view.child(
-                                                div()
-                                                    .size_1p5()
-                                                    .flex_shrink_0()
-                                                    .rounded_full()
-                                                    .bg(cx.theme().accent_foreground),
+                                    })
+                                    .pl(rems(0.5 + entry.depth() as f32 * 0.75))
+                                    .child(div().w_3().flex_shrink_0().when(node.folder, |view| {
+                                        view.child(
+                                            gpui_kit::component::Icon::new(
+                                                if entry.is_expanded() {
+                                                    IconName::ChevronDown
+                                                } else {
+                                                    IconName::ChevronRight
+                                                },
                                             )
+                                            .xsmall(),
+                                        )
+                                    }))
+                                    .child(
+                                        gpui_kit::component::Icon::new(if node.folder {
+                                            if entry.is_expanded() {
+                                                IconName::FolderOpen
+                                            } else {
+                                                IconName::Folder
+                                            }
+                                        } else {
+                                            IconName::FileText
                                         })
-                                        .on_click(move |_, window, cx| {
-                                            let _ = owner_open.update(cx, |this, cx| {
-                                                if let Some(ix) = this.tree.read(cx).index_of(&key)
-                                                {
-                                                    this.tree.update(cx, |tree, cx| {
-                                                        tree.set_selected_index(Some(ix), cx)
-                                                    });
-                                                }
-                                                if !node.folder && !node.deleted {
-                                                    this.open_note(id.clone(), None, window, cx);
-                                                }
-                                            });
-                                        }),
+                                        .small(),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(node.title.clone()),
+                                    )
+                                    .when(row_state.is_selected() && !node.folder, |view| {
+                                        view.child(
+                                            div()
+                                                .size_1p5()
+                                                .flex_shrink_0()
+                                                .rounded_full()
+                                                .bg(cx.theme().accent_foreground),
+                                        )
+                                    })
+                                    .on_click(move |_, window, cx| {
+                                        let _ = owner_open.update(cx, |this, cx| {
+                                            if let Some(ix) = this.tree.read(cx).index_of(&key) {
+                                                this.tree.update(cx, |tree, cx| {
+                                                    tree.set_selected_index(Some(ix), cx)
+                                                });
+                                            }
+                                            if !node.folder && !node.deleted {
+                                                this.open_note(id.clone(), None, window, cx);
+                                            }
+                                        });
+                                    }),
+                            )
+                            .context_menu(move |menu, _, cx| {
+                                let _ = owner_menu.update(cx, |this, cx| {
+                                    if let Some(ix) = this.tree.read(cx).index_of(&menu_key) {
+                                        this.tree.update(cx, |tree, cx| {
+                                            tree.set_selected_index(Some(ix), cx)
+                                        });
+                                    }
+                                });
+                                Self::node_menu(
+                                    menu,
+                                    Some(menu_node.clone()),
+                                    owner_menu.clone(),
+                                    false,
                                 )
-                                .into_any_element()
-                        })
-                        .list_style(StyleRefinement::default().flex_grow_1().size_full())
-                        .size_full(),
-                ),
-            )
-            .child(filters)
-            .child(self.node_actions(cx));
+                            })
+                            .into_any_element()
+                    })
+                    .list_style(StyleRefinement::default().flex_grow_1().size_full())
+                    .size_full(),
+            ),
+        );
         content.into_any_element()
     }
     fn node_actions(&self, cx: &mut Context<Self>) -> AnyElement {
         let selected = self.selected(cx);
         let owner = cx.weak_entity();
+        let has_document = self.snapshot.is_some();
         div()
             .flex()
             .flex_wrap()
@@ -610,95 +652,104 @@ impl Workspace {
                     .small()
                     .ghost()
                     .icon(IconName::Ellipsis)
-                    .label("笔记操作")
+                    .accessibility_label("笔记操作")
+                    .tooltip("更多文档选项")
                     .disabled(selected.is_none() || self.busy)
-                    .dropdown_menu(move |mut menu, _, _| {
-                        if let Some(node) = &selected {
-                            for (label, kind) in [("重命名…", "rename"), ("编辑标签…", "tags")]
-                            {
-                                let owner = owner.clone();
-                                menu = menu.item(PopupMenuItem::new(label).on_click(
-                                    move |_, window, cx| {
-                                        let _ = owner.update(cx, |this, cx| {
-                                            this.name_dialog(kind, window, cx)
-                                        });
-                                    },
-                                ));
-                            }
-                            let favorite = node.favorite;
-                            let id = node.id.clone();
-                            let expected = node.revision;
-                            let owner_favorite = owner.clone();
-                            menu = menu.item(
-                                PopupMenuItem::new(if favorite {
-                                    "取消收藏"
-                                } else {
-                                    "收藏"
-                                })
-                                .on_click(move |_, window, cx| {
-                                    let _ = owner_favorite.update(cx, |this, cx| {
-                                        this.mutate(
-                                            WorkspaceCommand::Patch {
-                                                id: id.clone(),
-                                                expected,
-                                                title: None,
-                                                tags: None,
-                                                favorite: Some(!favorite),
-                                            },
-                                            window,
-                                            cx,
-                                        )
-                                    });
-                                }),
-                            );
-                            let id = node.id.clone();
-                            let restore = node.deleted;
-                            let owner_trash = owner.clone();
-                            menu = menu.item(
-                                PopupMenuItem::new(if restore {
-                                    "从回收站恢复"
-                                } else {
-                                    "移入回收站"
-                                })
-                                .on_click(move |_, window, cx| {
-                                    let _ = owner_trash.update(cx, |this, cx| {
-                                        this.mutate(
-                                            WorkspaceCommand::Trash {
-                                                id: id.clone(),
-                                                restore,
-                                            },
-                                            window,
-                                            cx,
-                                        )
-                                    });
-                                }),
-                            );
-                            for (label, copy) in [("复制到笔记本…", true), ("移动到笔记本…", false)]
-                            {
-                                let owner = owner.clone();
-                                let node = node.clone();
-                                menu = menu.item(PopupMenuItem::new(label).on_click(
-                                    move |_, window, cx| {
-                                        let _ = owner.update(cx, |this, cx| {
-                                            this.transfer_dialog(node.clone(), copy, window, cx)
-                                        });
-                                    },
-                                ));
-                            }
-                            let owner_move = owner.clone();
-                            let node = node.clone();
-                            menu = menu.item(PopupMenuItem::new("移动 / 排序…").on_click(
-                                move |_, window, cx| {
-                                    let _ = owner_move.update(cx, |this, cx| {
-                                        this.place_dialog(node.clone(), window, cx)
-                                    });
-                                },
-                            ));
-                        }
-                        menu
+                    .dropdown_menu(move |menu, _, _| {
+                        Self::node_menu(menu, selected.clone(), owner.clone(), has_document)
                     }),
             )
             .into_any_element()
+    }
+
+    fn node_menu(
+        mut menu: PopupMenu,
+        selected: Option<Entry>,
+        owner: WeakEntity<Self>,
+        has_document: bool,
+    ) -> PopupMenu {
+        if has_document {
+            for (label, history) in [("版本历史", true), ("反向链接", false)] {
+                let owner = owner.clone();
+                menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    let _ = owner.update(cx, |this, cx| this.details(history, window, cx));
+                }));
+            }
+            menu = menu.menu("关闭当前笔记", Box::new(CloseNote)).separator();
+        }
+        if let Some(node) = &selected {
+            for (label, kind) in [("重命名…", "rename"), ("编辑标签…", "tags")] {
+                let owner = owner.clone();
+                menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    let _ = owner.update(cx, |this, cx| this.name_dialog(kind, window, cx));
+                }));
+            }
+            let favorite = node.favorite;
+            let id = node.id.clone();
+            let expected = node.revision;
+            let owner_favorite = owner.clone();
+            menu = menu.item(
+                PopupMenuItem::new(if favorite { "取消收藏" } else { "收藏" }).on_click(
+                    move |_, window, cx| {
+                        let _ = owner_favorite.update(cx, |this, cx| {
+                            this.mutate(
+                                WorkspaceCommand::Patch {
+                                    id: id.clone(),
+                                    expected,
+                                    title: None,
+                                    tags: None,
+                                    favorite: Some(!favorite),
+                                },
+                                window,
+                                cx,
+                            )
+                        });
+                    },
+                ),
+            );
+            let id = node.id.clone();
+            let restore = node.deleted;
+            let owner_trash = owner.clone();
+            menu = menu.item(
+                PopupMenuItem::new(if restore {
+                    "从回收站恢复"
+                } else {
+                    "移入回收站"
+                })
+                .on_click(move |_, window, cx| {
+                    let _ = owner_trash.update(cx, |this, cx| {
+                        this.mutate(
+                            WorkspaceCommand::Trash {
+                                id: id.clone(),
+                                restore,
+                            },
+                            window,
+                            cx,
+                        )
+                    });
+                }),
+            );
+            for (label, copy) in [("复制到笔记本…", true), ("移动到笔记本…", false)]
+            {
+                let owner = owner.clone();
+                let node = node.clone();
+                menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    let _ = owner.update(cx, |this, cx| {
+                        this.transfer_dialog(node.clone(), copy, window, cx)
+                    });
+                }));
+            }
+            let owner_move = owner.clone();
+            let node = node.clone();
+            menu = menu.item(
+                PopupMenuItem::new("移动 / 排序…").on_click(move |_, window, cx| {
+                    let _ = owner_move
+                        .update(cx, |this, cx| this.place_dialog(node.clone(), window, cx));
+                }),
+            );
+        }
+
+        menu
     }
     fn transfer_dialog(
         &mut self,
@@ -829,17 +880,95 @@ impl Workspace {
     }
     fn reading(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let content = self.document_pane(cx);
+        let editing = self.revision.is_none() && !self.reading;
+        let controls = if editing {
+            self.editor
+                .as_ref()
+                .map(|editor| editor.update(cx, |editor, cx| editor.render_toolbar(cx)))
+        } else {
+            None
+        };
         div()
             .flex()
-            .items_stretch()
+            .flex_col()
             .size_full()
             .min_w_0()
-            .child(div().flex_1().min_w_0().min_h_0().child(content))
-            .when(
-                self.snapshot.is_some()
-                    && self.inspector_visible
-                    && window.viewport_size().width >= window.rem_size() * 70.,
-                |view| view.child(self.document_inspector(cx)),
+            .when(self.snapshot.is_some(), |view| {
+                view.child(
+                    div()
+                        .id("workspace-document-toolbar")
+                        .test_support()
+                        .flex()
+                        .items_center()
+                        .min_w_0()
+                        .flex_shrink_0()
+                        .h_11()
+                        .border_b_1()
+                        .border_color(cx.theme().border)
+                        .bg(cx.theme().background)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .when_some(controls, |view, toolbar| view.child(toolbar)),
+                        )
+                        .child(self.document_actions(cx))
+                        .child(
+                            Button::new("workspace-sidebar")
+                                .small()
+                                .ghost()
+                                .icon(IconName::PanelLeft)
+                                .accessibility_label("切换侧栏")
+                                .tooltip("显示 / 隐藏侧栏")
+                                .selected(self.sidebar_visible)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.sidebar_visible = !this.sidebar_visible;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            Button::new("workspace-inspector-toggle")
+                                .small()
+                                .ghost()
+                                .icon(IconName::PanelRight)
+                                .accessibility_label("切换大纲")
+                                .tooltip("显示 / 隐藏大纲")
+                                .selected(self.inspector_visible)
+                                .disabled(window.viewport_size().width < window.rem_size() * 70.)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.inspector_visible = !this.inspector_visible;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(self.node_actions(cx))
+                        .pr_3(),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_stretch()
+                    .flex_1()
+                    .min_h_0()
+                    .min_w_0()
+                    .bg(crate::document_editor::canvas_color(cx))
+                    .child(div().flex_1().min_w_0().min_h_0().child(content))
+                    .when(
+                        self.snapshot.is_some()
+                            && self.inspector_visible
+                            && window.viewport_size().width >= window.rem_size() * 70.,
+                        |view| {
+                            view.child(
+                                div()
+                                    .w(rems(22.))
+                                    .flex_shrink_0()
+                                    .py_5()
+                                    .pr_8()
+                                    .min_h_0()
+                                    .child(self.document_inspector(cx)),
+                            )
+                        },
+                    ),
             )
             .into_any_element()
     }
@@ -887,7 +1016,7 @@ impl Workspace {
                                         )
                                         .child(
                                             div()
-                                                .text_sm()
+                                                .text_xs()
                                                 .text_color(cx.theme().muted_foreground)
                                                 .child(format!(
                                                     "{} · {} 项内容",
@@ -917,7 +1046,7 @@ impl Workspace {
                                 .text_sm()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(if self.collection == Collection::Trash {
-                                    "从左侧选择已删除内容，通过笔记操作恢复。"
+                                    "右键点击已删除内容可恢复。"
                                 } else if notes.is_empty() {
                                     "当前分类没有笔记，可新建笔记或切换分类。"
                                 } else {
@@ -1086,149 +1215,6 @@ impl Workspace {
         )
         .into_any_element()
     }
-    fn search_panel(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .id("workspace-search-panel")
-            .flex()
-            .flex_col()
-            .size_full()
-            .gap_2()
-            .p_3()
-            .child(
-                Input::new(&self.query)
-                    .id("workspace-query")
-                    .aria_label("搜索笔记"),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(
-                        Button::new("search-scope")
-                            .label(if self.search_all {
-                                "所有笔记本"
-                            } else {
-                                "当前笔记本"
-                            })
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.search_all = !this.search_all;
-                                this.search(window, cx);
-                            })),
-                    )
-                    .child(Input::new(&self.search_tag).aria_label("搜索标签").w_32())
-                    .child(
-                        Button::new("search-updated")
-                            .label(
-                                self.search_days
-                                    .map(|days| format!("最近 {days} 天更新"))
-                                    .unwrap_or_else(|| "所有时间".into()),
-                            )
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.search_days = match this.search_days {
-                                    None => Some(7),
-                                    Some(7) => Some(30),
-                                    Some(30) => Some(90),
-                                    _ => None,
-                                };
-                                this.search(window, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("search-kind")
-                            .label(match self.search_kind.as_deref() {
-                                Some("markdown") => "文本笔记",
-                                Some("pdf") => "PDF",
-                                Some("image") => "图片",
-                                _ => "所有类型",
-                            })
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.search_kind = match this.search_kind.as_deref() {
-                                    None => Some("markdown".into()),
-                                    Some("markdown") => Some("pdf".into()),
-                                    Some("pdf") => Some("image".into()),
-                                    _ => None,
-                                };
-                                this.search(window, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("search-apply")
-                            .label("搜索")
-                            .on_click(cx.listener(|this, _, window, cx| this.search(window, cx))),
-                    )
-                    .child(
-                        Button::new("search-next")
-                            .label("下一页")
-                            .disabled(self.search_cursor.is_none() || self.search_token.is_some())
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.search_page(window, cx)),
-                            ),
-                    )
-                    .child(
-                        Button::new("search-cancel")
-                            .label("取消搜索")
-                            .disabled(self.search_token.is_none())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.cancel_search(window, cx);
-                                this.status = "搜索已取消".into();
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        Button::new("search-close")
-                            .label("返回阅读")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.cancel_search(window, cx);
-                                this.show_search = false;
-                                cx.notify();
-                            })),
-                    ),
-            )
-            .child(div().text_sm().child(if self.search_token.is_some() {
-                "正在搜索…".to_owned()
-            } else {
-                format!("{} 条结果", self.hits.len())
-            }))
-            .child(
-                div()
-                    .id("search-results")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scrollbar()
-                    .children(self.hits.iter().map(|hit| {
-                        let id = hit.entry.id.clone();
-                        let anchor = hit.anchor.clone();
-                        div()
-                            .p_2()
-                            .border_b_1()
-                            .border_color(cx.theme().border)
-                            .child(
-                                Button::new(SharedString::from(format!(
-                                    "hit-{}-{}",
-                                    id.notebook(),
-                                    id.note()
-                                )))
-                                .ghost()
-                                .label(format!("{} / {}", hit.notebook, hit.entry.title))
-                                .disabled(self.busy)
-                                .on_click(cx.listener(
-                                    move |this, _, window, cx| {
-                                        this.show_search = false;
-                                        this.open_note(id.clone(), anchor.clone(), window, cx);
-                                    },
-                                )),
-                            )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(hit.snippet.clone()),
-                            )
-                    })),
-            )
-            .into_any_element()
-    }
 }
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1254,10 +1240,7 @@ impl Render for Workspace {
             )
             .on_action(cx.listener(|this, _: &OpenBook, window, cx| this.pick(true, window, cx)))
             .on_action(cx.listener(|this, _: &SearchNotes, window, cx| {
-                this.show_search = true;
-                this.query.update(cx, |q, cx| q.focus(window, cx));
-                this.search(window, cx);
-                cx.notify();
+                this.open_search(window, cx);
             }))
             .on_action(cx.listener(|this, _: &Settings, window, cx| this.settings(window, cx)))
             .on_action(
@@ -1356,9 +1339,7 @@ impl Render for Workspace {
                     .flex_1()
                     .min_h_0()
                     .min_w_0()
-                    .child(if self.show_search {
-                        self.search_panel(cx)
-                    } else if self.book.is_none() {
+                    .child(if self.book.is_none() {
                         self.notebook_empty(cx)
                     } else if !self.sidebar_visible {
                         self.reading(window, cx)
@@ -1411,7 +1392,7 @@ impl Render for Workspace {
     }
 }
 
-fn age(timestamp: i64) -> String {
+pub(super) fn age(timestamp: i64) -> String {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()

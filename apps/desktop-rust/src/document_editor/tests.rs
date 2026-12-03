@@ -644,6 +644,38 @@ mod ui {
         })
     }
     #[gpui_kit::test]
+    fn task_card_completion_tracks_checkbox_and_undo(cx: &mut TestAppContext) {
+        use gpui_kit::test::TestQueryExt;
+        let (handle, editor) = open(cx, "- [x] 第一项\n- [ ] 第二项\n- [ ] 第三项");
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find_by_label("已完成 1 / 3").is_some());
+            let key = {
+                let view = editor.read(cx);
+                let ix = view
+                    .state
+                    .projection
+                    .leaves
+                    .iter()
+                    .position(|leaf| leaf.task.as_ref().is_some_and(|(_, checked)| !checked))
+                    .unwrap();
+                view.keys[ix]
+            };
+            window.click(("task", key), cx);
+            window.render_frame(cx);
+            assert!(
+                window.try_find_by_label("已完成 2 / 3").is_some(),
+                "{}",
+                editor.read(cx).source()
+            );
+            editor.update(cx, |view, cx| view.focus.focus(window, cx));
+            window.press(primary("cmd-z"), cx);
+            window.render_frame(cx);
+            assert!(window.try_find_by_label("已完成 1 / 3").is_some());
+        })
+        .unwrap();
+    }
+    #[gpui_kit::test]
     fn caret_is_centered_in_the_rendered_text_line(cx: &mut TestAppContext) {
         let (handle, editor) = open(cx, "哈哈哈\n\n# 标题\n\nEnglish");
         cx.update_window(handle, |_, window, cx| {
