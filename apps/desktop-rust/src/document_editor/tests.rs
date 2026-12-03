@@ -591,7 +591,7 @@ fn native_utf16_ranges_round_surrogates_without_weakening_core_validation() {
 }
 
 #[core::prelude::v1::test]
-fn formatting_breaks_typing_history_and_block_move_is_atomic() {
+fn formatting_breaks_typing_history() {
     let mut state = DocumentSession::new(String::new());
     state.replace("plain").unwrap();
     state.command("bold").unwrap();
@@ -606,14 +606,6 @@ fn formatting_breaks_typing_history_and_block_move_is_atomic() {
             .marks()
             .has(anynote_editor::inline::Mark::Strong)
     );
-    let original = "first\n\nsecond\n\n:::anynote{type=\"future.node\" version=\"9\"}\n{\"unknown\":true}\n:::";
-    let mut state = DocumentSession::new(original.into());
-    state.move_block(2, 0).unwrap();
-    let moved = state.editor.document().source();
-    assert!(moved.find(":::anynote").unwrap() < moved.find("first").unwrap());
-    assert_eq!(state.editor.undo_steps(), 1);
-    state.command("undo").unwrap();
-    assert_eq!(state.editor.document().source(), original);
 }
 
 #[cfg(feature = "ui-tests")]
@@ -651,6 +643,69 @@ mod ui {
             .unwrap()
         })
     }
+    #[gpui_kit::test]
+    fn caret_is_centered_in_the_rendered_text_line(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "哈哈哈\n\n# 标题\n\nEnglish");
+        cx.update_window(handle, |_, window, cx| {
+            for rem in [14., 18., 24.] {
+                window.set_rem_size(px(rem));
+                for ix in 0..3 {
+                    editor.update(cx, |view, cx| {
+                        let at = view.state.projection.leaves[ix].logical.end;
+                        let result = view.state.select(at, at);
+                        view.changed(result, window, cx);
+                    });
+                    window.render_frame(cx);
+                    let view = editor.read(cx);
+                    let frame = view.geometry.borrow();
+                    let line = &frame.leaves[&view.keys[ix]];
+                    let caret = view.caret_bounds(window).unwrap();
+                    assert!((caret.center().y - line.bounds().center().y).abs() < px(0.01));
+                    assert_eq!(view.hit(caret.center(), window), Some(view.state.head));
+                }
+            }
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn chinese_italic_toolbar_and_shortcut_share_history(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "哈哈哈");
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(primary("cmd-a"), cx);
+            window.click("italic", cx);
+            assert_eq!(editor.read(cx).text(), "哈哈哈");
+            assert!(
+                editor.read(cx).state.projection.leaves[0].runs[0]
+                    .marks()
+                    .has(anynote_editor::inline::Mark::Emphasis)
+            );
+            window.press(
+                if cfg!(target_os = "macos") {
+                    "cmd-i"
+                } else {
+                    "ctrl-i"
+                },
+                cx,
+            );
+            assert_eq!(editor.read(cx).text(), "哈哈哈");
+            assert!(
+                !editor.read(cx).state.projection.leaves[0].runs[0]
+                    .marks()
+                    .has(anynote_editor::inline::Mark::Emphasis)
+            );
+            window.press(primary("cmd-z"), cx);
+            assert_eq!(editor.read(cx).text(), "哈哈哈");
+            assert!(
+                editor.read(cx).state.projection.leaves[0].runs[0]
+                    .marks()
+                    .has(anynote_editor::inline::Mark::Emphasis)
+            );
+        })
+        .unwrap();
+    }
+
     #[gpui_kit::test]
     fn formatting_icons_share_commands_and_history(cx: &mut TestAppContext) {
         let (handle, editor) = open(cx, "alpha");
@@ -937,24 +992,6 @@ mod ui {
             let body = geometry.leaves[&keys[6]].bounds().left();
             assert!(header < before - px(100.));
             assert!((header - body).abs() < px(1.));
-        })
-        .unwrap();
-    }
-
-    #[gpui_kit::test]
-    fn pointer_block_drag_uses_shared_history(cx: &mut TestAppContext) {
-        let source = "first\n\nsecond\n\nthird";
-        let (window, editor) = open(cx, source);
-        cx.update_window(window, |_, window, cx| {
-            window.render_frame(cx);
-            let keys = editor.read(cx).keys.clone();
-            window.hover(("row", keys[2]), cx);
-            window.drag_to(("drag-handle", keys[2]), ("row", keys[0]), cx);
-            assert_eq!(editor.read(cx).text(), "third\nfirst\nsecond");
-            assert_eq!(editor.read(cx).undo_steps(), 1);
-            editor.update(cx, |view, cx| view.focus.focus(window, cx));
-            window.press(primary("cmd-z"), cx);
-            assert_eq!(editor.read(cx).source(), source);
         })
         .unwrap();
     }

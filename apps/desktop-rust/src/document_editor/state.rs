@@ -4,7 +4,7 @@ use anynote_editor::{
     inline::{Format, InlineContent, Mark, Marks},
     model::Document,
     selection::{Affinity, Position, Selection, TextRange, TextUnit, deletion_range},
-    structure::{self, CellAddress, ListStyle, NodeKind, Structure},
+    structure::{CellAddress, ListStyle, NodeKind, Structure},
     transaction::{EditKind, Editor, Patch, Transaction},
 };
 use std::{borrow::Cow, ops::Range, time::Instant};
@@ -754,30 +754,6 @@ impl DocumentSession {
             .structure(leaf)?
             .set_checked(path, checked, self.millis())
             .map_err(error)?;
-        self.apply(tx)
-    }
-    pub fn move_block(&mut self, from: usize, to: usize) -> Result<()> {
-        let first = self
-            .projection
-            .leaves
-            .get(from)
-            .and_then(|l| l.id.block)
-            .ok_or("没有可移动块")?;
-        let target = self
-            .projection
-            .leaves
-            .get(to)
-            .and_then(|l| l.id.block)
-            .ok_or("没有目标块")?;
-        let tx = structure::move_blocks(
-            self.editor.document(),
-            first,
-            first,
-            target,
-            structure::BlockSide::Before,
-            self.millis(),
-        )
-        .map_err(error)?;
         self.apply(tx)
     }
     pub fn move_horizontal(&mut self, backward: bool, extend: bool, word: bool) -> Result<()> {

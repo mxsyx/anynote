@@ -246,10 +246,13 @@ impl DocumentEditor {
         let (ix, byte) = self.state.display_at(self.state.display_head());
         let frame = self.geometry.borrow();
         let geometry = frame.leaves.get(&self.keys[ix])?;
-        let point = geometry.position_for_index(byte);
+        let mut point = geometry.position_for_index(byte);
+        let height = geometry.caret_height();
+        // Text painting centers the font ascent/descent within the line box.
+        point.y += (geometry.line_height() - height) / 2.;
         Some(Bounds::new(
             point,
-            size(px(1. / window.scale_factor()), geometry.caret_height()),
+            size(px(1. / window.scale_factor()), height),
         ))
     }
     pub(super) fn hit(&self, point: Point<Pixels>, window: &Window) -> Option<usize> {

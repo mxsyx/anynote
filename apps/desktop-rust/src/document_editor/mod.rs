@@ -698,10 +698,8 @@ impl DocumentEditor {
         if let Some(image) = self.render_image_block(first, window, cx) {
             return image;
         }
-        let owner = cx.entity();
         let mut content = div()
             .id(("row", key))
-            .group("document-row")
             .test_support()
             .relative()
             .flex()
@@ -721,15 +719,7 @@ impl DocumentEditor {
                     .border_color(cx.theme().border)
                     .bg(cx.theme().muted)
                     .rounded_r(cx.theme().radius)
-            })
-            .on_drop(cx.listener(move |this, drag: &BlockDrag, window, cx| {
-                if drag.owner == owner.entity_id()
-                    && drag.generation == this.state.editor.document().generation()
-                {
-                    let result = this.state.move_block(drag.leaf, first);
-                    this.changed(result, window, cx);
-                }
-            }));
+            });
         let pending_task = self
             .state
             .pending_task
@@ -892,29 +882,7 @@ impl DocumentEditor {
                 })),
             );
         }
-        let drag = BlockDrag {
-            owner: cx.entity_id(),
-            generation: self.state.editor.document().generation(),
-            leaf: first,
-        };
-        content
-            .child(
-                div()
-                    .id(("drag-handle", key))
-                    .test_support()
-                    .absolute()
-                    .right_0()
-                    .top_2()
-                    .opacity(0.)
-                    .group_hover("document-row", |style| style.opacity(1.))
-                    .cursor_grab()
-                    .px_1()
-                    .py_1()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(Icon::new(IconName::GripVertical).small())
-                    .on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone())),
-            )
-            .into_any_element()
+        content.into_any_element()
     }
 }
 impl Focusable for DocumentEditor {
@@ -1335,16 +1303,5 @@ impl Render for DocumentEditor {
                         .child(error),
                 )
             })
-    }
-}
-#[derive(Clone)]
-struct BlockDrag {
-    owner: EntityId,
-    generation: u64,
-    leaf: usize,
-}
-impl Render for BlockDrag {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().p_2().bg(cx.theme().popover).child("移动块")
     }
 }
