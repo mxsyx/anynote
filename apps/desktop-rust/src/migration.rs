@@ -1,5 +1,6 @@
 //! The rehearsal UI launches an isolated native worker; filesystem work never
 //! runs on GPUI and the production backend never receives a second catalog.
+use gpui_kit::component::FocusableExt;
 use gpui_kit::{
     Context, IntoElement, ParentElement, Render, SharedString, Styled, Task, Window,
     component::{ActiveTheme, Disableable, button::Button},
@@ -87,6 +88,7 @@ impl Render for MigrationView {
             )
             .child(
                 Button::new("migration-choose-clone")
+                    .focus_ring(false)
                     .label("选择副本并校验…")
                     .disabled(self.busy)
                     .on_click(cx.listener(|this, _, window, cx| this.choose_clone(window, cx))),
@@ -94,6 +96,7 @@ impl Render for MigrationView {
             .child(div().text_sm().child(self.status.clone()))
             .child(
                 Button::new("migration-production-activate")
+                    .focus_ring(false)
                     .label("接管日常资料")
                     .disabled(true),
             )

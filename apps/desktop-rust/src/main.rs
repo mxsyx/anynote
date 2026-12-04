@@ -69,6 +69,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .run(move |cx| {
                         use gpui_kit::AppContext;
                         gpui_kit::init(cx);
+                        Theme::update(cx, |theme| theme.focus_ring = false);
                         anynote_desktop::release::register_fonts(cx).expect("bundled font");
                         anynote_desktop::board::install_actions(cx);
                         Theme::sync_system_appearance(None, cx);
@@ -157,6 +158,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     application.run(move |cx| {
         gpui_kit::init(cx);
+        Theme::update(cx, |theme| theme.focus_ring = false);
         anynote_desktop::release::register_fonts(cx).expect("bundled font");
         anynote_desktop::backend_session::BackendSession::install(backend, cx);
         cx.set_app_identity("app.anynote.desktop", "Anynote");

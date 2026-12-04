@@ -15,6 +15,7 @@ use anynote_core::{
 };
 use anynote_editor::board::Scene;
 use base64::{Engine, engine::general_purpose::STANDARD};
+use gpui_kit::component::FocusableExt;
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable,
@@ -436,6 +437,7 @@ impl Render for BoardSession {
                         ]
                         .map(|(purpose, id, label)| {
                             Button::new(id)
+                                .focus_ring(false)
                                 .label(label)
                                 .disabled(
                                     self.is_saving()
@@ -451,6 +453,7 @@ impl Render for BoardSession {
                     )
                     .child(
                         Button::new("board-session-copy")
+                            .focus_ring(false)
                             .label("复制场景")
                             .disabled(
                                 self.board.as_ref().is_none_or(|b| b.read(cx).is_loading())
@@ -465,12 +468,14 @@ impl Render for BoardSession {
                     )
                     .child(
                         Button::new("board-session-cancel")
+                            .focus_ring(false)
                             .label("取消")
                             .disabled(self.is_saving())
                             .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
                     )
                     .child(
                         Button::new("board-session-save")
+                            .focus_ring(false)
                             .primary()
                             .label(if self.pending.is_some() {
                                 "重试保存"

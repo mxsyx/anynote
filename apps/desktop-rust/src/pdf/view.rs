@@ -1,6 +1,7 @@
 use super::{PdfServer, reader::ResourceReader};
 use crate::backend_client::BackendClient;
 use anynote_core::asset::AssetScope;
+use gpui_kit::component::FocusableExt;
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable, Sizable,
@@ -250,6 +251,7 @@ impl Render for PdfView {
                     .py_2()
                     .child(
                         Button::new("pdf-retry")
+                            .focus_ring(false)
                             .small()
                             .ghost()
                             .label("重新加载")
@@ -258,6 +260,7 @@ impl Render for PdfView {
                     )
                     .child(
                         Button::new("pdf-export")
+                            .focus_ring(false)
                             .small()
                             .ghost()
                             .label("导出原件…")

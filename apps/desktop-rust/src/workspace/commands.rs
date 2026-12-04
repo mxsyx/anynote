@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::component::FocusableExt;
 
 impl Workspace {
     pub(super) fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -405,18 +406,30 @@ impl Workspace {
             let color = color.clone();
             dialog
                 .title(title)
-                .child(Input::new(&field).id("workspace-name").aria_label(title))
+                .child(
+                    Input::new(&field)
+                        .focus_ring(false)
+                        .id("workspace-name")
+                        .aria_label(title),
+                )
                 .when(kind == "rename-book", |dialog| {
                     dialog
-                        .child(Input::new(&icon).aria_label("笔记本图标"))
-                        .child(Input::new(&color).aria_label("笔记本颜色"))
+                        .child(Input::new(&icon).focus_ring(false).aria_label("笔记本图标"))
+                        .child(
+                            Input::new(&color)
+                                .focus_ring(false)
+                                .aria_label("笔记本颜色"),
+                        )
                 })
                 .footer(
                     DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.label("取消")))
+                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
                         .child(
                             DialogAction::new().child(
-                                Button::new("workspace-name-submit").primary().label("保存"),
+                                Button::new("workspace-name-submit")
+                                    .focus_ring(false)
+                                    .primary()
+                                    .label("保存"),
                             ),
                         ),
                 )

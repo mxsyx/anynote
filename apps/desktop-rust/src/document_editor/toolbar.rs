@@ -1,5 +1,6 @@
 use super::*;
 use anynote_editor::inline::Mark;
+use gpui_kit::component::FocusableExt;
 
 pub(super) const COMMANDS: &[(&str, &str, IconName)] = &[
     ("reading-card", "阅读卡片", IconName::BookOpenText),
@@ -40,6 +41,7 @@ pub(super) fn icon_button(
 ) -> Button {
     let label = label.into();
     Button::new(id)
+        .focus_ring(false)
         .small()
         .ghost()
         .icon(icon)
@@ -96,6 +98,7 @@ impl DocumentEditor {
         };
         let focus = self.focus.clone();
         Button::new(id)
+            .focus_ring(false)
             .small()
             .ghost()
             .label(label)

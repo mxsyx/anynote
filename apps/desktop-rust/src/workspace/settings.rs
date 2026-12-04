@@ -1,7 +1,7 @@
 use super::*;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
-    Icon, IndexPath,
+    FocusableExt, Icon, IndexPath,
     dialog::DialogEntrance,
     select::{Select, SelectEvent, SelectState},
     switch::Switch,
@@ -265,6 +265,7 @@ impl SettingsView {
     ) -> impl IntoElement {
         div().w(rems(11.)).child(
             Select::new(state)
+                .focus_ring(false)
                 .id(id)
                 .small()
                 .accessibility_label(label)
@@ -296,6 +297,7 @@ impl SettingsView {
             };
             themes = themes.child(
                 Button::new(SharedString::from(format!("settings-theme-{value}")))
+                    .focus_ring(false)
                     .ghost()
                     .flex_1()
                     .min_w_0()
@@ -375,6 +377,7 @@ impl SettingsView {
                     .gap_2()
                     .child(
                         Button::new("settings-font-decrease")
+                            .focus_ring(false)
                             .small()
                             .ghost()
                             .icon(IconName::Minus)
@@ -395,6 +398,7 @@ impl SettingsView {
                     )
                     .child(
                         Button::new("settings-font-increase")
+                            .focus_ring(false)
                             .small()
                             .ghost()
                             .icon(IconName::Plus)
@@ -420,12 +424,14 @@ impl SettingsView {
                     .outline()
                     .child(
                         Button::new("settings-width-standard")
+                            .focus_ring(false)
                             .small()
                             .label("标准")
                             .selected(!prefs.wide_body),
                     )
                     .child(
                         Button::new("settings-width-wide")
+                            .focus_ring(false)
                             .small()
                             .label("宽")
                             .selected(prefs.wide_body),
@@ -438,6 +444,7 @@ impl SettingsView {
             .child(Self::row(
                 "减少动态效果",
                 Switch::new("settings-reduce-motion")
+                    .focus_ring(false)
                     .small()
                     .checked(prefs.reduce_motion)
                     .accessibility_label("减少动态效果")
@@ -475,12 +482,14 @@ impl SettingsView {
                 .child(Self::row(
                     "拼写检查",
                     Switch::new("settings-spellcheck")
+                        .focus_ring(false)
                         .disabled(true)
                         .accessibility_label("拼写检查（暂不支持）"),
                 ))
                 .child(Self::row(
                     "显示字数",
                     Switch::new("settings-word-count")
+                        .focus_ring(false)
                         .checked(prefs.show_word_count)
                         .accessibility_label("显示字数")
                         .on_change(cx.listener(|this, checked, w, cx| {
@@ -490,6 +499,7 @@ impl SettingsView {
                 .child(Self::row(
                     "Markdown 快捷输入",
                     Switch::new("settings-markdown")
+                        .focus_ring(false)
                         .disabled(true)
                         .accessibility_label("Markdown 快捷输入（暂不支持）"),
                 ))
@@ -521,6 +531,7 @@ impl SettingsView {
                     .gap_3()
                     .child(
                         Input::new(&self.shortcut_query)
+                            .focus_ring(false)
                             .aria_label("查找快捷键")
                             .small(),
                     )
@@ -545,6 +556,7 @@ impl SettingsView {
                     content = content.child(Self::row(
                         label,
                         Button::new(SharedString::from(format!("settings-open-{id}")))
+                            .focus_ring(false)
                             .small()
                             .outline()
                             .label("打开…")
@@ -623,6 +635,7 @@ impl Render for SettingsView {
             nav = nav.child(
                 Button::new(SharedString::from(format!("settings-nav-{id}")))
                     .ghost()
+                    .focus_ring(false)
                     .w_full()
                     .justify_start()
                     .track_focus(&self.nav_focus[index])
@@ -669,6 +682,7 @@ impl Render for SettingsView {
                     )
                     .child(
                         Button::new("settings-close")
+                            .focus_ring(false)
                             .ghost()
                             .small()
                             .icon(IconName::Close)
@@ -725,6 +739,7 @@ impl Render for SettingsView {
                         v.child(div().text_xs().text_color(cx.theme().danger).child(error))
                             .child(
                                 Button::new("settings-retry")
+                                    .focus_ring(false)
                                     .small()
                                     .label("重试保存")
                                     .disabled(saving)
@@ -737,6 +752,7 @@ impl Render for SettingsView {
                     }))
                     .child(
                         Button::new("settings-done")
+                            .focus_ring(false)
                             .primary()
                             .label("完成")
                             .on_click(cx.listener(|this, _, w, cx| this.close(w, cx))),

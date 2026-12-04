@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::component::FocusableExt;
 use gpui_kit::{
     Render, SharedString,
     component::{
@@ -136,10 +137,11 @@ impl ManagementView {
                 .child(form)
                 .footer(
                     DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.label("取消")))
+                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
                         .child(
                             DialogAction::new().child(
                                 Button::new("management-form-submit")
+                                    .focus_ring(false)
                                     .primary()
                                     .label(match kind {
                                         FormKind::Integrity => "检查",
@@ -421,6 +423,7 @@ impl Render for Form {
             view = view.child(
                 div().flex().flex_col().gap_1().child(*label).child(
                     Input::new(state)
+                        .focus_ring(false)
                         .id(SharedString::from(format!("management-field-{ix}")))
                         .aria_label(*label),
                 ),
@@ -430,6 +433,7 @@ impl Render for Form {
             view = view
                 .child(
                     Button::new("management-pick-directory")
+                        .focus_ring(false)
                         .label("选择目录…")
                         .disabled(self.picking)
                         .on_click(cx.listener(|this, _, window, cx| this.pick(window, cx))),
@@ -451,6 +455,7 @@ impl Render for Form {
                 let kind = choice.kind().clone();
                 view = view.child(
                     Checkbox::new(SharedString::from(format!("management-choice-{id}")))
+                        .focus_ring(false)
                         .label(choice.name().to_owned())
                         .checked(self.selected.contains(&id))
                         .on_click(cx.listener(move |this, checked, _, cx| {
@@ -479,6 +484,7 @@ impl Render for Form {
                         .gap_2()
                         .child(
                             Button::new("management-choices-prev")
+                                .focus_ring(false)
                                 .label("上一页")
                                 .disabled(self.choice_page == 0)
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -488,6 +494,7 @@ impl Render for Form {
                         )
                         .child(
                             Button::new("management-choices-next")
+                                .focus_ring(false)
                                 .label("下一页")
                                 .disabled((self.choice_page + 1) * 8 >= self.choices.len())
                                 .on_click(cx.listener(|this, _, _, cx| {

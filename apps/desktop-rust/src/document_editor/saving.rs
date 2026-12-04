@@ -725,9 +725,10 @@ impl DocumentEditor {
                                     .title("已保存版本（当前草稿保留）")
                                     .child(SourceEditor::new(&text).readonly(true).h_64())
                                     .footer(
-                                        DialogFooter::new().child(
-                                            DialogClose::new().trigger(|b| b.label("返回草稿")),
-                                        ),
+                                        DialogFooter::new()
+                                            .child(DialogClose::new().trigger(|b| {
+                                                b.focus_ring(false).label("返回草稿")
+                                            })),
                                     )
                             });
                         }),

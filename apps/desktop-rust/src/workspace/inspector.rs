@@ -1,5 +1,6 @@
 use super::*;
 use gpui_kit::assets::IconName;
+use gpui_kit::component::FocusableExt;
 
 impl Workspace {
     pub(super) fn document_inspector(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -24,6 +25,7 @@ impl Workspace {
             outline =
                 outline.child(
                     Button::new("workspace-outline-title")
+                        .focus_ring(false)
                         .small()
                         .ghost()
                         .w_full()
@@ -69,6 +71,7 @@ impl Workspace {
                     let active = active_heading == Some(key);
                     outline = outline.child(
                         Button::new(("outline-heading", key))
+                            .focus_ring(false)
                             .small()
                             .ghost()
                             .w_full()
@@ -151,6 +154,7 @@ impl Workspace {
                     )
                     .child(
                         Button::new("workspace-document-properties")
+                            .focus_ring(false)
                             .xsmall()
                             .ghost()
                             .icon(IconName::Settings2)
@@ -209,10 +213,10 @@ impl Workspace {
                         .child(value),
                 );
             }
-            dialog
-                .title("文档属性与统计")
-                .child(properties)
-                .footer(DialogFooter::new().child(DialogClose::new().trigger(|b| b.label("关闭"))))
+            dialog.title("文档属性与统计").child(properties).footer(
+                DialogFooter::new()
+                    .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("关闭"))),
+            )
         });
     }
 }

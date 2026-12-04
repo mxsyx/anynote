@@ -1,5 +1,6 @@
 //! Continuous and source editing share one document session, history and save
 //! controller; projection and native input never own a second body.
+use gpui_kit::component::FocusableExt;
 mod accessibility;
 mod boards;
 mod builtin;
@@ -542,13 +543,17 @@ impl DocumentEditor {
             let owner = owner.clone();
             dialog
                 .title("编辑链接")
-                .child(Input::new(&input).aria_label("链接地址"))
+                .child(Input::new(&input).focus_ring(false).aria_label("链接地址"))
                 .footer(
                     DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.label("取消")))
+                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
                         .child(
-                            DialogAction::new()
-                                .child(Button::new("apply-link").primary().label("应用")),
+                            DialogAction::new().child(
+                                Button::new("apply-link")
+                                    .focus_ring(false)
+                                    .primary()
+                                    .label("应用"),
+                            ),
                         ),
                 )
                 .on_ok(move |_, window, cx| {
@@ -817,6 +822,7 @@ impl DocumentEditor {
         if let Some(checked) = pending_task {
             content = content.child(
                 Checkbox::new(("pending-task", key))
+                    .focus_ring(false)
                     .mt_1()
                     .checked(checked)
                     .aria_label("完成任务")
@@ -828,6 +834,7 @@ impl DocumentEditor {
         } else if let Some((_, checked)) = leaf.task {
             content = content.child(
                 Checkbox::new(("task", key))
+                    .focus_ring(false)
                     .mt_1()
                     .checked(checked)
                     .aria_label("完成任务")
@@ -1220,7 +1227,11 @@ impl Render for DocumentEditor {
                         .flex()
                         .gap_2()
                         .p_2()
-                        .child(Input::new(&self.search).aria_label("查找正文"))
+                        .child(
+                            Input::new(&self.search)
+                                .focus_ring(false)
+                                .aria_label("查找正文"),
+                        )
                         .child(
                             icon_button("find-next", IconName::ArrowDown, "查找下一个").on_click(
                                 cx.listener(|this, _, window, cx| {

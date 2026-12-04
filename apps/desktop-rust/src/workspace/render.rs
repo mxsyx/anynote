@@ -1,5 +1,6 @@
 use super::*;
 use gpui_kit::assets::IconName;
+use gpui_kit::component::FocusableExt;
 use gpui_kit::component::button::ButtonGroup;
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
@@ -33,6 +34,7 @@ impl Workspace {
             .child(
                 div().flex_1().min_w_0().flex().items_center().child(
                     Button::new("workspace-notebooks")
+                        .focus_ring(false)
                         .track_focus(&self.notebook_focus)
                         .small()
                         .ghost()
@@ -181,6 +183,7 @@ impl Workspace {
             )
             .child(
                 Button::new("workspace-search")
+                    .focus_ring(false)
                     .small()
                     .outline()
                     .bg(cx.theme().muted)
@@ -232,6 +235,7 @@ impl Workspace {
                             .outline()
                             .child(
                                 Button::new("workspace-light")
+                                    .focus_ring(false)
                                     .small()
                                     .ghost()
                                     .icon(IconName::Sun)
@@ -240,6 +244,7 @@ impl Workspace {
                             )
                             .child(
                                 Button::new("workspace-dark")
+                                    .focus_ring(false)
                                     .small()
                                     .ghost()
                                     .icon(IconName::Moon)
@@ -260,6 +265,7 @@ impl Workspace {
                     .when(wide, |view| {
                         view.child(
                             Button::new("workspace-shortcuts")
+                                .focus_ring(false)
                                 .small()
                                 .ghost()
                                 .icon(IconName::Keyboard)
@@ -272,6 +278,7 @@ impl Workspace {
                     })
                     .child(
                         Button::new("workspace-backup")
+                            .focus_ring(false)
                             .small()
                             .ghost()
                             .icon(IconName::Cloud)
@@ -283,6 +290,7 @@ impl Workspace {
                     )
                     .child(
                         Button::new("workspace-settings")
+                            .focus_ring(false)
                             .small()
                             .ghost()
                             .icon(IconName::Settings)
@@ -329,6 +337,7 @@ impl Workspace {
                     .gap_2()
                     .child(
                         Button::new("workspace-create-book")
+                            .focus_ring(false)
                             .label("新建笔记本…")
                             .disabled(self.busy)
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -337,6 +346,7 @@ impl Workspace {
                     )
                     .child(
                         Button::new("workspace-attach")
+                            .focus_ring(false)
                             .label("打开笔记本…")
                             .disabled(self.busy)
                             .on_click(
@@ -364,6 +374,7 @@ impl Workspace {
             .gap_1()
             .child(
                 Button::new("workspace-edit")
+                    .focus_ring(false)
                     .small()
                     .ghost()
                     .accessibility_label(label)
@@ -408,6 +419,7 @@ impl Workspace {
                     )
                     .child(
                         Button::new("workspace-new-folder")
+                            .focus_ring(false)
                             .small()
                             .ghost()
                             .icon(IconName::FolderPlus)
@@ -420,6 +432,7 @@ impl Workspace {
                     )
                     .child(
                         Button::new("workspace-new-note")
+                            .focus_ring(false)
                             .small()
                             .ghost()
                             .icon(IconName::Plus)
@@ -441,6 +454,7 @@ impl Workspace {
                 tags.into_iter().map(|tag| {
                     let tag = tag.clone();
                     Button::new(SharedString::from(format!("tag-{tag}")))
+                        .focus_ring(false)
                         .small()
                         .label(tag.clone())
                         .selected(self.tag.as_ref() == Some(&tag))
@@ -619,6 +633,7 @@ impl Workspace {
             .gap_1()
             .child(
                 Button::new("workspace-node-actions")
+                    .focus_ring(false)
                     .small()
                     .ghost()
                     .icon(IconName::Ellipsis)
@@ -747,6 +762,7 @@ impl Workspace {
                 let target = book.id;
                 content = content.child(
                     Button::new(SharedString::from(book.id.to_string()))
+                        .focus_ring(false)
                         .label(book.title.clone())
                         .on_click(move |_, window, cx| {
                             window.close_dialog(cx);
@@ -788,29 +804,33 @@ impl Workspace {
             let mut content = div().id("place-targets").max_h_96().overflow_y_scrollbar();
             let root_owner = owner.clone();
             let root = node.clone();
-            content = content.child(Button::new("place-root").label("移到根目录末尾").on_click(
-                move |_, window, cx| {
-                    window.close_dialog(cx);
-                    let _ = root_owner.update(cx, |this, cx| {
-                        this.mutate(
-                            WorkspaceCommand::Place {
-                                id: root.id.clone(),
-                                expected: root.revision,
-                                parent: None,
-                                before: None,
-                            },
-                            window,
-                            cx,
-                        )
-                    });
-                },
-            ));
+            content = content.child(
+                Button::new("place-root")
+                    .focus_ring(false)
+                    .label("移到根目录末尾")
+                    .on_click(move |_, window, cx| {
+                        window.close_dialog(cx);
+                        let _ = root_owner.update(cx, |this, cx| {
+                            this.mutate(
+                                WorkspaceCommand::Place {
+                                    id: root.id.clone(),
+                                    expected: root.revision,
+                                    parent: None,
+                                    before: None,
+                                },
+                                window,
+                                cx,
+                            )
+                        });
+                    }),
+            );
             for target in &nodes {
                 let owner = owner.clone();
                 let node = node.clone();
                 let target = target.clone();
                 content = content.child(
                     Button::new(SharedString::from(target.id.note().to_string()))
+                        .focus_ring(false)
                         .label(format!(
                             "{}{}",
                             if target.folder {
@@ -885,6 +905,7 @@ impl Workspace {
                         .child(self.document_actions(cx))
                         .child(
                             Button::new("workspace-sidebar")
+                                .focus_ring(false)
                                 .small()
                                 .ghost()
                                 .icon(IconName::PanelLeft)
@@ -898,6 +919,7 @@ impl Workspace {
                         )
                         .child(
                             Button::new("workspace-inspector-toggle")
+                                .focus_ring(false)
                                 .small()
                                 .ghost()
                                 .icon(IconName::PanelRight)
@@ -1003,6 +1025,7 @@ impl Workspace {
                                 )
                                 .child(
                                     Button::new("notebook-new-note")
+                                        .focus_ring(false)
                                         .icon(IconName::Plus)
                                         .label("新建笔记…")
                                         .disabled(self.busy)
@@ -1030,6 +1053,7 @@ impl Workspace {
                                     "notebook-note-{}",
                                     id.note()
                                 )))
+                                .focus_ring(false)
                                 .ghost()
                                 .w_full()
                                 .justify_start()
@@ -1090,6 +1114,7 @@ impl Workspace {
                     .child("历史版本预览")
                     .child(
                         Button::new("workspace-restore-revision")
+                            .focus_ring(false)
                             .label("恢复此版本")
                             .disabled(self.busy)
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -1106,6 +1131,7 @@ impl Workspace {
                     )
                     .child(
                         Button::new("workspace-current-revision")
+                            .focus_ring(false)
                             .label("返回当前版本")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.revision = None;
@@ -1126,6 +1152,7 @@ impl Workspace {
                     .children(self.history.iter().map(|revision| {
                         let id = revision.id;
                         Button::new(SharedString::from(format!("revision-{id}")))
+                            .focus_ring(false)
                             .small()
                             .ghost()
                             .label(format!("{} · {}", age(revision.created), revision.actor))
@@ -1134,9 +1161,14 @@ impl Workspace {
                             }))
                     }))
                     .when(self.history_next.is_some(), |view| {
-                        view.child(Button::new("history-more").label("更多历史").on_click(
-                            cx.listener(|this, _, window, cx| this.details(true, window, cx)),
-                        ))
+                        view.child(
+                            Button::new("history-more")
+                                .focus_ring(false)
+                                .label("更多历史")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.details(true, window, cx)
+                                })),
+                        )
                     }),
             );
         }
@@ -1149,6 +1181,7 @@ impl Workspace {
                     .children(self.backlinks.iter().map(|entry| {
                         let id = entry.id.clone();
                         Button::new(SharedString::from(format!("backlink-{}", id.note())))
+                            .focus_ring(false)
                             .ghost()
                             .label(entry.title.clone())
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -1368,13 +1401,16 @@ impl Render for Workspace {
                         view.h_0().py_0().overflow_hidden()
                     })
                     .when(self.operation.is_some() && !self.busy, |view| {
-                        view.child(Button::new("workspace-retry").label("重试操作").on_click(
-                            cx.listener(|this, _, window, cx| {
-                                if let Some(command) = this.operation.clone() {
-                                    this.mutate(command, window, cx);
-                                }
-                            }),
-                        ))
+                        view.child(
+                            Button::new("workspace-retry")
+                                .focus_ring(false)
+                                .label("重试操作")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    if let Some(command) = this.operation.clone() {
+                                        this.mutate(command, window, cx);
+                                    }
+                                })),
+                        )
                     }),
             )
     }

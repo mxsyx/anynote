@@ -8,6 +8,7 @@ use anynote_core::{
     backend::{Command, Reply},
     image::*,
 };
+use gpui_kit::component::FocusableExt;
 use gpui_kit::{
     component::{
         ActiveTheme, Disableable, Sizable, WindowExt,
@@ -327,15 +328,17 @@ impl ImageView {
                 .title("添加区域批注")
                 .child(
                     Input::new(&input)
+                        .focus_ring(false)
                         .id("image-annotation-input")
                         .aria_label("批注内容"),
                 )
                 .footer(
                     DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.label("取消")))
+                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
                         .child(
                             DialogAction::new().child(
                                 Button::new("confirm-image-annotation")
+                                    .focus_ring(false)
                                     .primary()
                                     .label("添加"),
                             ),
@@ -418,6 +421,7 @@ impl ImageView {
                                     let id = revision.revision;
                                     let owner = owner.clone();
                                     Button::new(SharedString::from(id.to_string()))
+                                        .focus_ring(false)
                                         .label(format!(
                                             "{} · {}",
                                             revision.created_at,
@@ -489,6 +493,7 @@ impl Render for ImageView {
                     .p_2()
                     .child(
                         Button::new("image-fit")
+                            .focus_ring(false)
                             .small()
                             .label("适应")
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -499,6 +504,7 @@ impl Render for ImageView {
                     )
                     .child(
                         Button::new("image-actual")
+                            .focus_ring(false)
                             .small()
                             .label("实际尺寸")
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -509,6 +515,7 @@ impl Render for ImageView {
                     )
                     .child(
                         Button::new("image-zoom-out")
+                            .focus_ring(false)
                             .small()
                             .label("缩小")
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -516,14 +523,19 @@ impl Render for ImageView {
                                 cx.notify();
                             })),
                     )
-                    .child(Button::new("image-zoom-in").small().label("放大").on_click(
-                        cx.listener(|this, _, window, cx| {
-                            this.zoom(1.25, window);
-                            cx.notify();
-                        }),
-                    ))
+                    .child(
+                        Button::new("image-zoom-in")
+                            .focus_ring(false)
+                            .small()
+                            .label("放大")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.zoom(1.25, window);
+                                cx.notify();
+                            })),
+                    )
                     .child(
                         Button::new("image-rotate")
+                            .focus_ring(false)
                             .small()
                             .label("旋转视图")
                             .disabled(disabled)
@@ -531,6 +543,7 @@ impl Render for ImageView {
                     )
                     .child(
                         Button::new("image-save-version")
+                            .focus_ring(false)
                             .small()
                             .label("旋转另存版本")
                             .disabled(
@@ -540,6 +553,7 @@ impl Render for ImageView {
                     )
                     .child(
                         Button::new("image-export")
+                            .focus_ring(false)
                             .small()
                             .label("导出原图…")
                             .disabled(disabled)
@@ -547,6 +561,7 @@ impl Render for ImageView {
                     )
                     .child(
                         Button::new("image-copy")
+                            .focus_ring(false)
                             .small()
                             .label("复制图片")
                             .disabled(disabled)
@@ -573,6 +588,7 @@ impl Render for ImageView {
                     )
                     .child(
                         Button::new("image-history")
+                            .focus_ring(false)
                             .small()
                             .label("历史…")
                             .disabled(disabled)
@@ -581,6 +597,7 @@ impl Render for ImageView {
                     .when(self.scope != self.current, |bar| {
                         bar.child(
                             Button::new("image-current")
+                                .focus_ring(false)
                                 .small()
                                 .label("返回当前版本")
                                 .on_click(cx.listener(|this, _, w, cx| {
@@ -591,6 +608,7 @@ impl Render for ImageView {
                     })
                     .child(
                         Button::new("image-mark")
+                            .focus_ring(false)
                             .small()
                             .label(if self.marking {
                                 "结束选区"
@@ -605,6 +623,7 @@ impl Render for ImageView {
                     )
                     .child(
                         Button::new("image-annotate")
+                            .focus_ring(false)
                             .small()
                             .label("添加批注…")
                             .disabled(
@@ -631,6 +650,7 @@ impl Render for ImageView {
                     .child(error.clone())
                     .child(
                         Button::new("image-retry")
+                            .focus_ring(false)
                             .label("重试")
                             .on_click(cx.listener(|this, _, w, cx| this.load(w, cx))),
                     ),
@@ -706,7 +726,6 @@ impl Render for ImageView {
                 .role(Role::Image)
                 .aria_label(self.alt.clone())
                 .track_focus(&self.focus)
-                .focus_visible(|s| s.border_1().border_color(cx.theme().ring))
                 .flex_1()
                 .min_h_0()
                 .overflow_hidden()
@@ -828,6 +847,7 @@ impl Render for ImageView {
                             })
                             .child(
                                 Button::new(SharedString::from(format!("delete-{id}")))
+                                    .focus_ring(false)
                                     .small()
                                     .ghost()
                                     .label("删除批注")

@@ -7,6 +7,7 @@ use anynote_core::{
     backend::Command,
     image::{ImageCommand, ImageScope},
 };
+use gpui_kit::component::FocusableExt;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
@@ -561,15 +562,20 @@ impl DocumentEditor {
                 .child(div().child("32–4096 像素，留空为自适应"))
                 .child(
                     Input::new(&input)
+                        .focus_ring(false)
                         .id("image-width-input")
                         .aria_label("图片宽度"),
                 )
                 .footer(
                     DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.label("取消")))
+                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
                         .child(
-                            DialogAction::new()
-                                .child(Button::new("apply-image-width").primary().label("应用")),
+                            DialogAction::new().child(
+                                Button::new("apply-image-width")
+                                    .focus_ring(false)
+                                    .primary()
+                                    .label("应用"),
+                            ),
                         ),
                 )
                 .on_ok(move |_, window, cx| {

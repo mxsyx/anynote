@@ -1,4 +1,5 @@
 //! GPUI management views consume the backend's task history and typed reports.
+use gpui_kit::component::FocusableExt;
 mod forms;
 mod render;
 use crate::{
@@ -311,10 +312,16 @@ impl ManagementView {
                     .child(description.clone())
                     .footer(
                         DialogFooter::new()
-                            .child(DialogClose::new().trigger(|button| button.label("取消")))
+                            .child(
+                                DialogClose::new()
+                                    .trigger(|button| button.focus_ring(false).label("取消")),
+                            )
                             .child(
                                 DialogAction::new().child(
-                                    Button::new("management-confirm").primary().label(title),
+                                    Button::new("management-confirm")
+                                        .focus_ring(false)
+                                        .primary()
+                                        .label(title),
                                 ),
                             ),
                     )

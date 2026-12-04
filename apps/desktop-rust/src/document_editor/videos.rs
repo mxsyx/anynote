@@ -5,6 +5,7 @@ use anynote_core::{
     video::VideoCard,
 };
 use anynote_editor::model::BlockId;
+use gpui_kit::component::FocusableExt;
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -68,14 +69,18 @@ impl DocumentEditor {
             let error = feedback.borrow().clone();
             dialog
                 .title("插入视频")
-                .child(Input::new(&input).aria_label("视频地址"))
+                .child(Input::new(&input).focus_ring(false).aria_label("视频地址"))
                 .when_some(error, |d, text| d.child(div().child(text)))
                 .footer(
                     DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.label("取消")))
+                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
                         .child(
-                            DialogAction::new()
-                                .child(Button::new("insert-video-confirm").primary().label("插入")),
+                            DialogAction::new().child(
+                                Button::new("insert-video-confirm")
+                                    .focus_ring(false)
+                                    .primary()
+                                    .label("插入"),
+                            ),
                         ),
                 )
                 .on_ok(move |_, window, cx| {

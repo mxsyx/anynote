@@ -5,6 +5,7 @@ use anynote_editor::{
     builtin::{BuiltinBlock, Presentation},
     model::BlockId,
 };
+use gpui_kit::component::FocusableExt;
 use gpui_kit::component::{
     collapsible::Collapsible,
     input::{Textarea, TextareaState},
@@ -249,13 +250,21 @@ impl DocumentEditor {
             dialog
                 .title("追加公开文本")
                 .child(div().child("公开文本地址"))
-                .child(Input::new(&url).aria_label("公开文本地址"))
+                .child(
+                    Input::new(&url)
+                        .focus_ring(false)
+                        .aria_label("公开文本地址"),
+                )
                 .footer(
                     DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.label("取消")))
+                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
                         .child(
-                            DialogAction::new()
-                                .child(Button::new("append-public").primary().label("下载并追加")),
+                            DialogAction::new().child(
+                                Button::new("append-public")
+                                    .focus_ring(false)
+                                    .primary()
+                                    .label("下载并追加"),
+                            ),
                         ),
                 )
                 .on_ok(move |_, window, cx| {
@@ -442,10 +451,10 @@ impl DocumentEditor {
             dialog
                 .footer(
                     DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.label("取消")))
+                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
                         .child(
                             DialogAction::new()
-                                .child(Button::new("apply-fields").primary().label("应用")),
+                                .child(Button::new("apply-fields").focus_ring(false).primary().label("应用")),
                         ),
                 )
                 .on_ok(move |_, window, cx| {
@@ -576,9 +585,9 @@ impl DocumentEditor {
             let mut dialog = dialog
                 .title("笔记本偏好")
                 .child(div().child("阅读目标标题"))
-                .child(Input::new(&heading).aria_label("阅读目标标题"))
+                .child(Input::new(&heading).focus_ring(false).aria_label("阅读目标标题"))
                 .child(div().child("每周目标篇数（1–100）"))
-                .child(Input::new(&goal).aria_label("每周目标篇数"));
+                .child(Input::new(&goal).focus_ring(false).aria_label("每周目标篇数"));
             for (key, label, checked) in [
                 ("enabled", "追加阅读目标", values.borrow().enabled),
                 ("whiteboard", "启用白板", values.borrow().whiteboard),
@@ -591,7 +600,7 @@ impl DocumentEditor {
                 ),
             ] {
                 let values = values.clone();
-                dialog = dialog.child(Checkbox::new(key).label(label).checked(checked).on_click(
+                dialog = dialog.child(Checkbox::new(key).focus_ring(false).label(label).checked(checked).on_click(
                     move |next, _, cx| {
                         let mut p = values.borrow_mut();
                         match key {
@@ -610,10 +619,10 @@ impl DocumentEditor {
                 .on_close(move |_, _, _| closed.set(false))
                 .footer(
                     DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.label("取消")))
+                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
                         .child(
                             DialogAction::new()
-                                .child(Button::new("save-preferences").primary().disabled(pending.get()).label(if pending.get() { "正在保存" } else { "保存" })),
+                                .child(Button::new("save-preferences").focus_ring(false).primary().disabled(pending.get()).label(if pending.get() { "正在保存" } else { "保存" })),
                         ),
                 )
                 .on_ok(move |_, window, cx| {

@@ -2,6 +2,7 @@ use gpui_kit::{App, component::Theme, px, rgb};
 
 pub(super) fn paper(cx: &mut App) {
     Theme::update(cx, |theme| {
+        theme.focus_ring = false;
         if theme.mode.is_dark() {
             theme.background = rgb(0x131315).into();
             theme.foreground = rgb(0xf4f4f6).into();

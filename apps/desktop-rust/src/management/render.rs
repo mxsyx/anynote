@@ -1,5 +1,6 @@
 use super::forms::FormKind;
 use super::*;
+use gpui_kit::component::FocusableExt;
 use gpui_kit::{
     InteractiveElement, Render, SharedString, StatefulInteractiveElement, TestSupportExt,
     component::{
@@ -18,6 +19,7 @@ impl ManagementView {
         let id = id.into();
         let focus = self.trigger(&format!("{id:?}"), cx);
         Button::new(id)
+            .focus_ring(false)
             .track_focus(&focus)
             .label(label)
             .disabled(self.submitting)
@@ -42,6 +44,7 @@ impl ManagementView {
                 .gap_2()
                 .child(
                     Button::new(SharedString::from(format!("management-task-{id}")))
+                        .focus_ring(false)
                         .ghost()
                         .label(format!("{} · {}", title, status_name(task.status())))
                         .selected(self.selected == Some(id))
@@ -61,6 +64,7 @@ impl ManagementView {
             if task.status() == TaskStatus::Running {
                 row = row.child(
                     Button::new(SharedString::from(format!("management-cancel-{id}")))
+                        .focus_ring(false)
                         .label(if job.is_some_and(JobDetails::cancel_requested) {
                             "正在取消…"
                         } else {
@@ -75,6 +79,7 @@ impl ManagementView {
             if job.is_some_and(JobDetails::can_retry) {
                 row = row.child(
                     Button::new(SharedString::from(format!("management-retry-{id}")))
+                        .focus_ring(false)
                         .label("重试")
                         .disabled(self.submitting)
                         .on_click(cx.listener(move |this, _, window, cx| {
@@ -96,6 +101,7 @@ impl ManagementView {
             .gap_2()
             .child(
                 Button::new("management-list-prev")
+                    .focus_ring(false)
                     .label("上一页")
                     .disabled(self.task_page == 0)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -110,6 +116,7 @@ impl ManagementView {
             ))
             .child(
                 Button::new("management-list-next")
+                    .focus_ring(false)
                     .label("下一页")
                     .disabled((self.task_page + 1) * size >= count)
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -133,6 +140,7 @@ impl ManagementView {
         ] {
             levels = levels.child(
                 Button::new(SharedString::from(format!("diagnostics-{id}")))
+                    .focus_ring(false)
                     .label(label)
                     .selected(level == Some(l))
                     .disabled(self.submitting)
@@ -147,6 +155,7 @@ impl ManagementView {
                 .gap_2()
                 .child(
                     Button::new("diagnostics-export")
+                        .focus_ring(false)
                         .label("导出诊断…")
                         .on_click(
                             cx.listener(|this, _, window, cx| this.export_diagnostics(window, cx)),
@@ -154,6 +163,7 @@ impl ManagementView {
                 )
                 .child(
                     Button::new("diagnostics-clear")
+                        .focus_ring(false)
                         .track_focus(&self.trigger("diagnostics-clear", cx))
                         .label("清空诊断…")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -166,10 +176,14 @@ impl ManagementView {
                                     .child("清空后无法恢复。可先导出需要保留的记录。")
                                     .footer(
                                         DialogFooter::new()
-                                            .child(DialogClose::new().trigger(|b| b.label("取消")))
+                                            .child(
+                                                DialogClose::new()
+                                                    .trigger(|b| b.focus_ring(false).label("取消")),
+                                            )
                                             .child(
                                                 DialogAction::new().child(
                                                     Button::new("diagnostics-clear-confirm")
+                                                        .focus_ring(false)
                                                         .danger()
                                                         .label("清空"),
                                                 ),
@@ -186,6 +200,7 @@ impl ManagementView {
                 )
                 .child(
                     Button::new("management-integrity")
+                        .focus_ring(false)
                         .track_focus(&self.trigger("management-integrity", cx))
                         .label("检查笔记本完整性…")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -223,6 +238,7 @@ impl ManagementView {
             tools = tools
                 .child(
                     Button::new("management-add-connection")
+                        .focus_ring(false)
                         .track_focus(&self.trigger("management-add-connection", cx))
                         .label("添加云连接…")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -231,6 +247,7 @@ impl ManagementView {
                 )
                 .child(
                     Button::new("management-add-cloud")
+                        .focus_ring(false)
                         .track_focus(&self.trigger("management-add-cloud", cx))
                         .label("添加备份目标…")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -239,6 +256,7 @@ impl ManagementView {
                 )
                 .child(
                     Button::new("management-retention")
+                        .focus_ring(false)
                         .track_focus(&self.trigger("management-retention", cx))
                         .label("保留策略…")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -249,6 +267,7 @@ impl ManagementView {
             tools = tools
                 .child(
                     Button::new("management-add-local")
+                        .focus_ring(false)
                         .track_focus(&self.trigger("management-add-local", cx))
                         .label("添加备份目标…")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -257,6 +276,7 @@ impl ManagementView {
                 )
                 .child(
                     Button::new("management-edit-local")
+                        .focus_ring(false)
                         .track_focus(&self.trigger("management-edit-local", cx))
                         .label("修改备份范围…")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -265,6 +285,7 @@ impl ManagementView {
                 )
                 .child(
                     Button::new("management-cleanup")
+                        .focus_ring(false)
                         .track_focus(&self.trigger("management-cleanup", cx))
                         .label("预览本地清理…")
                         .on_click(cx.listener(|this, _, window, cx| {
@@ -386,6 +407,7 @@ impl ManagementView {
             .child("选择恢复来源，再选择目的地。服务会先校验备份并创建新笔记本，源库保持不变。")
             .child(
                 Button::new("management-connect-local")
+                    .focus_ring(false)
                     .track_focus(&self.trigger("management-connect-local", cx))
                     .label("连接已有备份磁盘…")
                     .on_click(cx.listener(|this, _, window, cx| {
@@ -394,11 +416,13 @@ impl ManagementView {
             )
             .child(
                 Button::new("management-restore-archive")
+                    .focus_ring(false)
                     .label("从归档恢复…")
                     .on_click(cx.listener(|this, _, window, cx| this.restore_archive(window, cx))),
             )
             .child(
                 Button::new("management-restore-local")
+                    .focus_ring(false)
                     .label("浏览本地备份")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.page = Page::Local;
@@ -408,6 +432,7 @@ impl ManagementView {
             )
             .child(
                 Button::new("management-restore-cloud")
+                    .focus_ring(false)
                     .label("浏览云备份")
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.page = Page::Cloud;
@@ -463,6 +488,7 @@ impl ManagementView {
                     .gap_2()
                     .child(
                         Button::new("management-report-prev")
+                            .focus_ring(false)
                             .label("上一页详情")
                             .disabled(self.report_page == 0)
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -472,6 +498,7 @@ impl ManagementView {
                     )
                     .child(
                         Button::new("management-report-next")
+                            .focus_ring(false)
                             .label("下一页详情")
                             .disabled((self.report_page + 1) * 15 >= job.report().lines().len())
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -505,6 +532,7 @@ impl ManagementView {
                     .gap_2()
                     .child(
                         Button::new("management-actions-prev")
+                            .focus_ring(false)
                             .label("上一页操作")
                             .disabled(self.action_page == 0)
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -514,6 +542,7 @@ impl ManagementView {
                     )
                     .child(
                         Button::new("management-actions-next")
+                            .focus_ring(false)
                             .label("下一页操作")
                             .disabled((self.action_page + 1) * 8 >= job.report().actions().len())
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -538,6 +567,7 @@ impl Render for ManagementView {
         ] {
             navigation = navigation.child(
                 Button::new(SharedString::from(format!("management-page-{id}")))
+                    .focus_ring(false)
                     .label(label)
                     .selected(self.page == page)
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -578,6 +608,7 @@ impl Render for ManagementView {
                             .child(div().text_xl().child("备份与管理"))
                             .child(
                                 Button::new("management-refresh")
+                                    .focus_ring(false)
                                     .label("刷新 / 重新连接")
                                     .disabled(self.submitting)
                                     .on_click(cx.listener(|this, _, window, cx| {

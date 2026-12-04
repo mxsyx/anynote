@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::component::FocusableExt;
 use gpui_kit::{
     assets::IconName,
     base::TestSupportExt as _,
@@ -328,6 +329,7 @@ impl Workspace {
                     )
                     .child(
                         Input::new(&self.query)
+                            .focus_ring(false)
                             .id("workspace-query")
                             .aria_label("搜索笔记")
                             .appearance(false)
@@ -337,6 +339,7 @@ impl Workspace {
                     )
                     .child(
                         Button::new("search-clear")
+                            .focus_ring(false)
                             .ghost()
                             .small()
                             .icon(IconName::X)
@@ -351,6 +354,7 @@ impl Workspace {
                     )
                     .child(
                         Button::new("search-close")
+                            .focus_ring(false)
                             .ghost()
                             .small()
                             .label("esc")
@@ -386,6 +390,7 @@ impl Workspace {
                         .into_iter()
                         .map(|(id, label, kind, unavailable)| {
                             Button::new(SharedString::from(format!("search-filter-{id}")))
+                                .focus_ring(false)
                                 .ghost()
                                 .small()
                                 .flex_1()
@@ -422,6 +427,7 @@ impl Workspace {
                     .when(self.search_cursor.is_some(), |view| {
                         view.child(
                             Button::new("search-next")
+                                .focus_ring(false)
                                 .ghost()
                                 .xsmall()
                                 .label("下一页")
@@ -442,6 +448,7 @@ impl Workspace {
                         .child(self.search_message.clone())
                         .child(
                             Button::new("search-retry")
+                                .focus_ring(false)
                                 .ghost()
                                 .small()
                                 .label("重新搜索")

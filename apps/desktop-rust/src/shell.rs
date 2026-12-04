@@ -1,4 +1,5 @@
 use crate::probe::Probe;
+use gpui_kit::component::FocusableExt;
 use gpui_kit::{
     App, AppContext, Bounds, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
     KeyBinding, Menu, MenuItem, ParentElement, Render, SharedString, StatefulInteractiveElement,
@@ -297,15 +298,23 @@ impl Shell {
                 .title("编辑测试文本")
                 .child(
                     Input::new(&draft)
+                        .focus_ring(false)
                         .id("draft-text")
                         .aria_label("测试文本草稿"),
                 )
                 .footer(
                     DialogFooter::new()
-                        .child(DialogClose::new().trigger(|button| button.label("取消")))
                         .child(
-                            DialogAction::new()
-                                .child(Button::new("apply-draft").primary().label("应用")),
+                            DialogClose::new()
+                                .trigger(|button| button.focus_ring(false).label("取消")),
+                        )
+                        .child(
+                            DialogAction::new().child(
+                                Button::new("apply-draft")
+                                    .focus_ring(false)
+                                    .primary()
+                                    .label("应用"),
+                            ),
                         ),
                 )
                 .on_ok(move |_, window, cx| {
@@ -397,6 +406,7 @@ impl Render for Shell {
                     .child(
                         div().flex().flex_col().gap_2().child("测试文本").child(
                             Input::new(&self.input)
+                                .focus_ring(false)
                                 .id("test-text")
                                 .aria_label("测试文本"),
                         ),
@@ -408,6 +418,7 @@ impl Render for Shell {
                             .gap_2()
                             .child(
                                 Button::new("open-document-editor")
+                                    .focus_ring(false)
                                     .label("新建笔记…")
                                     .on_click(|_, window, cx| {
                                         window.dispatch_action(Box::new(OpenDocumentEditor), cx)
@@ -415,6 +426,7 @@ impl Render for Shell {
                             )
                             .child(
                                 Button::new("open-last-document")
+                                    .focus_ring(false)
                                     .label("继续编辑…")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.open_document(true, window, cx)
@@ -422,22 +434,29 @@ impl Render for Shell {
                             )
                             .child(
                                 Button::new("choose-file")
+                                    .focus_ring(false)
                                     .label("选择文件…")
                                     .disabled(self.picking)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.choose_file(&ChooseFile, window, cx)
                                     })),
                             )
-                            .child(Button::new("edit-text").label("编辑测试文本…").on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    this.edit_text(&EditText, window, cx)
-                                }),
-                            ))
-                            .child(Button::new("toggle-theme").label("切换主题").on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    this.toggle_theme(&ToggleTheme, window, cx)
-                                }),
-                            )),
+                            .child(
+                                Button::new("edit-text")
+                                    .focus_ring(false)
+                                    .label("编辑测试文本…")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.edit_text(&EditText, window, cx)
+                                    })),
+                            )
+                            .child(
+                                Button::new("toggle-theme")
+                                    .focus_ring(false)
+                                    .label("切换主题")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.toggle_theme(&ToggleTheme, window, cx)
+                                    })),
+                            ),
                     )
                     .child(
                         div()

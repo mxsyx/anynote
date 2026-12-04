@@ -3,6 +3,7 @@ use anynote_editor::{
     builtin::{BuiltinBlock, Presentation},
     model::Document,
 };
+use gpui_kit::component::FocusableExt;
 use gpui_kit::component::{
     collapsible::Collapsible,
     text::{MarkdownExtensions, MarkdownNode, markdown_ast},
@@ -107,6 +108,7 @@ pub(super) fn extensions(owner: WeakEntity<Workspace>) -> MarkdownExtensions {
                                 .open(open)
                                 .child(
                                     Button::new(key)
+                                        .focus_ring(false)
                                         .ghost()
                                         .label(if open { "收起详情" } else { "展开详情" })
                                         .on_click(move |_, window, cx| {
@@ -152,6 +154,7 @@ pub(super) fn extensions(owner: WeakEntity<Workspace>) -> MarkdownExtensions {
                         "read-block-{}",
                         node.source_range().map_or(0, |r| r.start)
                     )))
+                    .focus_ring(false)
                     .label(label)
                     .disabled(history)
                     .on_click(move |_, window, cx| {
