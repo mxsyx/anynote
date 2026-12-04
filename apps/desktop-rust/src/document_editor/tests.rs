@@ -1461,7 +1461,7 @@ mod ui {
             DocumentId::new(uuid::Uuid::new_v4(), uuid::Uuid::new_v4()),
             1,
             uuid::Uuid::new_v4(),
-            DocumentContent::new("Note".into(), body.into(), vec![], false),
+            DocumentContent::new("Note".into(), body.into()),
         )
     }
     #[gpui_kit::test]

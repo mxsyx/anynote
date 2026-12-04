@@ -10,7 +10,7 @@ fn directive_commit_changes_only_frozen_payload_and_preserves_unknown_data() {
         DocumentId::new(Uuid::new_v4(), Uuid::new_v4()),
         3,
         Uuid::new_v4(),
-        DocumentContent::new("title".into(), body.clone(), vec![], false),
+        DocumentContent::new("title".into(), body.clone()),
     );
     let request = BoardSave::new(
         base.clone(),

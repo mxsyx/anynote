@@ -14,12 +14,7 @@ fn snapshot(book: &str, note: &Note) -> DocumentSnapshot {
         ),
         note.node.revision,
         Uuid::parse_str(note.head_revision_id.as_ref().unwrap()).unwrap(),
-        DocumentContent::new(
-            note.node.title.clone(),
-            note.body.clone(),
-            note.node.tags.clone(),
-            note.node.favorite != 0,
-        ),
+        DocumentContent::new(note.node.title.clone(), note.body.clone()),
     )
 }
 fn fixture() -> (tempfile::TempDir, WriteQueue, String, Note) {

@@ -347,16 +347,10 @@ fn lru_reopens_after_wal_commit_and_refuses_missing_shm_recovery() {
 }
 
 #[test]
-fn rejects_missing_pins_invalid_json_foreign_keys_and_truncated_db() {
+fn rejects_missing_pins_foreign_keys_and_truncated_db() {
     let (_temp, dir, _) = fixture();
     let db = Connection::open(dir.join("notebook.sqlite")).unwrap();
     db.execute_batch("DELETE FROM revision_resources WHERE revision_id IN (SELECT id FROM note_revisions WHERE body LIKE '%anynote%')").unwrap();
-    drop(db);
-    reject(&dir, ReadErrorKind::Corrupt);
-    let (_temp, dir, _) = fixture();
-    let db = Connection::open(dir.join("notebook.sqlite")).unwrap();
-    db.execute_batch("UPDATE nodes SET tags='[invalid'")
-        .unwrap();
     drop(db);
     reject(&dir, ReadErrorKind::Corrupt);
     let (_temp, dir, _) = fixture();

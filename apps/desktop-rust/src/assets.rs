@@ -4,7 +4,7 @@ use std::borrow::Cow;
 gpui_kit::assets::icon_assets!(
     WorkspaceIcons,
     [
-        Files, Clock, Tags, Trash, FolderPlus, Import, ListTree, Keyboard, Cloud
+        Files, Clock, Trash, FolderPlus, Import, ListTree, Keyboard, Cloud
     ]
 );
 
@@ -115,6 +115,16 @@ mod tests {
             IconName::Keyboard,
             IconName::Cloud,
             IconName::Settings,
+            IconName::BookOpen,
+            IconName::PanelLeft,
+            IconName::Files,
+            IconName::Clock,
+            IconName::Star,
+            IconName::Trash,
+            IconName::FolderOpen,
+            IconName::Plus,
+            IconName::Import,
+            IconName::RefreshCw,
         ] {
             let path = icon.path();
             let bytes = AppAssets

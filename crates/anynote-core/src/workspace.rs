@@ -45,8 +45,6 @@ pub enum WorkspaceCommand {
         id: DocumentId,
         expected: i64,
         title: Option<String>,
-        tags: Option<Vec<String>>,
-        favorite: Option<bool>,
     },
     Place {
         id: DocumentId,
@@ -128,8 +126,6 @@ pub struct Entry {
     pub kind: String,
     pub revision: i64,
     pub updated: i64,
-    pub favorite: bool,
-    pub tags: Vec<String>,
     pub deleted: bool,
 }
 impl Entry {
@@ -142,8 +138,6 @@ impl Entry {
             kind: String::new(),
             revision: 0,
             updated: 0,
-            favorite: false,
-            tags: vec![],
             deleted: false,
         }
     }
@@ -166,7 +160,6 @@ pub struct Search {
     pub token: Uuid,
     pub query: String,
     pub book: Option<Uuid>,
-    pub tag: Option<String>,
     pub kind: Option<String>,
     pub updated_after: Option<i64>,
     pub after: Option<SearchCursor>,
@@ -177,7 +170,6 @@ impl Search {
             token: Uuid::new_v4(),
             query,
             book: None,
-            tag: None,
             kind: None,
             updated_after: None,
             after: None,

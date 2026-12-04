@@ -184,11 +184,6 @@ impl Workspace {
             .as_ref()
             .map_or(snapshot.content().body(), |editor| editor.read(cx).text());
         let characters = body.chars().filter(|c| !c.is_whitespace()).count();
-        let tags = if snapshot.content().tags().is_empty() {
-            "未添加".to_owned()
-        } else {
-            snapshot.content().tags().join(" · ")
-        };
         window.open_dialog(cx, move |dialog, _, cx| {
             let mut properties = div().flex().flex_col().gap_3();
             for (label, value) in [
@@ -197,7 +192,6 @@ impl Workspace {
                     "预计阅读",
                     format!("{} 分钟", characters.div_ceil(400).max(1)),
                 ),
-                ("标签", tags.clone()),
             ] {
                 properties = properties.child(
                     div()

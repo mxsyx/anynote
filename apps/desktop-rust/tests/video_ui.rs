@@ -88,7 +88,7 @@ fn video_insert_save_reopen_and_consent_use_production_controls(cx: &mut TestApp
         DocumentId::new(uuid::Uuid::new_v4(), uuid::Uuid::new_v4()),
         1,
         uuid::Uuid::new_v4(),
-        DocumentContent::new("Other".into(), "other".into(), vec![], false),
+        DocumentContent::new("Other".into(), "other".into()),
     );
     cx.update_window(window, |_, w, cx| {
         editor.update(cx, |editor, cx| editor.switch_document(other, w, cx))

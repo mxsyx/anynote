@@ -257,7 +257,7 @@ mod tests {
             let id = catalog.create_notebook("Atomic")?.id;
             let book = catalog.notebook(&id)?;
             let note = book.create_node(&CreateNode::note("Note", "before"), &[])?;
-            let snapshot = DocumentSnapshot::new(DocumentId::new(Uuid::parse_str(&id).unwrap(), Uuid::parse_str(&note.node.id).unwrap()), note.node.revision, Uuid::parse_str(note.head_revision_id.as_ref().unwrap()).unwrap(), DocumentContent::new("Note".into(), "before".into(), vec![], false));
+            let snapshot = DocumentSnapshot::new(DocumentId::new(Uuid::parse_str(&id).unwrap(), Uuid::parse_str(&note.node.id).unwrap()), note.node.revision, Uuid::parse_str(note.head_revision_id.as_ref().unwrap()).unwrap(), DocumentContent::new("Note".into(), "before".into()));
             let request = ReadingRequest::new(Uuid::new_v4(), snapshot, ReadingCommand::RecordSession);
             let seq = book.read().metadata().content_seq;
             book.view.db.execute_batch("CREATE TEMP TRIGGER fail_receipt BEFORE INSERT ON extension_data WHEN NEW.key LIKE 'reading.receipt.%' BEGIN SELECT RAISE(ABORT,'injected'); END;")?;

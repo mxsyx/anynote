@@ -1,5 +1,6 @@
 use super::*;
 use gpui_kit::component::FocusableExt;
+use gpui_kit::component::form::{Field, Form};
 
 impl Workspace {
     pub(super) fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -39,8 +40,6 @@ impl Workspace {
                     if &node.id == saved.id() {
                         node.revision = saved.revision();
                         node.title = saved.content().title().to_owned();
-                        node.tags = saved.content().tags().to_vec();
-                        node.favorite = saved.content().favorite();
                     }
                 }
                 if this.reading && this.revision.is_none() {
@@ -132,7 +131,6 @@ impl Workspace {
         self.backlinks.clear();
         self.nodes.clear();
         self.expanded.clear();
-        self.tag = None;
         self.collection = Collection::Tree;
         self.tree.update(cx, |tree, cx| tree.set_items(vec![], cx));
     }
@@ -270,7 +268,9 @@ impl Workspace {
         };
         let refresh_note = matches!(
             command,
-            WorkspaceCommand::Patch { .. } | WorkspaceCommand::RestoreRevision { .. }
+            WorkspaceCommand::Patch { .. }
+                | WorkspaceCommand::RestoreRevision { .. }
+                | WorkspaceCommand::CreateNode { folder: false, .. }
         );
         cx.spawn_in(window, async move |this, cx| {
             let result = call(&client, command).await;
@@ -412,6 +412,44 @@ impl Workspace {
                 })
         });
     }
+    pub(super) fn create_book(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.mutate(
+            WorkspaceCommand::CreateBook {
+                title: "未命名笔记".into(),
+            },
+            window,
+            cx,
+        );
+    }
+
+    pub(super) fn create_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        let Some(book) = self.book else {
+            self.status = "请先新建或打开笔记本".into();
+            cx.notify();
+            return;
+        };
+        let parent = self.selected(cx).and_then(|node| {
+            if node.folder {
+                Some(node.id.note())
+            } else {
+                node.parent
+            }
+        });
+        self.mutate(
+            WorkspaceCommand::CreateNode {
+                book,
+                parent,
+                title: "未命名笔记".into(),
+                folder: false,
+            },
+            window,
+            cx,
+        );
+    }
+
     pub(super) fn name_dialog(
         &mut self,
         kind: &'static str,
@@ -423,27 +461,21 @@ impl Workspace {
         }
         let selected = self.selected(cx);
         let book = self.book;
-        if kind != "book" && book.is_none() {
+        if book.is_none() {
             self.status = "请先新建或打开笔记本".into();
             cx.notify();
             return;
         }
         let title = match kind {
-            "book" => "新建笔记本",
             "folder" => "新建目录",
             "rename-book" => "笔记本设置",
             "rename" => "重命名",
-            "tags" => "编辑标签",
-            _ => "新建笔记",
+            _ => unreachable!("unknown name dialog"),
         };
         let value = match kind {
             "rename" => selected
                 .as_ref()
                 .map(|n| n.title.clone())
-                .unwrap_or_default(),
-            "tags" => selected
-                .as_ref()
-                .map(|n| n.tags.join(", "))
                 .unwrap_or_default(),
             "rename-book" => self
                 .books
@@ -484,30 +516,49 @@ impl Workspace {
             );
             input
         });
-        window.open_dialog(cx, move |dialog, _, _| {
+        window.open_dialog(cx, move |dialog, window, _| {
             let field = field.clone();
             let owner = owner.clone();
             let selected = selected.clone();
             let book_meta = book_meta.clone();
             let icon = icon.clone();
             let color = color.clone();
-            dialog
-                .title(title)
-                .child(
-                    Input::new(&field)
-                        .focus_ring(false)
-                        .id("workspace-name")
-                        .aria_label(title),
-                )
-                .when(kind == "rename-book", |dialog| {
-                    dialog
-                        .child(Input::new(&icon).focus_ring(false).aria_label("笔记本图标"))
-                        .child(
+            let name_input = Input::new(&field)
+                .focus_ring(false)
+                .id("workspace-name")
+                .aria_label(if kind == "rename-book" {
+                    "笔记本名称"
+                } else {
+                    title
+                });
+            let content = if kind == "rename-book" {
+                Form::horizontal()
+                    .label_width(window.rem_size() * 4.)
+                    .gap_y_4()
+                    .child(Field::new().label("名称").child(name_input))
+                    .child(
+                        Field::new().label("图标").child(
+                            Input::new(&icon)
+                                .id("workspace-book-icon")
+                                .focus_ring(false)
+                                .aria_label("笔记本图标"),
+                        ),
+                    )
+                    .child(
+                        Field::new().label("颜色").child(
                             Input::new(&color)
+                                .id("workspace-book-color")
                                 .focus_ring(false)
                                 .aria_label("笔记本颜色"),
-                        )
-                })
+                        ),
+                    )
+                    .into_any_element()
+            } else {
+                name_input.into_any_element()
+            };
+            dialog
+                .title(title)
+                .child(content)
                 .footer(
                     DialogFooter::new()
                         .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
@@ -522,11 +573,10 @@ impl Workspace {
                 )
                 .on_ok(move |_, window, cx| {
                     let value = field.read(cx).value().trim().to_owned();
-                    if value.is_empty() && kind != "tags" {
+                    if value.is_empty() {
                         return false;
                     }
                     let command = match kind {
-                        "book" => WorkspaceCommand::CreateBook { title: value },
                         "rename-book" => {
                             let Some(meta) = &book_meta else {
                                 return false;
@@ -538,23 +588,14 @@ impl Workspace {
                                 color: color.read(cx).value().trim().to_owned(),
                             }
                         }
-                        "rename" | "tags" => {
+                        "rename" => {
                             let Some(node) = &selected else {
                                 return false;
                             };
                             WorkspaceCommand::Patch {
                                 id: node.id.clone(),
                                 expected: node.revision,
-                                title: (kind == "rename").then_some(value.clone()),
-                                tags: (kind == "tags").then(|| {
-                                    value
-                                        .split(',')
-                                        .map(str::trim)
-                                        .filter(|s| !s.is_empty())
-                                        .map(str::to_owned)
-                                        .collect()
-                                }),
-                                favorite: None,
+                                title: Some(value),
                             }
                         }
                         _ => WorkspaceCommand::CreateNode {
@@ -567,7 +608,7 @@ impl Workspace {
                                 }
                             }),
                             title: value,
-                            folder: kind == "folder",
+                            folder: true,
                         },
                     };
                     let _ = owner.update(cx, |this, cx| this.mutate(command, window, cx));

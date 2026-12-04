@@ -19,8 +19,6 @@ fn entry(book: Uuid, node: Node) -> ReadResult<Entry> {
     .into();
     result.revision = node.revision;
     result.updated = node.updated_at;
-    result.favorite = node.favorite != 0;
-    result.tags = node.tags;
     result.deleted = node.deleted_at.is_some();
     Ok(result)
 }
@@ -115,8 +113,6 @@ pub fn execute(
             id,
             expected,
             title,
-            tags,
-            favorite,
         } => WorkspaceReply::Node(entry(
             id.notebook(),
             catalog
@@ -124,12 +120,7 @@ pub fn execute(
                 .save_note(
                     &id.note().to_string(),
                     expected,
-                    &NotePatch {
-                        title,
-                        tags,
-                        favorite,
-                        body: None,
-                    },
+                    &NotePatch { title, body: None },
                     &[],
                 )?
                 .node,
@@ -202,7 +193,6 @@ pub fn search(
 ) -> ReadResult<WorkspaceReply> {
     let mut query = SearchRequest::new(request.token.to_string(), request.query);
     query.notebook_ids = request.book.map(|id| vec![id.to_string()]);
-    query.tag = request.tag;
     query.updated_after = request.updated_after;
     query.after = request.after;
     query.note_type = match request.kind.as_deref() {

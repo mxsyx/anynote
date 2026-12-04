@@ -137,9 +137,7 @@ fn organization_history_search_and_transfer_use_real_backend() {
     b.call(WorkspaceCommand::Patch {
         id: note.id.clone(),
         expected: saved.revision(),
-        title: None,
-        tags: Some(vec!["知识".into()]),
-        favorite: Some(true),
+        title: Some("重命名笔记".into()),
     });
     let saved = b.open(&note.id);
     b.call(WorkspaceCommand::Place {
@@ -157,7 +155,6 @@ fn organization_history_search_and_transfer_use_real_backend() {
     };
     let node = entries.iter().find(|n| n.id == note.id).unwrap();
     assert_eq!(node.parent, Some(folder.id.note()));
-    assert!(node.favorite);
     let cycle = b.request(Command::Workspace(WorkspaceCommand::Place {
         id: folder.id.clone(),
         expected: folder.revision,
@@ -165,8 +162,7 @@ fn organization_history_search_and_transfer_use_real_backend() {
         before: None,
     }));
     assert!(cycle.is_err());
-    let mut search = Search::new("needle".into());
-    search.tag = Some("知识".into());
+    let search = Search::new("needle".into());
     let WorkspaceReply::Search { hits, warnings, .. } = b.call(WorkspaceCommand::Search(search))
     else {
         panic!()
@@ -403,8 +399,6 @@ fn backlinks_survive_rename_and_external_offline_state_recovers() {
         id: a.id.clone(),
         expected: a.revision,
         title: Some("重命名目标".into()),
-        tags: None,
-        favorite: None,
     });
     let WorkspaceReply::Backlinks(links) = b.call(WorkspaceCommand::Backlinks { id: a.id }) else {
         panic!()

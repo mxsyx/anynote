@@ -20,7 +20,6 @@ pub struct SearchRequest {
     pub query: String,
     pub note_type: Option<NoteType>,
     pub folder_id: Option<String>,
-    pub tag: Option<String>,
     pub updated_after: Option<i64>,
     #[serde(default)]
     pub after: Option<anynote_core::workspace::SearchCursor>,
@@ -43,7 +42,6 @@ impl SearchRequest {
             notebook_ids: None,
             note_type: None,
             folder_id: None,
-            tag: None,
             updated_after: None,
             after: None,
             limit: 100,
@@ -77,13 +75,6 @@ impl SearchRequest {
             if self.notebook_ids.as_ref().is_none_or(|ids| ids.len() != 1) {
                 return Err(invalid());
             }
-        }
-        if self
-            .tag
-            .as_ref()
-            .is_some_and(|tag| js_trim(tag).is_empty() || js_trim(tag).encode_utf16().count() > 40)
-        {
-            return Err(invalid());
         }
         Ok(())
     }
@@ -403,10 +394,6 @@ impl ReadonlyNotebook {
                     .into(),
             );
         }
-        if let Some(tag) = &request.tag {
-            where_parts.push("EXISTS(SELECT 1 FROM json_each(n.tags) WHERE value=?)");
-            params.push(js_trim(tag).to_owned().into());
-        }
         if let Some(after) = request.updated_after {
             where_parts.push("n.updated_at>=?");
             params.push(after.into());
@@ -435,24 +422,9 @@ impl ReadonlyNotebook {
         model::rows(&self.db, &sql, rusqlite::params_from_iter(params))?
             .into_iter()
             .map(|row| {
-                let raw_tags = row["tags"].as_str().unwrap_or("").to_owned();
                 let snippet = row["snippet"].as_str().unwrap_or("");
                 let snippet = snippet.trim_end_matches(js_whitespace).to_owned();
                 let node: Node = serde_json::from_value(model::node_value(row)?)?;
-                let snippet = if let Some(text) = snippet.strip_suffix(&raw_tags) {
-                    js_trim(&format!(
-                        "{}{}",
-                        text.trim_end_matches(js_whitespace),
-                        if node.tags.is_empty() {
-                            String::new()
-                        } else {
-                            format!("\n标签：{}", node.tags.join("、"))
-                        }
-                    ))
-                    .to_owned()
-                } else {
-                    snippet
-                };
                 Ok(SearchHit {
                     path: self.folder_path(node.parent_id.as_deref())?,
                     node,

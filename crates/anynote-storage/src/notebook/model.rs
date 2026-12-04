@@ -46,8 +46,6 @@ pub struct Node {
     pub updated_at: i64,
     pub deleted_at: Option<i64>,
     pub deleted_by: Option<String>,
-    pub favorite: i64,
-    pub tags: Vec<String>,
     pub note_type: Option<NoteType>,
 }
 impl Node {
@@ -59,14 +57,7 @@ impl Node {
         if let Some(id) = &self.deleted_by {
             uuid(id)?;
         }
-        require(
-            self.revision > 0 && matches!(self.favorite, 0 | 1),
-            "节点版本或收藏无效",
-        )?;
-        require(
-            self.tags.len() <= 30 && self.tags.iter().all(|s| s.encode_utf16().count() <= 40),
-            "标签无效",
-        )?;
+        require(self.revision > 0, "节点版本无效")?;
         require(
             self.sort_key.as_f64().is_some_and(f64::is_finite),
             "排序键无效",
@@ -196,11 +187,7 @@ pub(crate) fn rows_bounded(
     }
     Ok(result)
 }
-pub(crate) fn node_value(mut value: Value) -> ReadResult<Value> {
-    let raw = value["tags"]
-        .as_str()
-        .ok_or_else(|| ReadError::new(ReadErrorKind::Corrupt, "标签不是 JSON 文本"))?;
-    value["tags"] = serde_json::from_str(raw)?;
+pub(crate) fn node_value(value: Value) -> ReadResult<Value> {
     let node: Node = serde_json::from_value(value.clone())?;
     node.validate()?;
     Ok(value)

@@ -236,7 +236,7 @@ mod tests {
             DocumentId::new(Uuid::new_v4(), Uuid::new_v4()),
             1,
             Uuid::new_v4(),
-            DocumentContent::new("Note".into(), "start".into(), vec![], false),
+            DocumentContent::new("Note".into(), "start".into()),
         )
     }
     fn ack(p: &SaveDocument) -> SaveDocument {

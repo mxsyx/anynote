@@ -21,7 +21,7 @@ Rust 实现见 [数据与迁移设计](../design/RUST-DATA-COMPATIBILITY.md)。�
 
 设置中的「导出仅当前内容」仍生成 schema v5 的 `.anynote`，默认「导出完整 Notebook」保持完整归档语义。`currentOnly` 只用于桌面导出任务，不修改源 Notebook。先通过 SQLite backup 捕获专用数据库，再在服务工作线程中裁剪：
 
-- 移除回收站及其后代、非 head 修订、已删除批注和无主记录；保留当前标题、标签、收藏、目录、head 修订、有效批注、当前索引/导入报告及 head 的资源引用（含原始 HTML、白板间接图片）。
+- 移除回收站及其后代、非 head 修订、已删除批注和无主记录；保留当前标题、目录、head 修订、有效批注、当前索引/导入报告及 head 的资源引用（含原始 HTML、白板间接图片）。
 - 资源表仅保留 head/主资源需要的 ID，以 head 固定的资源版本替换不再需要的当前资源版本；保留所有剩余修订、批注和文本索引引用的资产，重新计算完整闭包后才固定附件文件。
 - 删除 changes、扩展独立状态与非 head 的修订元数据，重建当前搜索文本；`secure_delete` 和 `VACUUM` 清除旧记录、FTS 残留及空闲页。未知扩展块原文保留；无法判断的扩展库级状态不属于“当前内容”。
 - 清单明确 `includesHistory:false`、`includesTrash:false`、`includesExtensionState:false`；完整模式均为 true。`requiredExtensions.blocks` 记录实际保留块的 `type/version`，`requiredExtensions.data` 记录保留数据的命名空间和 `schemaVersion`。这些是内容格式要求，不是已安装扩展包的 SemVer；不携带或执行扩展程序。
@@ -38,7 +38,7 @@ ZIP 路径先在应用暂存目录生成文件，再通过同一 ZIP64 写入器
 - 导出相对路径超过 220 UTF-8 字节时映射到 `_long`。`EXPORT-MAP.json` 记录原目录关系、标题、导出路径和按笔记/修订的资源映射；内部链接按最终路径重写并转义空格、括号等字符，保留锚点。外部 Notebook 或未导出目标链接保留并报告。
 - 图片/PDF 原件按固定资源版本复制；有效批注写为 `.annotations.json`，其 `target_asset_hash` 对应 `_assets` 原件。
 - 白板同时保留预览、原场景 `.scene.json`、图片原件和带内嵌图片的 `.excalidraw.json`；场景文件按 head 区分，避免同一场景引用不同图片版本时覆盖。
-- `EXPORT-REPORT.txt` 报告历史、回收站、标签/收藏、图片显示尺寸、扩展状态/编辑能力的损失；未知扩展块保留原文并列出 type/version，不能保证其他 Markdown 阅读器渲染。开放导出不是完整恢复容器。
+- `EXPORT-REPORT.txt` 报告历史、回收站、图片显示尺寸、扩展状态/编辑能力的损失；未知扩展块保留原文并列出 type/version，不能保证其他 Markdown 阅读器渲染。开放导出不是完整恢复容器。
 
 绝对路径仍受目标操作系统和文件系统限制；深目录合成回归不等于 Windows 长路径或跨平台真实磁盘验收。浏览器 `exportMarkdown` 保留 100 MiB 内存 ZIP 入口，不提供新的流式任务。
 

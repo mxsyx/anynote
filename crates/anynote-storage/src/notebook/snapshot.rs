@@ -362,7 +362,7 @@ DROP TABLE fts_notes;
 {fts};
 INSERT INTO fts_notes(note_id,title,body)
 SELECT n.id,n.title,COALESCE(r.body,'') || char(10) ||
-COALESCE((SELECT group_concat(a.quote || char(10) || a.body,char(10)) FROM annotations a WHERE a.note_id=n.id AND a.deleted_at IS NULL AND s.note_type<>'pdf') || char(10),'') || n.tags
+COALESCE((SELECT group_concat(a.quote || char(10) || a.body,char(10)) FROM annotations a WHERE a.note_id=n.id AND a.deleted_at IS NULL AND s.note_type<>'pdf') || char(10),'')
 FROM nodes n JOIN notes s ON s.node_id=n.id LEFT JOIN note_revisions r ON r.id=s.head_revision_id;
 DROP TABLE removed; COMMIT; VACUUM;"))?;
     Ok(())

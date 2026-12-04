@@ -12,7 +12,7 @@ fn source_close_commits_preedit_and_drains_snapshot_before_saving(cx: &mut TestA
         DocumentId::new(Uuid::new_v4(), Uuid::new_v4()),
         1,
         Uuid::new_v4(),
-        DocumentContent::new("note".into(), "start".into(), vec![], false),
+        DocumentContent::new("note".into(), "start".into()),
     );
     let (window, editor) = cx.update(|cx| {
         gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {

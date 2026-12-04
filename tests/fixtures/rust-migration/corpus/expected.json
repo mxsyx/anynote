@@ -21,11 +21,6 @@
         "updated_at": 1794129089112,
         "deleted_at": null,
         "deleted_by": null,
-        "favorite": 1,
-        "tags": [
-          "合成",
-          "边界"
-        ],
         "note_type": "markdown",
         "body": "# 中文 😀 é\n\n原有 __强调__ 和 *斜体*、~~删除~~、`代码`。\n\n> 引用\n\n- 列表\n  - 子项\n\n1. 有序\n\n- [x] 完成\n- [ ] 待办\n\n| 左 | 右 |\n| :-- | --: |\n| a | b |\n\n前段\r\n\r\n:::anynote{type=\"future.custom\" version=\"9\" id=\"opaque\" extra=\"keep\"}\r\n{\"unknown\":{\"keep\":[1,\"😀\"]}}\r\n:::\r\n后段\r\n\n```md\n:::anynote{type=\"not.a.block\" version=\"1\"}\n{}\n:::\n```\n\n~~~\n:::anynote{type=\"also.code\"}\n{}\n:::\n~~~\n\n:::anynote{type=\"broken.json\" version=\"1\"}\n{broken\n:::\n\n:::anynote{type=\"unclosed\"}\n{}\n\n<section data-unknown=\"keep\">HTML 原文</section>\n\n[引用][ref]\n\n[ref]: https://example.invalid/ \"保留\"\n\n:::anynote{type=\"garden.reading.card\" version=\"1\" id=\"reading\"}\n{\"excerpt\":\"摘录\",\"thoughts\":\"思考\",\"unknown\":true}\n:::\n\n[自身](anynote://notebook/8bf0bd1a-957b-431c-985b-c2b3325da959/note/31f75300-9b2d-4e2d-a632-8d417829e550)",
         "primary_resource_id": null,
@@ -41,12 +36,7 @@
           "actor": "user",
           "metadata": {
             "noteId": "31f75300-9b2d-4e2d-a632-8d417829e550",
-            "title": "Markdown",
-            "tags": [
-              "合成",
-              "边界"
-            ],
-            "favorite": 1
+            "title": "Markdown"
           }
         },
         {
@@ -57,9 +47,7 @@
           "actor": "user",
           "metadata": {
             "noteId": "31f75300-9b2d-4e2d-a632-8d417829e550",
-            "title": "Markdown",
-            "tags": [],
-            "favorite": 0
+            "title": "Markdown"
           }
         }
       ]
@@ -76,8 +64,6 @@
         "updated_at": 1794129089115,
         "deleted_at": 1794129089117,
         "deleted_by": "86277148-97b7-4f9b-af92-50247402e4fd",
-        "favorite": 0,
-        "tags": [],
         "note_type": "markdown",
         "body": "保留删除内容",
         "primary_resource_id": null,
@@ -93,9 +79,7 @@
           "actor": "user",
           "metadata": {
             "noteId": "bd66e4c1-d1eb-4d41-8b45-3dd60a059310",
-            "title": "回收站",
-            "tags": [],
-            "favorite": 0
+            "title": "回收站"
           }
         }
       ]
@@ -112,8 +96,6 @@
         "updated_at": 1794129089119,
         "deleted_at": null,
         "deleted_by": null,
-        "favorite": 0,
-        "tags": [],
         "note_type": "image",
         "body": "",
         "primary_resource_id": "b4cf1b4f-58fd-419b-b912-b80a5c8e1d0b",
@@ -129,9 +111,7 @@
           "actor": "user",
           "metadata": {
             "noteId": "ad300a79-bd25-4109-807d-467444a5d4b5",
-            "title": "pixel.png",
-            "tags": [],
-            "favorite": 0
+            "title": "pixel.png"
           }
         }
       ]
@@ -148,8 +128,6 @@
         "updated_at": 1794129089122,
         "deleted_at": null,
         "deleted_by": null,
-        "favorite": 0,
-        "tags": [],
         "note_type": "pdf",
         "body": "",
         "primary_resource_id": "3445f0ea-6704-4c7d-8a75-c5333f01ee68",
@@ -165,9 +143,7 @@
           "actor": "user",
           "metadata": {
             "noteId": "b3549157-0ce6-48cb-9de4-464401244ac8",
-            "title": "three-pages.pdf",
-            "tags": [],
-            "favorite": 0
+            "title": "three-pages.pdf"
           }
         }
       ]
@@ -184,8 +160,6 @@
         "updated_at": 1794129089135,
         "deleted_at": null,
         "deleted_by": null,
-        "favorite": 0,
-        "tags": [],
         "note_type": "markdown",
         "body": "# 白板\n\n\n:::anynote{type=\"core.whiteboard\" version=\"1\" id=\"fdb68997-fa46-4c2a-9823-a90da7cbe0ee\"}\n{\"resourceId\":\"bea715d5-0df7-4417-aca6-65f4a7a8015e\",\"previewResourceId\":\"1e3f1de6-f61b-4f89-857d-80f5a83fa5fb\"}\n:::\n",
         "primary_resource_id": null,
@@ -201,9 +175,7 @@
           "actor": "user",
           "metadata": {
             "noteId": "56118ef7-816d-486d-91e3-e55a504e1803",
-            "title": "白板历史",
-            "tags": [],
-            "favorite": 0
+            "title": "白板历史"
           }
         },
         {
@@ -214,9 +186,7 @@
           "actor": "user",
           "metadata": {
             "noteId": "56118ef7-816d-486d-91e3-e55a504e1803",
-            "title": "白板历史",
-            "tags": [],
-            "favorite": 0
+            "title": "白板历史"
           }
         },
         {
@@ -227,9 +197,7 @@
           "actor": "user",
           "metadata": {
             "noteId": "56118ef7-816d-486d-91e3-e55a504e1803",
-            "title": "白板历史",
-            "tags": [],
-            "favorite": 0
+            "title": "白板历史"
           }
         }
       ]
@@ -246,8 +214,6 @@
         "updated_at": 1794129089158,
         "deleted_at": null,
         "deleted_by": null,
-        "favorite": 0,
-        "tags": [],
         "note_type": "markdown",
         "body": "# 浏览器采集\n\n合成文字与表格\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n![采集图片](<anynote-resource:5efa2c6f-8e0e-4dea-8001-4f09b53bb55d>)\n",
         "primary_resource_id": null,
@@ -263,9 +229,7 @@
           "actor": "user",
           "metadata": {
             "noteId": "24380078-b692-4cae-befb-c93b3a0d1d23",
-            "title": "合成采集",
-            "tags": [],
-            "favorite": 0
+            "title": "合成采集"
           }
         }
       ]
@@ -275,63 +239,63 @@
     {
       "extension_id": "anynote.core.revision-meta",
       "key": "15eeea57-3a26-4ee0-8c44-9b68dabb59e6",
-      "value_json": "{\"noteId\":\"31f75300-9b2d-4e2d-a632-8d417829e550\",\"title\":\"Markdown\",\"tags\":[],\"favorite\":0}",
+      "value_json": "{\"noteId\":\"31f75300-9b2d-4e2d-a632-8d417829e550\",\"title\":\"Markdown\"}",
       "schema_version": 1,
       "revision": 1
     },
     {
       "extension_id": "anynote.core.revision-meta",
       "key": "4521dabd-88f7-4e7d-8382-afeb0e45635a",
-      "value_json": "{\"noteId\":\"bd66e4c1-d1eb-4d41-8b45-3dd60a059310\",\"title\":\"回收站\",\"tags\":[],\"favorite\":0}",
+      "value_json": "{\"noteId\":\"bd66e4c1-d1eb-4d41-8b45-3dd60a059310\",\"title\":\"回收站\"}",
       "schema_version": 1,
       "revision": 1
     },
     {
       "extension_id": "anynote.core.revision-meta",
       "key": "46a8f898-0a11-49a1-911f-3ca953c60509",
-      "value_json": "{\"noteId\":\"b3549157-0ce6-48cb-9de4-464401244ac8\",\"title\":\"three-pages.pdf\",\"tags\":[],\"favorite\":0}",
+      "value_json": "{\"noteId\":\"b3549157-0ce6-48cb-9de4-464401244ac8\",\"title\":\"three-pages.pdf\"}",
       "schema_version": 1,
       "revision": 1
     },
     {
       "extension_id": "anynote.core.revision-meta",
       "key": "a4d943e5-2874-45a9-88cb-f44e76a1a48f",
-      "value_json": "{\"noteId\":\"56118ef7-816d-486d-91e3-e55a504e1803\",\"title\":\"白板历史\",\"tags\":[],\"favorite\":0}",
+      "value_json": "{\"noteId\":\"56118ef7-816d-486d-91e3-e55a504e1803\",\"title\":\"白板历史\"}",
       "schema_version": 1,
       "revision": 1
     },
     {
       "extension_id": "anynote.core.revision-meta",
       "key": "aaeafc1e-ee9f-4a6c-a4e9-3ec8779df02f",
-      "value_json": "{\"noteId\":\"31f75300-9b2d-4e2d-a632-8d417829e550\",\"title\":\"Markdown\",\"tags\":[\"合成\",\"边界\"],\"favorite\":1}",
+      "value_json": "{\"noteId\":\"31f75300-9b2d-4e2d-a632-8d417829e550\",\"title\":\"Markdown\"}",
       "schema_version": 1,
       "revision": 1
     },
     {
       "extension_id": "anynote.core.revision-meta",
       "key": "c5717f5f-cd49-4986-8b6f-93c915765dcb",
-      "value_json": "{\"noteId\":\"ad300a79-bd25-4109-807d-467444a5d4b5\",\"title\":\"pixel.png\",\"tags\":[],\"favorite\":0}",
+      "value_json": "{\"noteId\":\"ad300a79-bd25-4109-807d-467444a5d4b5\",\"title\":\"pixel.png\"}",
       "schema_version": 1,
       "revision": 1
     },
     {
       "extension_id": "anynote.core.revision-meta",
       "key": "ea7b9461-5d39-4790-8546-5856eb244f06",
-      "value_json": "{\"noteId\":\"24380078-b692-4cae-befb-c93b3a0d1d23\",\"title\":\"合成采集\",\"tags\":[],\"favorite\":0}",
+      "value_json": "{\"noteId\":\"24380078-b692-4cae-befb-c93b3a0d1d23\",\"title\":\"合成采集\"}",
       "schema_version": 1,
       "revision": 1
     },
     {
       "extension_id": "anynote.core.revision-meta",
       "key": "f518e32a-323c-4aea-9c7c-ef34a2fa1db2",
-      "value_json": "{\"noteId\":\"56118ef7-816d-486d-91e3-e55a504e1803\",\"title\":\"白板历史\",\"tags\":[],\"favorite\":0}",
+      "value_json": "{\"noteId\":\"56118ef7-816d-486d-91e3-e55a504e1803\",\"title\":\"白板历史\"}",
       "schema_version": 1,
       "revision": 1
     },
     {
       "extension_id": "anynote.core.revision-meta",
       "key": "f8b565af-9481-4af0-80a2-134be86c38c7",
-      "value_json": "{\"noteId\":\"56118ef7-816d-486d-91e3-e55a504e1803\",\"title\":\"白板历史\",\"tags\":[],\"favorite\":0}",
+      "value_json": "{\"noteId\":\"56118ef7-816d-486d-91e3-e55a504e1803\",\"title\":\"白板历史\"}",
       "schema_version": 1,
       "revision": 1
     },
@@ -567,7 +531,7 @@
       "type": "table",
       "name": "nodes",
       "tbl_name": "nodes",
-      "sql": "CREATE TABLE nodes(id TEXT PRIMARY KEY,parent_id TEXT REFERENCES nodes(id),kind TEXT NOT NULL CHECK(kind IN ('folder','note')),title TEXT NOT NULL,sort_key INTEGER NOT NULL,revision INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,deleted_at INTEGER,deleted_by TEXT,favorite INTEGER NOT NULL DEFAULT 0,tags TEXT NOT NULL DEFAULT '[]')"
+      "sql": "CREATE TABLE nodes(id TEXT PRIMARY KEY,parent_id TEXT REFERENCES nodes(id),kind TEXT NOT NULL CHECK(kind IN ('folder','note')),title TEXT NOT NULL,sort_key INTEGER NOT NULL,revision INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL,updated_at INTEGER NOT NULL,deleted_at INTEGER,deleted_by TEXT)"
     },
     {
       "type": "table",

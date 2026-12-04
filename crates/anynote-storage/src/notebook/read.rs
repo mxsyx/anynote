@@ -314,15 +314,9 @@ impl ReadonlyNotebook {
     }
 }
 pub(crate) fn valid_revision_metadata(v: &serde_json::Value, id: &str) -> bool {
-    v.as_object().is_some_and(|m| m.len() == 4)
+    v.as_object().is_some_and(|m| m.len() == 2)
         && v["noteId"] == id
         && v["title"]
             .as_str()
             .is_some_and(|s| !s.is_empty() && s.encode_utf16().count() <= 240)
-        && v["favorite"].as_i64().is_some_and(|n| matches!(n, 0 | 1))
-        && v["tags"].as_array().is_some_and(|a| {
-            a.len() <= 30
-                && a.iter()
-                    .all(|s| s.as_str().is_some_and(|s| s.encode_utf16().count() <= 40))
-        })
 }

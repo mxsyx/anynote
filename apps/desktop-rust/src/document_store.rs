@@ -58,12 +58,7 @@ fn snapshot(book: Uuid, note: Note, reader: &ReadonlyNotebook) -> ServiceResult<
                 .as_deref()
                 .ok_or_else(|| ServiceError::new(ErrorCode::Storage))?,
         )?,
-        DocumentContent::new(
-            note.node.title,
-            note.body,
-            note.node.tags,
-            note.node.favorite != 0,
-        ),
+        DocumentContent::new(note.node.title, note.body),
     )
     .with_resources(resources)
     .with_primary_image(primary_image)
@@ -256,8 +251,6 @@ impl DocumentStore {
                                 &NotePatch {
                                     title: Some(content.title().to_owned()),
                                     body: Some(content.body().to_owned()),
-                                    tags: Some(content.tags().to_vec()),
-                                    favorite: Some(content.favorite()),
                                 },
                                 &resources,
                             )?;

@@ -91,8 +91,8 @@ fn in_workspace(
     });
 }
 pub fn install_actions(cx: &mut App) {
-    cx.on_action(|_: &NewBook, cx| in_workspace(cx, |this, w, cx| this.name_dialog("book", w, cx)));
-    cx.on_action(|_: &NewNote, cx| in_workspace(cx, |this, w, cx| this.name_dialog("note", w, cx)));
+    cx.on_action(|_: &NewBook, cx| in_workspace(cx, |this, w, cx| this.create_book(w, cx)));
+    cx.on_action(|_: &NewNote, cx| in_workspace(cx, |this, w, cx| this.create_note(w, cx)));
     cx.on_action(|_: &NewFolder, cx| {
         in_workspace(cx, |this, w, cx| this.name_dialog("folder", w, cx))
     });
@@ -138,9 +138,9 @@ pub fn install_actions(cx: &mut App) {
 }
 pub fn menu() -> Menu {
     Menu::new("工作区").items([
-        MenuItem::action("新建笔记本…", NewBook),
+        MenuItem::action("新建笔记本", NewBook),
         MenuItem::action("打开笔记本…", OpenBook),
-        MenuItem::action("新建笔记…", NewNote),
+        MenuItem::action("新建笔记", NewNote),
         MenuItem::action("新建目录…", NewFolder),
         MenuItem::action("导入文件…", ImportFiles),
         MenuItem::separator(),
@@ -153,8 +153,6 @@ pub fn menu() -> Menu {
 enum Collection {
     Tree,
     Recent,
-    Favorites,
-    Tags,
     Trash,
 }
 #[derive(Clone)]
@@ -171,6 +169,7 @@ impl Render for DragNode {
 pub struct Workspace {
     focus: FocusHandle,
     notebook_focus: FocusHandle,
+    sidebar_focus: FocusHandle,
     menu: Entity<AppMenuBar>,
     books: Vec<Book>,
     book: Option<Uuid>,
@@ -178,7 +177,6 @@ pub struct Workspace {
     tree: Entity<TreeState>,
     expanded: HashSet<String>,
     collection: Collection,
-    tag: Option<String>,
     snapshot: Option<DocumentSnapshot>,
     editor: Option<Entity<DocumentEditor>>,
     editor_subscription: Option<Subscription>,
@@ -246,6 +244,7 @@ impl Workspace {
         let mut this = Self {
             focus,
             notebook_focus: cx.focus_handle().tab_stop(true),
+            sidebar_focus: cx.focus_handle().tab_stop(true),
             menu: AppMenuBar::new(cx),
             books: vec![],
             book: None,
@@ -253,7 +252,6 @@ impl Workspace {
             tree: tree.clone(),
             expanded: HashSet::new(),
             collection: Collection::Tree,
-            tag: None,
             snapshot: None,
             editor: None,
             editor_subscription: None,
@@ -464,8 +462,6 @@ impl Workspace {
     }
     fn visible_nodes(&self) -> impl Iterator<Item = &Entry> {
         self.nodes.iter().filter(|node| match self.collection {
-            Collection::Favorites => node.favorite,
-            Collection::Tags => self.tag.as_ref().is_none_or(|tag| node.tags.contains(tag)),
             Collection::Recent => self.preferences.recent.contains(&node.id),
             _ => true,
         })

@@ -164,8 +164,6 @@ fn save_conflicts_history_metadata_links_and_search_survive_reopen() {
             &NotePatch {
                 body: Some(format!("中文检索内容 {link}")),
                 title: Some("新标题".into()),
-                tags: Some(vec!["标签".into()]),
-                favorite: Some(true),
             },
             &[],
         )
@@ -182,8 +180,6 @@ fn save_conflicts_history_metadata_links_and_search_survive_reopen() {
     let restored = with(&q, &id, move |b| b.restore_revision(&nid, 2, &rev)).unwrap();
     assert_eq!(restored.node.title, "初始");
     assert_eq!(restored.body, "初稿");
-    assert!(restored.node.tags.is_empty());
-    assert_eq!(restored.node.favorite, 0);
     drop(q);
     let book = ReadonlyNotebook::open(&dir.path().join(&id), Some(&id)).unwrap();
     assert_eq!(book.history(&n.node.id).unwrap().len(), 3);
@@ -208,7 +204,7 @@ fn save_conflicts_history_metadata_links_and_search_survive_reopen() {
     assert_eq!(
         db.query_row("SELECT body FROM fts_notes", [], |r| r.get::<_, String>(0))
             .unwrap(),
-        "初稿\n[]"
+        "初稿"
     );
 }
 #[test]

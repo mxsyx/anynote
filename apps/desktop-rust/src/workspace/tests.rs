@@ -220,8 +220,6 @@ fn large_document_anchor_waits_for_parse_and_position_restores(cx: &mut TestAppC
                 anynote_core::document_session::DocumentContent::new(
                     "长文档".into(),
                     source.clone(),
-                    vec![],
-                    false,
                 ),
             ));
             v.set_reading_text(&source, cx);

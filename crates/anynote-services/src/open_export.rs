@@ -476,7 +476,7 @@ pub fn export_markdown(
     }
     stage.put("EXPORT-MAP.json",&serde_json::to_vec_pretty(&json!({"format":"anynote.open-export.v1","notebookId":snapshot.notebook_id(),"resources":resources,"nodes":nodes.iter().map(|n|json!({"id":n.id,"parentId":n.parent_id,"title":n.title,"path":paths[&n.id]})).collect::<Vec<_>>()}))?)?;
     let report = format!(
-        "普通 Markdown 导出：仅当前未删除内容。历史、回收站、图片显示尺寸、标签收藏与插件编辑能力不包含；扩展独立状态不包含。白板保留原场景 .scene.json、预览、图片原件与嵌图 Excalidraw 场景；批注为 JSON sidecar，target_asset_hash 对应 _assets 原件。EXPORT-MAP.json 保存目录和名称映射。完整恢复请使用完整 .anynote 导出。\n{}",
+        "普通 Markdown 导出：仅当前未删除内容。历史、回收站、图片显示尺寸与插件编辑能力不包含；扩展独立状态不包含。白板保留原场景 .scene.json、预览、图片原件与嵌图 Excalidraw 场景；批注为 JSON sidecar，target_asset_hash 对应 _assets 原件。EXPORT-MAP.json 保存目录和名称映射。完整恢复请使用完整 .anynote 导出。\n{}",
         warnings.into_iter().collect::<Vec<_>>().join("\n")
     );
     stage.put("EXPORT-REPORT.txt", report.as_bytes())?;

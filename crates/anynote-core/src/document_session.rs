@@ -24,29 +24,16 @@ impl DocumentId {
 pub struct DocumentContent {
     title: String,
     body: String,
-    tags: Vec<String>,
-    favorite: bool,
 }
 impl DocumentContent {
-    pub fn new(title: String, body: String, tags: Vec<String>, favorite: bool) -> Self {
-        Self {
-            title,
-            body,
-            tags,
-            favorite,
-        }
+    pub fn new(title: String, body: String) -> Self {
+        Self { title, body }
     }
     pub fn title(&self) -> &str {
         &self.title
     }
     pub fn body(&self) -> &str {
         &self.body
-    }
-    pub fn tags(&self) -> &[String] {
-        &self.tags
-    }
-    pub fn favorite(&self) -> bool {
-        self.favorite
     }
     pub fn with_body(&self, body: String) -> Self {
         Self {

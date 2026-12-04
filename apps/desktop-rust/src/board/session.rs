@@ -728,12 +728,7 @@ mod tests {
             DocumentId::new(Uuid::new_v4(), Uuid::new_v4()),
             1,
             Uuid::new_v4(),
-            DocumentContent::new(
-                "board".into(),
-                anynote_core::board::empty(block),
-                vec![],
-                false,
-            ),
+            DocumentContent::new("board".into(), anynote_core::board::empty(block)),
         );
         let mut bytes = std::io::Cursor::new(Vec::new());
         image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(

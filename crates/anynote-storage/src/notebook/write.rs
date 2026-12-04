@@ -75,8 +75,6 @@ impl CreateNode {
 pub struct NotePatch {
     pub title: Option<String>,
     pub body: Option<String>,
-    pub tags: Option<Vec<String>>,
-    pub favorite: Option<bool>,
 }
 impl NotePatch {
     fn validate(&self) -> ReadResult<()> {
@@ -85,12 +83,6 @@ impl NotePatch {
         }
         if let Some(s) = &self.body {
             text_limit(s, 0, 2_000_000)?;
-        }
-        if let Some(tags) = &self.tags {
-            input(tags.len() <= 30, "标签数量超限")?;
-            for tag in tags {
-                text_limit(tag, 1, 40)?;
-            }
         }
         Ok(())
     }
@@ -324,8 +316,18 @@ impl WritableNotebook {
     ) -> ReadResult<Note> {
         self.bind_resources(resources)?;
         let id = &note.node.id;
-        let tags = serde_json::to_string(patch.tags.as_ref().unwrap_or(&note.node.tags))?;
-        self.view.db.execute("UPDATE nodes SET title=?,tags=?,favorite=?,revision=revision+1,updated_at=? WHERE id=?", params![patch.title.as_deref().map(str::trim).unwrap_or(&note.node.title),tags,patch.favorite.map(i64::from).unwrap_or(note.node.favorite),now()?,id])?;
+        self.view.db.execute(
+            "UPDATE nodes SET title=?,revision=revision+1,updated_at=? WHERE id=?",
+            params![
+                patch
+                    .title
+                    .as_deref()
+                    .map(str::trim)
+                    .unwrap_or(&note.node.title),
+                now()?,
+                id
+            ],
+        )?;
         if note.node.kind == NodeKind::Note {
             self.append_revision(
                 id,
@@ -373,7 +375,7 @@ impl WritableNotebook {
     }
     fn record_revision(&self, revision: &str, id: &str) -> ReadResult<()> {
         let node = self.view.note(id)?.node;
-        self.view.db.execute("INSERT OR REPLACE INTO extension_data(extension_id,key,value_json) VALUES('anynote.core.revision-meta',?,?)", params![revision, json!({"noteId":id,"title":node.title,"tags":node.tags,"favorite":node.favorite}).to_string()])?;
+        self.view.db.execute("INSERT OR REPLACE INTO extension_data(extension_id,key,value_json) VALUES('anynote.core.revision-meta',?,?)", params![revision, json!({"noteId":id,"title":node.title}).to_string()])?;
         Ok(())
     }
     pub fn restore_revision(
@@ -401,13 +403,8 @@ impl WritableNotebook {
         self.transaction(id, "restore-revision", |book| {
             if let Some(meta) = meta {
                 book.view.db.execute(
-                    "UPDATE nodes SET title=?,tags=?,favorite=? WHERE id=?",
-                    params![
-                        meta["title"].as_str(),
-                        meta["tags"].to_string(),
-                        meta["favorite"].as_i64(),
-                        id
-                    ],
+                    "UPDATE nodes SET title=? WHERE id=?",
+                    params![meta["title"].as_str(), id],
                 )?;
             }
             book.view.db.execute(
@@ -557,7 +554,6 @@ impl WritableNotebook {
                 })?
                 .collect::<Result<Vec<_>, _>>()?,
             );
-            parts.push(serde_json::to_string(&node.node.tags)?);
             db.execute(
                 "INSERT INTO fts_notes VALUES(?,?,?)",
                 params![id, node.node.title, parts.join("\n")],
