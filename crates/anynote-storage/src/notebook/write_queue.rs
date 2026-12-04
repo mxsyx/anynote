@@ -210,6 +210,37 @@ impl WriteCatalog {
     pub fn connection_count(&self) -> usize {
         self.connections.len()
     }
+    pub fn delete_notebook(&mut self, id: &str) -> ReadResult<()> {
+        uuid(id)?;
+        self.catalog.refresh()?;
+        let target = self.notebook_path(id)?;
+        input(
+            !self.root.starts_with(&target)
+                && !self
+                    .catalog
+                    .entries()
+                    .iter()
+                    .any(|entry| entry.id != id && entry.path.starts_with(&target)),
+            "笔记本目录包含工作区或其他笔记本，无法删除",
+        )?;
+        if self.has_pins(id) {
+            return Err(ReadError::new(
+                ReadErrorKind::Busy,
+                "笔记本仍被活动任务占用",
+            ));
+        }
+        self.notebook(id)?.read().check_path()?;
+        let mut entries = self.directories()?;
+        let external = entries.iter().any(|entry| entry.id == id);
+        self.close_notebook(id)?;
+        path::local_path(&target, "notebook.sqlite")?;
+        fs::remove_dir_all(&target)?;
+        if external {
+            entries.retain(|entry| entry.id != id);
+            self.persist_directories(&entries)?;
+        }
+        self.catalog.refresh()
+    }
     /// Drain through the FIFO before copying a closed-format database. The caller
     /// must keep the notebook pinned and stop admission until preservation ends.
     pub fn checkpoint_for_preservation(&mut self, id: &str) -> ReadResult<()> {

@@ -66,6 +66,10 @@ pub fn execute(
             Some(&color),
         )?)?),
         C::Attach { path } => WorkspaceReply::Book(book(catalog.attach_directory(&path)?)?),
+        C::DeleteBook { book } => {
+            catalog.delete_notebook(&book.to_string())?;
+            WorkspaceReply::Done
+        }
         C::Detach { book } => {
             catalog.detach_directory(&book.to_string())?;
             WorkspaceReply::Done

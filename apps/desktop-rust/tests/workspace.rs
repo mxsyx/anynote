@@ -97,6 +97,35 @@ impl Drop for Backend {
     }
 }
 #[test]
+fn delete_notebook_through_backend_removes_documents_and_files() {
+    let b = Backend::new();
+    let deleted = b.book("删除");
+    let retained = b.book("保留");
+    let note = b.note(deleted, "笔记", false);
+    b.open(&note.id);
+    assert!(matches!(
+        b.call(WorkspaceCommand::DeleteBook { book: deleted }),
+        WorkspaceReply::Done
+    ));
+    assert!(!b.root.join("workspace").join(deleted.to_string()).exists());
+    let WorkspaceReply::Books(books) = b.call(WorkspaceCommand::Books) else {
+        panic!()
+    };
+    assert_eq!(books.len(), 1);
+    assert_eq!(books[0].id, retained);
+    assert_eq!(
+        b.request(Command::OpenDocument { id: note.id })
+            .unwrap_err()
+            .code(),
+        ErrorCode::NotFound
+    );
+    b.call(WorkspaceCommand::DeleteBook { book: retained });
+    assert!(
+        matches!(b.call(WorkspaceCommand::Books), WorkspaceReply::Books(books) if books.is_empty())
+    );
+}
+
+#[test]
 fn organization_history_search_and_transfer_use_real_backend() {
     let b = Backend::new();
     let book = b.book("工作笔记");

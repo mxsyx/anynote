@@ -260,6 +260,10 @@ impl Workspace {
             matches!(command, WorkspaceCommand::Transfer { .. }).then(|| command.clone());
         self.busy = true;
         self.status = "正在处理…".into();
+        let deleted_book = match &command {
+            WorkspaceCommand::DeleteBook { book } => Some(*book),
+            _ => None,
+        };
         let trash_note = match &command {
             WorkspaceCommand::Trash { id, restore: false } => Some(id.clone()),
             _ => None,
@@ -276,6 +280,26 @@ impl Workspace {
                     Ok(reply) => {
                         this.operation = None;
                         this.status.clear();
+                        if let Some(book) = deleted_book {
+                            this.cancel_search(window, cx);
+                            this.hits.clear();
+                            this.preferences.recent.retain(|id| id.notebook() != book);
+                            this.preferences.positions.retain(|position| {
+                                position.id.as_ref().is_none_or(|id| id.notebook() != book)
+                            });
+                            this.books.retain(|entry| entry.id != book);
+                            if this.book == Some(book) {
+                                let next = this
+                                    .books
+                                    .iter()
+                                    .find(|entry| !entry.unavailable)
+                                    .map(|entry| entry.id);
+                                this.reset_book(next, cx);
+                                this.preferences.active_book = next;
+                            }
+                            this.persist_preferences(window, cx);
+                            this.notebook_focus.focus(window, cx);
+                        }
                         if trash_note
                             .as_ref()
                             .is_some_and(|id| this.snapshot.as_ref().is_some_and(|s| s.id() == id))
@@ -316,7 +340,11 @@ impl Workspace {
                         this.refresh(window, cx);
                     }
                     Err(error) => {
-                        this.status = format!("操作未完成，草稿已保留：{}", error_text(&error))
+                        this.status = if deleted_book.is_some() {
+                            format!("删除未完成：{}", error_text(&error))
+                        } else {
+                            format!("操作未完成，草稿已保留：{}", error_text(&error))
+                        };
                     }
                 }
                 cx.notify();
@@ -324,6 +352,65 @@ impl Workspace {
         })
         .detach();
         cx.notify();
+    }
+    pub(super) fn delete_book_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        let Some(book) = self
+            .books
+            .iter()
+            .find(|book| Some(book.id) == self.book && !book.unavailable)
+        else {
+            return;
+        };
+        let id = book.id;
+        let title = format!("删除笔记本“{}”？", book.title);
+        let description = if book.external {
+            "将永久删除外部笔记本目录及其中的全部文件，无法撤销。若要保留文件，请使用“取消登记”。"
+        } else {
+            "将永久删除此笔记本及其中的全部笔记、附件和历史版本，无法撤销。"
+        };
+        let owner = cx.weak_entity();
+        let focus = self.notebook_focus.clone();
+        window.open_alert_dialog(cx, move |dialog, _, _| {
+            let owner = owner.clone();
+            let focus = focus.clone();
+            dialog
+                .title(title.clone())
+                .description(description)
+                .confirm()
+                .centered()
+                .on_close(move |_, window, cx| focus.focus(window, cx))
+                .footer(
+                    DialogFooter::new()
+                        .child(DialogClose::new().trigger(|button| button.label("取消")))
+                        .child(
+                            DialogAction::new().child(
+                                Button::new("workspace-delete-book-submit")
+                                    .danger()
+                                    .label("删除"),
+                            ),
+                        ),
+                )
+                .on_ok(move |_, window, cx| {
+                    owner
+                        .update(cx, |this, cx| {
+                            if this.busy {
+                                return false;
+                            }
+                            if crate::document_editor::has_notebook_window(id, cx) {
+                                this.status =
+                                    "请先关闭此笔记本的独立编辑器或阅读器窗口，再删除笔记本".into();
+                                cx.notify();
+                                return true;
+                            }
+                            this.mutate(WorkspaceCommand::DeleteBook { book: id }, window, cx);
+                            true
+                        })
+                        .unwrap_or(true)
+                })
+        });
     }
     pub(super) fn name_dialog(
         &mut self,

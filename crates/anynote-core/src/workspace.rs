@@ -21,6 +21,9 @@ pub enum WorkspaceCommand {
         icon: String,
         color: String,
     },
+    DeleteBook {
+        book: Uuid,
+    },
     Attach {
         path: std::path::PathBuf,
     },

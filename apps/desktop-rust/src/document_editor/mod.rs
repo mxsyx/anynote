@@ -17,7 +17,7 @@ mod videos;
 pub use saving::{FlushState, flush_all, flush_for_navigation, open_document};
 #[cfg(all(test, feature = "ui-tests"))]
 mod lifecycle_tests;
-pub(crate) use saving::cancel_quit;
+pub(crate) use saving::{cancel_quit, has_notebook_window};
 mod source_mode;
 #[cfg(test)]
 mod tests;

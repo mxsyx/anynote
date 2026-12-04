@@ -22,6 +22,21 @@ pub fn flush_all(cx: &mut App) -> FlushState {
 pub fn flush_for_navigation(window: &mut Window, cx: &mut App) -> FlushState {
     flush_documents(cx, false, Some(window))
 }
+pub(crate) fn has_notebook_window(book: uuid::Uuid, cx: &App) -> bool {
+    cx.try_global::<DocumentWindows>().is_some_and(|windows| {
+        windows.0.iter().any(|(_, editor)| {
+            editor.upgrade().is_some_and(|editor| {
+                let editor = editor.read(cx);
+                !editor.embedded
+                    && editor
+                        .state
+                        .save
+                        .as_ref()
+                        .is_some_and(|save| save.base().id().notebook() == book)
+            })
+        })
+    })
+}
 fn flush_documents(cx: &mut App, close: bool, mut current: Option<&mut Window>) -> FlushState {
     let Some(windows) = cx.try_global::<DocumentWindows>() else {
         return FlushState::Ready;

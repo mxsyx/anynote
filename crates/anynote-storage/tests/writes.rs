@@ -54,6 +54,104 @@ fn copy(from: &Path, to: &Path) {
 }
 
 #[test]
+fn delete_notebook_removes_files_and_registration_but_preserves_other_books() {
+    let (dir, queue, id) = fixture();
+    create(&queue, &id, "待删除笔记");
+    let external = temp();
+    let parent = external.path().to_path_buf();
+    let (other, outside) = queue
+        .submit(move |catalog| {
+            Ok((
+                catalog.create_notebook("保留")?.id,
+                catalog.create_notebook_at("外部", Some(&parent))?.id,
+            ))
+        })
+        .unwrap()
+        .wait()
+        .unwrap();
+    let deleted = id.clone();
+    queue
+        .submit(move |catalog| catalog.delete_notebook(&deleted))
+        .unwrap()
+        .wait()
+        .unwrap();
+    assert!(!dir.path().join(&id).exists());
+    assert!(dir.path().join(&other).join("notebook.sqlite").exists());
+    let deleted = outside.clone();
+    queue
+        .submit(move |catalog| catalog.delete_notebook(&deleted))
+        .unwrap()
+        .wait()
+        .unwrap();
+    assert!(!external.path().join(&outside).exists());
+    drop(queue);
+    let catalog = ReadonlyCatalog::open(dir.path(), 1).unwrap();
+    assert_eq!(catalog.entries().len(), 1);
+    assert_eq!(catalog.entries()[0].id, other);
+}
+
+#[test]
+fn delete_notebook_rejects_pinned_and_replaced_books() {
+    let (dir, queue, id) = fixture();
+    let pinned = id.clone();
+    let pin = queue
+        .submit(move |catalog| catalog.pin(&pinned))
+        .unwrap()
+        .wait()
+        .unwrap();
+    let deleted = id.clone();
+    let error = queue
+        .submit(move |catalog| catalog.delete_notebook(&deleted))
+        .unwrap()
+        .wait()
+        .unwrap_err();
+    assert_eq!(error.kind(), ReadErrorKind::Busy);
+    assert!(dir.path().join(&id).join("notebook.sqlite").exists());
+    drop(pin);
+    let original = dir.path().join(&id);
+    let moved = dir.path().join("original");
+    fs::rename(&original, &moved).unwrap();
+    copy(&moved, &original);
+    let deleted = id.clone();
+    assert!(
+        queue
+            .submit(move |catalog| catalog.delete_notebook(&deleted))
+            .unwrap()
+            .wait()
+            .is_err()
+    );
+    assert!(original.join("notebook.sqlite").exists());
+    assert!(moved.join("notebook.sqlite").exists());
+}
+
+#[test]
+fn delete_notebook_rejects_nested_registered_books() {
+    let (dir, queue, id) = fixture();
+    let parent = dir.path().join(&id);
+    let nested = queue
+        .submit(move |catalog| catalog.create_notebook_at("内嵌", Some(&parent)))
+        .unwrap()
+        .wait()
+        .unwrap();
+    let deleted = id.clone();
+    assert!(
+        queue
+            .submit(move |catalog| catalog.delete_notebook(&deleted))
+            .unwrap()
+            .wait()
+            .is_err()
+    );
+    assert!(dir.path().join(&id).join("notebook.sqlite").exists());
+    assert!(
+        dir.path()
+            .join(&id)
+            .join(nested.id)
+            .join("notebook.sqlite")
+            .exists()
+    );
+}
+
+#[test]
 fn save_conflicts_history_metadata_links_and_search_survive_reopen() {
     let (dir, q, id) = fixture();
     let n = create(&q, &id, "初始");

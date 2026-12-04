@@ -15,6 +15,138 @@ fn workspace_reply(backend: &Backend, command: WorkspaceCommand) -> WorkspaceRep
     reply
 }
 #[gpui_kit::test]
+fn notebook_delete_confirmation_switches_books_and_clears_last_book(cx: &mut TestAppContext) {
+    cx.background_executor.allow_parking();
+    let backend = Backend::new();
+    let WorkspaceReply::Book(deleted) = workspace_reply(
+        &backend,
+        WorkspaceCommand::CreateBook {
+            title: "待删除".into(),
+        },
+    ) else {
+        panic!()
+    };
+    let WorkspaceReply::Book(retained) = workspace_reply(
+        &backend,
+        WorkspaceCommand::CreateBook {
+            title: "保留".into(),
+        },
+    ) else {
+        panic!()
+    };
+    let WorkspaceReply::Node(note) = workspace_reply(
+        &backend,
+        WorkspaceCommand::CreateNode {
+            book: deleted.id,
+            parent: None,
+            title: "删除前保存".into(),
+            folder: false,
+        },
+    ) else {
+        panic!()
+    };
+    let mut preferences = Preferences::default();
+    preferences.active_book = Some(deleted.id);
+    preferences.recent.push(note.id.clone());
+    let mut position = ReadingPosition::default();
+    position.id = Some(note.id.clone());
+    preferences.positions.push(position);
+    workspace_reply(&backend, WorkspaceCommand::SetPreferences(preferences));
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        anynote_desktop::shell::install_actions(cx);
+        BackendSession::install(backend.client.clone(), cx);
+    });
+    let (window, _) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
+            cx.new(|cx| Workspace::new(w, cx))
+        })
+        .unwrap()
+    });
+    support::spin(cx, window, |w, _| {
+        w.try_find("workspace-notebooks").is_some_and(|button| {
+            button.disabled() != Some(true) && button.label() == Some("切换笔记本：待删除")
+        })
+    });
+    cx.update_window(window, |_, w, cx| {
+        w.click(format!("open-{}", note.id.note()), cx);
+    })
+    .unwrap();
+    support::spin(cx, window, |w, _| {
+        w.try_find("document-content").is_some()
+            && w.find("workspace-notebooks").disabled() != Some(true)
+    });
+    cx.update_window(window, |_, w, cx| {
+        w.click("document-content", cx);
+        w.input("草稿", cx);
+        w.click("workspace-notebooks", cx);
+        w.render_frame(cx);
+        click_label(w, "删除笔记本…", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("workspace-delete-book-submit").is_some());
+        w.press("escape", cx);
+        w.render_frame(cx);
+        assert!(w.try_find("workspace-delete-book-submit").is_none());
+        assert_eq!(w.find("workspace-notebooks").focused(), Some(true));
+    })
+    .unwrap();
+    assert!(
+        backend
+            .root
+            .join("workspace")
+            .join(deleted.id.to_string())
+            .exists()
+    );
+    for (book, next_label) in [
+        (deleted.id, "切换笔记本：保留"),
+        (retained.id, "切换笔记本：笔记本"),
+    ] {
+        cx.update_window(window, |_, w, cx| {
+            w.click("workspace-notebooks", cx);
+            w.render_frame(cx);
+            click_label(w, "删除笔记本…", cx);
+            w.render_frame(cx);
+            w.click("workspace-delete-book-submit", cx);
+        })
+        .unwrap();
+        spin(cx, window, |w, _| {
+            if let Some(status) = w
+                .try_find("workspace-status")
+                .and_then(|status| status.label().map(str::to_owned))
+            {
+                assert!(
+                    !status.contains("未完成") && !status.contains("尚未保存"),
+                    "{status}"
+                );
+            }
+            w.try_find("workspace-notebooks").is_some_and(|button| {
+                button.disabled() != Some(true) && button.label() == Some(next_label)
+            })
+        });
+        assert!(
+            !backend
+                .root
+                .join("workspace")
+                .join(book.to_string())
+                .exists()
+        );
+        cx.update_window(window, |_, w, _| {
+            assert!(w.try_find("document-content").is_none());
+        })
+        .unwrap();
+    }
+    support::spin(cx, window, |_, _| {
+        matches!(workspace_reply(&backend, WorkspaceCommand::Preferences), WorkspaceReply::Preferences(p)
+            if p.active_book.is_none() && p.recent.is_empty() && p.positions.is_empty())
+    });
+    cx.update_window(window, |_, w, _| {
+        assert!(w.try_find("workspace-create-book").is_some());
+        w.remove_window();
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn notebook_create_read_search_history_theme_and_dialog_focus(cx: &mut TestAppContext) {
     cx.background_executor.allow_parking();
     let backend = Backend::new();

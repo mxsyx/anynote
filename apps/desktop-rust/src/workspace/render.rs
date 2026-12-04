@@ -109,6 +109,22 @@ impl Workspace {
                                         },
                                     ),
                                 );
+                                let delete = owner.clone();
+                                menu = menu.item(
+                                    PopupMenuItem::new("删除笔记本…")
+                                        .icon(IconName::Trash)
+                                        .disabled(
+                                            books
+                                                .iter()
+                                                .find(|book| Some(book.id) == active)
+                                                .is_none_or(|book| book.unavailable),
+                                        )
+                                        .on_click(move |_, window, cx| {
+                                            let _ = delete.update(cx, |this, cx| {
+                                                this.delete_book_dialog(window, cx)
+                                            });
+                                        }),
+                                );
                             }
                             for book in books.iter().filter(|book| book.external) {
                                 let detach = owner.clone();
