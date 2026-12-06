@@ -1,0 +1,468 @@
+{
+  "migration": [
+    {
+      "id": "RM01",
+      "title": "固定基线与兼容语料"
+    },
+    {
+      "id": "RM02",
+      "title": "Rust workspace、Kit 与平台壳"
+    },
+    {
+      "id": "RM03",
+      "title": "后端进程、通信与任务基础"
+    },
+    {
+      "id": "RM04",
+      "title": "schema v5 与只读数据面"
+    },
+    {
+      "id": "RM05",
+      "title": "写事务、资源修订与核心 JSON 状态"
+    },
+    {
+      "id": "RM06",
+      "title": "跨库复制/移动与幂等回执"
+    },
+    {
+      "id": "RM07",
+      "title": "导入、下载、预览与媒体重试"
+    },
+    {
+      "id": "RM08",
+      "title": "一致快照、归档、导出与核心清理"
+    },
+    {
+      "id": "RM09",
+      "title": "本地备份 v3 与卷适配"
+    },
+    {
+      "id": "RM10",
+      "title": "Cloudflare传输、续传、恢复及调度"
+    },
+    {
+      "id": "RM11",
+      "title": "writer、保留与维护恢复"
+    },
+    {
+      "id": "RM12",
+      "title": "配对、采集消费与同切面浏览"
+    },
+    {
+      "id": "RM13",
+      "title": "偏好与凭据读取/转换"
+    },
+    {
+      "id": "RM14",
+      "title": "原路径接管、迁移journal与回退"
+    },
+    {
+      "id": "RM15",
+      "title": "Markdown模型与原文保留"
+    },
+    {
+      "id": "RM16",
+      "title": "文本事务、选区、撤销与组合输入"
+    },
+    {
+      "id": "RM17",
+      "title": "列表、表格与结构编辑"
+    },
+    {
+      "id": "RM18",
+      "title": "连续GPUI编辑视图与原生输入"
+    },
+    {
+      "id": "RM19",
+      "title": "源码模式与保存会话"
+    },
+    {
+      "id": "RM20",
+      "title": "声明块与已知插件业务内置"
+    },
+    {
+      "id": "RM21",
+      "title": "图片阅读、文档图片与版本"
+    },
+    {
+      "id": "RM22",
+      "title": "白板scene与操作内核"
+    },
+    {
+      "id": "RM23",
+      "title": "白板绘制与交互"
+    },
+    {
+      "id": "RM24",
+      "title": "白板保存与历史资源闭包"
+    },
+    {
+      "id": "RM25",
+      "title": "PDF 系统 WebView 预览"
+    },
+    {
+      "id": "RM26",
+      "title": "PDF 原件导出与查看器交互"
+    },
+    {
+      "id": "RM27",
+      "title": "系统WebView与视频接线"
+    },
+    {
+      "id": "RM28",
+      "title": "工作区、导航、阅读与原生交互"
+    },
+    {
+      "id": "RM29",
+      "title": "任务、诊断、备份与恢复管理页"
+    },
+    {
+      "id": "RM30",
+      "title": "保留TS端构建隔离与跨语言互通"
+    },
+    {
+      "id": "RM31",
+      "title": "原生自动化与性能回归"
+    },
+    {
+      "id": "RM32",
+      "title": "macOS / Linux普通设备验收批次"
+    },
+    {
+      "id": "RM33",
+      "title": "物理盘、灾难与独立设备恢复"
+    },
+    {
+      "id": "RM34",
+      "title": "真实云互通、故障与老化"
+    },
+    {
+      "id": "RM35",
+      "title": "内置下载器公网边界验收"
+    },
+    {
+      "id": "RM36",
+      "title": "原生打包、签名接线与发行CI"
+    },
+    {
+      "id": "RM37",
+      "title": "旧桌面与插件基础设施退役"
+    }
+  ],
+  "features": [
+    {
+      "id": "F001",
+      "title": "连续编辑与原生输入接口",
+      "owners": [
+        "RM18"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F002",
+      "title": "系统退出与保存会话",
+      "owners": [
+        "RM19"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F003",
+      "title": "用户必需业务与数据转换",
+      "owners": [
+        "RM20"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F004",
+      "title": "白板 scene 与操作内核",
+      "owners": [
+        "RM22"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F005",
+      "title": "白板原生绘制与交互",
+      "owners": [
+        "RM23"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F006",
+      "title": "系统 PDF 资源失败与关闭撤销",
+      "owners": [
+        "RM31"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F007",
+      "title": "原路径接管、迁移 journal 与回退",
+      "owners": [
+        "RM14"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F008",
+      "title": "外部数据边界复核",
+      "owners": [],
+      "requirement": "required"
+    },
+    {
+      "id": "F009",
+      "title": "保存与并发负载停顿",
+      "owners": [
+        "RM31"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F010",
+      "title": "原生自动化与跨层回归",
+      "owners": [
+        "RM31"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F011",
+      "title": "真实云故障、续传与长期调度",
+      "owners": [
+        "RM34"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F012",
+      "title": "云对象真实老化与回收",
+      "owners": [
+        "RM34"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F013",
+      "title": "浏览器笔记采集收尾",
+      "owners": [
+        "RM12"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F015",
+      "title": "物理设备枚举与提示",
+      "owners": [
+        "RM09"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F016",
+      "title": "内置下载器公网边界验收",
+      "owners": [
+        "RM35"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F017",
+      "title": "确认首发边界",
+      "owners": [],
+      "requirement": "required"
+    },
+    {
+      "id": "F018",
+      "title": "旧桌面与插件基础设施退役",
+      "owners": [
+        "RM37"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F019",
+      "title": "发布者签名、真实身份与 CI",
+      "owners": [
+        "RM36"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F020",
+      "title": "远端容量、真实负载与成本",
+      "owners": [],
+      "requirement": "deferable"
+    },
+    {
+      "id": "F021",
+      "title": "最终候选证据与发布放行",
+      "owners": [],
+      "requirement": "orchestration"
+    },
+    {
+      "id": "F022",
+      "title": "平台基础与原生底层能力",
+      "owners": [
+        "RM32"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F023",
+      "title": "跨平台业务、接管与数据闭环",
+      "owners": [
+        "RM14",
+        "RM32"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F024",
+      "title": "macOS / Linux凭据系统",
+      "owners": [
+        "RM13",
+        "RM32"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F025",
+      "title": "真实输入、无障碍与平台 UI",
+      "owners": [
+        "RM18",
+        "RM19",
+        "RM32"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F026",
+      "title": "物理盘身份、文件系统与性能组合",
+      "owners": [
+        "RM33"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F027",
+      "title": "实盘故障与断电耐久性",
+      "owners": [
+        "RM33"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F028",
+      "title": "独立干净设备恢复",
+      "owners": [
+        "RM33"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F029",
+      "title": "macOS / Linux性能与资源代表性",
+      "owners": [
+        "RM31",
+        "RM32"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F030",
+      "title": "最终签名包安装与交付验证",
+      "owners": [
+        "RM32",
+        "RM36"
+      ],
+      "requirement": "required"
+    },
+    {
+      "id": "F031",
+      "title": "崩溃草稿日志",
+      "owners": [],
+      "requirement": "deferable"
+    },
+    {
+      "id": "F032",
+      "title": "自动更新",
+      "owners": [],
+      "requirement": "deferable"
+    },
+    {
+      "id": "F033",
+      "title": "跨会话免捕获优化",
+      "owners": [],
+      "requirement": "deferable"
+    },
+    {
+      "id": "F034",
+      "title": "Cloudflare checkpoint 策略优化",
+      "owners": [],
+      "requirement": "deferable"
+    },
+    {
+      "id": "F035",
+      "title": "AI 工具与批量事务",
+      "owners": [],
+      "requirement": "deferable"
+    },
+    {
+      "id": "F036",
+      "title": "AI Provider 与面板",
+      "owners": [],
+      "requirement": "deferable"
+    },
+    {
+      "id": "F037",
+      "title": "可选 MCP 适配",
+      "owners": [],
+      "requirement": "deferable"
+    },
+    {
+      "id": "F038",
+      "title": "编辑器下一批扩展",
+      "owners": [],
+      "requirement": "deferable"
+    },
+    {
+      "id": "F039",
+      "title": "OCR 与语义检索",
+      "owners": [],
+      "requirement": "deferable"
+    },
+    {
+      "id": "F041",
+      "title": "动态网页导入",
+      "owners": [],
+      "requirement": "deferable"
+    },
+    {
+      "id": "F042",
+      "title": "E2EE",
+      "owners": [],
+      "requirement": "deferable"
+    },
+    {
+      "id": "F043",
+      "title": "多设备同步、移动与协作",
+      "owners": [],
+      "requirement": "deferable"
+    },
+    {
+      "id": "F044",
+      "title": "商业托管与容量扩展",
+      "owners": [],
+      "requirement": "deferable"
+    },
+    {
+      "id": "F045",
+      "title": "独立 CLI 与仓库拆分",
+      "owners": [],
+      "requirement": "deferable"
+    }
+  ]
+}

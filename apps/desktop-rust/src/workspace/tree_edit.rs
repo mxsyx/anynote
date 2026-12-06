@@ -4,6 +4,7 @@ pub(super) struct Rename {
     pub id: DocumentId,
     pub input: Entity<InputState>,
     pub saving: bool,
+    pub pending: Option<Entry>,
     next: Option<DocumentId>,
     _subscription: Subscription,
 }
@@ -29,6 +30,43 @@ impl Placement {
 }
 
 impl Workspace {
+    pub(super) fn begin_create(
+        &mut self,
+        parent: Option<Uuid>,
+        folder: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy {
+            return;
+        }
+        if let Some(rename) = &self.rename {
+            rename.input.update(cx, |input, cx| input.focus(window, cx));
+            return;
+        }
+        let Some(book) = self.book else {
+            self.status = "请先新建或打开笔记本".into();
+            cx.notify();
+            return;
+        };
+        if parent.is_some_and(|id| {
+            !self
+                .nodes
+                .iter()
+                .any(|node| node.id.note() == id && node.folder && !node.deleted)
+        }) {
+            return;
+        }
+        let id = DocumentId::new(book, Uuid::new_v4());
+        let mut pending = Entry::new(id.clone(), String::new());
+        pending.parent = parent;
+        pending.folder = folder;
+        if let Some(parent) = parent {
+            self.expanded.insert(parent.to_string());
+        }
+        self.begin_rename(id, String::new(), Some(pending), window, cx);
+    }
+
     pub(super) fn rename_node(
         &mut self,
         id: DocumentId,
@@ -46,11 +84,19 @@ impl Workspace {
             return;
         };
         let title = node.title.clone();
+        self.begin_rename(id, title, None, window, cx);
+    }
+
+    fn begin_rename(
+        &mut self,
+        id: DocumentId,
+        title: String,
+        pending: Option<Entry>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.sidebar_visible = true;
         self.focus_mode = false;
-        self.tree.update(cx, |tree, cx| {
-            tree.reveal_item(&id.note().to_string().into(), ScrollStrategy::Center, cx);
-        });
         let input = cx.new(|cx| {
             let mut input = InputState::new(window, cx);
             input.set_value(title, window, cx);
@@ -72,11 +118,20 @@ impl Workspace {
             }
         });
         self.rename = Some(Rename {
-            id,
+            id: id.clone(),
             input: input.clone(),
             saving: false,
+            pending,
             next: None,
             _subscription: subscription,
+        });
+        self.rebuild_tree(cx);
+        self.tree.update(cx, |tree, cx| {
+            let key = id.note().to_string().into();
+            tree.reveal_item(&key, ScrollStrategy::Center, cx);
+            if let Some(ix) = tree.index_of(&key) {
+                tree.set_selected_index(Some(ix), cx);
+            }
         });
         // Popup dismissal restores its previous focus after running the menu action.
         window.defer(cx, move |window, cx| {
@@ -89,7 +144,13 @@ impl Workspace {
         if self.rename.as_ref().is_some_and(|rename| rename.saving) {
             return;
         }
-        self.rename = None;
+        let creating = self
+            .rename
+            .take()
+            .is_some_and(|rename| rename.pending.is_some());
+        if creating {
+            self.rebuild_tree(cx);
+        }
         self.tree.update(cx, |tree, cx| tree.focus(window, cx));
         cx.notify();
     }
@@ -126,6 +187,7 @@ impl Workspace {
         }
         let title = rename.input.read(cx).value().trim().to_owned();
         let id = rename.id.clone();
+        let pending = rename.pending.clone();
         if title.is_empty()
             || self
                 .nodes
@@ -144,16 +206,26 @@ impl Workspace {
             self.tree.update(cx, |tree, cx| tree.focus(window, cx));
         }
         self.save_then(window, cx, move |this, window, cx| {
-            // Flushing an open note can advance its revision before the rename.
-            let Some(node) = this.nodes.iter().find(|node| node.id == id) else {
-                this.rename = None;
-                cx.notify();
-                return;
-            };
-            let command = WorkspaceCommand::Patch {
-                id: id.clone(),
-                expected: node.revision,
-                title: Some(title),
+            let creating = pending.is_some();
+            let command = if let Some(pending) = &pending {
+                WorkspaceCommand::CreateNode {
+                    book: pending.id.notebook(),
+                    parent: pending.parent,
+                    title,
+                    folder: pending.folder,
+                }
+            } else {
+                // Flushing an open note can advance its revision before the rename.
+                let Some(node) = this.nodes.iter().find(|node| node.id == id) else {
+                    this.rename = None;
+                    cx.notify();
+                    return;
+                };
+                WorkspaceCommand::Patch {
+                    id: id.clone(),
+                    expected: node.revision,
+                    title: Some(title),
+                }
             };
             let Some(client) = this.client(cx) else {
                 if let Some(rename) = &mut this.rename {
@@ -169,14 +241,30 @@ impl Workspace {
                     this.busy = false;
                     match result {
                         Ok(WorkspaceReply::Node(node)) => {
+                            let created_note = creating && !node.folder;
+                            let saved_id = node.id.clone();
                             let next = this.rename.take().and_then(|rename| rename.next);
                             if let Some(existing) =
                                 this.nodes.iter_mut().find(|entry| entry.id == node.id)
                             {
                                 *existing = node;
+                            } else if creating {
+                                this.nodes.push(node);
+                            }
+                            this.rebuild_tree(cx);
+                            if creating {
+                                this.tree.update(cx, |tree, cx| {
+                                    let key = saved_id.note().to_string().into();
+                                    tree.reveal_item(&key, ScrollStrategy::Center, cx);
+                                    if let Some(ix) = tree.index_of(&key) {
+                                        tree.set_selected_index(Some(ix), cx);
+                                    }
+                                });
                             }
                             if let Some(next) = next {
                                 this.load_note(next, None, window, cx);
+                            } else if created_note {
+                                this.load_note(saved_id, None, window, cx);
                             } else if this
                                 .snapshot
                                 .as_ref()
@@ -191,7 +279,8 @@ impl Workspace {
                             let error = result
                                 .err()
                                 .unwrap_or_else(|| ServiceError::new(ErrorCode::InvalidRequest));
-                            this.status = format!("重命名未完成：{}", error_text(&error));
+                            let action = if creating { "新建" } else { "重命名" };
+                            this.status = format!("{action}未完成：{}", error_text(&error));
                             if let Some(rename) = &mut this.rename {
                                 rename.saving = false;
                                 rename.next = None;
@@ -213,7 +302,13 @@ impl Workspace {
         target: &Entry,
         placement: Placement,
     ) -> Option<(Option<Uuid>, Option<Uuid>)> {
-        if self.busy || source.id == target.id || source.id.notebook() != target.id.notebook() {
+        if self.busy
+            || source.id == target.id
+            || source.id.notebook() != target.id.notebook()
+            || self.rename.as_ref().is_some_and(|rename| {
+                rename.pending.is_some() && (rename.id == source.id || rename.id == target.id)
+            })
+        {
             return None;
         }
         let parent = if placement == Placement::Inside {

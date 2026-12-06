@@ -156,7 +156,6 @@ def build(args):
     if missing_notices:
         raise ValueError('license notices/source missing: ' + ', '.join(missing_notices))
     dependencies(binary, target, resources / 'native-dependencies.txt')
-    shutil.copyfile(n.ROOT / 'docs/features/NATIVE-INSTALL.md', resources / 'INSTALL.md')
     shutil.copyfile(n.ROOT / 'apps/desktop-rust/native/release.json', resources / 'release-policy.json')
     if host == 'macos':
         info = {'CFBundleIdentifier': n.CONFIG['app_id'], 'CFBundleName': 'Anynote',

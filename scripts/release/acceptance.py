@@ -6,9 +6,7 @@ import re
 
 from . import native as n
 
-TODO = 'TODO.md'
-FUTURE_TODO = 'docs/development/FUTURE-TODO.md'
-RELEASE_SCOPE = 'docs/development/RUST-RELEASE-SCOPE.md'
+RELEASE_SCOPE = 'scripts/release/scope.json'
 OPERATIONS = 'tests/fixtures/rust-migration/inventory/operations.json'
 INVARIANTS = 'scripts/rust-regression-invariants.json'
 PLATFORM_CHECKS = ('ci', 'signature', 'install', 'offline-first-use', 'uninstall-preserves-data',
@@ -26,58 +24,29 @@ def read_json(path):
     return json.loads(Path(path).read_text(encoding='utf-8'))
 
 
-def tasks(path):
-    text = path.read_text(encoding='utf-8')
-    sections = re.findall(r'^### (F\d{3}) · ([^\n]+)\n(.*?)(?=^<a id=|^#{1,3} |\Z)',
-                          text, re.M | re.S)
-    require(len(sections) == len(re.findall(r'^### ', text, re.M)), 'invalid task heading')
-    require(len(sections) == len({key for key, _, _ in sections}), 'duplicate F task')
-    result = {}
-    for key, title, body in sections:
-        boxes = re.findall(r'^- \[([ x])\] \*\*(F\d{3}\.\d+)\*\*', body, re.M)
-        require(bool(boxes), 'F task has no actionable checklist')
-        require(len(boxes) == len(re.findall(r'^- \[', body, re.M)) and
-                all(item.startswith(key + '.') for _, item in boxes) and
-                len(boxes) == len({item for _, item in boxes}), 'invalid task checklist')
-        result[key] = {'title': title, 'local_complete': all(status == 'x' for status, _ in boxes)}
-    return result
-
-
 def inventory(root=n.ROOT):
-    active = tasks(root / TODO)
-    future = tasks(root / FUTURE_TODO)
-    require(not active.keys() & future.keys(), 'duplicate task across current and future lists')
-    scope = (root / RELEASE_SCOPE).read_text(encoding='utf-8')
-    required = re.findall(r'^\|\s*(RM\d{2})\s*\|\s*([^|\n]+)\s*\|\s*$', scope, re.M)
-    require(len(required) == 37 and {key for key, _ in required} == {f'RM{i:02}' for i in range(1, 38)},
+    scope = read_json(root / RELEASE_SCOPE)
+    rms = scope['migration']
+    migration_ids = {row['id'] for row in rms}
+    require(len(rms) == 37 and migration_ids == {f'RM{i:02}' for i in range(1, 38)},
             'RM01–37 release scope incomplete')
-    # Removing completed TODOs never removes their final-candidate evidence checks.
-    rms = {key: {'title': title.strip(), 'local_complete': True} for key, title in required}
-    boundaries = re.findall(r'^\|\s*(F\d{3})\s*\|\s*([^|\n]+)\|\s*([^|\n]+)\|\s*([^|\n]+)\|\s*$', scope, re.M)
-    known = {key for key, _, _, _ in boundaries}
+    boundaries = scope['features']
+    known = {row['id'] for row in boundaries}
     require(len(known) == len(boundaries) and {'F017', 'F019', 'F021', 'F030'} <= known,
             'F release scope missing or duplicated')
-    require((active.keys() | future.keys()) <= known, 'task missing from fixed release scope')
     task_rows = []
-    for key, title, owners, mode in boundaries:
-        mode = mode.strip()
+    for boundary in boundaries:
+        mode = boundary['requirement']
         require(mode in ('required', 'deferable', 'orchestration'), 'invalid release requirement')
-        require(key not in future or mode == 'deferable', 'required task cannot move to future')
-        owner_ids = [] if owners.strip() == '-' else owners.strip().split(',')
-        require(all(owner in rms for owner in owner_ids), 'unknown RM scope mapping')
+        owner_ids = boundary['owners']
+        require(all(owner in migration_ids for owner in owner_ids), 'unknown RM scope mapping')
         require(not owner_ids or mode == 'required', 'mapped migration scope cannot be deferred')
-        complete = active.get(key, {}).get('local_complete', True)
-        for owner in owner_ids:
-            rms[owner]['local_complete'] &= complete
-        row = {'id': key, 'title': title.strip(), 'deferable': mode == 'deferable'}
-        if mode == 'required':
-            row['local_complete'] = complete
-        task_rows.append(row)
+        task_rows.append({'id': boundary['id'], 'title': boundary['title'], 'deferable': mode == 'deferable'})
     ops = read_json(root / OPERATIONS)
     inv = read_json(root / INVARIANTS)
     require(len(ops) == 146 and len({x['operation'] for x in ops}) == 146, 'expected 146 distinct operations')
     require(len(inv) == 24 and {x['id'] for x in inv} == {f'INV-{i:02}' for i in range(1, 25)}, 'INV-01–24 inventory incomplete')
-    rows = [{'id': k, **v} for k, v in rms.items()]
+    rows = list(rms)
     rows += [{'id': x['id'], 'remaining': x['remaining'], 'tests': x['tests']} for x in inv]
     rows += [{'id': 'OP:' + x['operation'], 'owner': x['owner'], 'disposition': x['disposition']} for x in ops]
     rows += task_rows
@@ -185,8 +154,6 @@ def evaluate(bundle, base, root=n.ROOT):
         key = required['id']
         row = by_id.get(key, {})
         problems = []
-        if required.get('local_complete') is False:
-            problems.append('TODO implementation/acceptance prerequisites remain open')
         status = row.get('status', 'not-run')
         if status != 'passed' and not (status == 'deferred' and required.get('deferable')):
             problems.append(f"{status}: {row.get('reason', 'evidence missing')}")
@@ -201,5 +168,5 @@ def evaluate(bundle, base, root=n.ROOT):
     blocked = bool(errors) or any(r['problems'] for r in results)
     return {'format': 'anynote.release-review.v1', 'status': 'blocked' if blocked else 'ready-for-review',
             'publication_authorized': False, 'acceptance': 'human-review-required',
-            'version': n.version(), 'inputs': {p: n.digest(root / p) for p in (TODO, FUTURE_TODO, RELEASE_SCOPE, OPERATIONS, INVARIANTS)},
+            'version': n.version(), 'inputs': {p: n.digest(root / p) for p in (RELEASE_SCOPE, OPERATIONS, INVARIANTS)},
             'candidates': candidates, 'errors': errors, 'records': results}

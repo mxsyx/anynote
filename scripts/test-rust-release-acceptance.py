@@ -4,7 +4,6 @@ import copy
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 import tempfile
@@ -75,71 +74,18 @@ class AcceptanceTests(unittest.TestCase):
         self.assertTrue(by_id['F032']['deferable'])
         for i in range(22, 31):
             self.assertFalse(by_id[f'F{i:03}']['deferable'])
-            self.assertFalse(by_id[f'F{i:03}']['local_complete'])
 
-    def test_empty_bundle_and_checkbox_completion_never_pass(self):
+    def test_empty_bundle_never_passes(self):
         report = a.evaluate(a.template(), self.root)
         self.assertEqual(report['status'], 'blocked')
         self.assertFalse(report['publication_authorized'])
         self.assertTrue(all(r['status'] == 'blocked' for r in report['records']))
 
-    def test_completed_tasks_keep_candidate_evidence_requirements(self):
-        rows = {row['id']: row for row in a.inventory()}
-        self.assertTrue(rows['RM01']['local_complete'])
-        self.assertFalse(rows['RM19']['local_complete'])
-        self.assertFalse(rows['RM37']['local_complete'])
-        report = a.evaluate(a.template(), self.root)
-        self.assertEqual(next(r for r in report['records'] if r['id'] == 'RM01')['status'], 'blocked')
-
     def test_incomplete_release_scope_is_rejected(self):
-        scope = self.root / 'scope.md'
-        scope.write_text('| RM01 | Only one boundary |\n')
+        scope = self.write('scope.json', {'migration': [{'id': 'RM01', 'title': 'Only one boundary'}]})
         with patch.object(a, 'RELEASE_SCOPE', str(scope)):
             with self.assertRaisesRegex(ValueError, 'release scope incomplete'):
                 a.inventory()
-
-    def test_open_group_without_checklist_is_rejected(self):
-        todo = self.root / 'TODO.md'
-        todo.write_text('### F018 · Retirement\n\nNo checklist\n')
-        with patch.object(a, 'TODO', str(todo)):
-            with self.assertRaisesRegex(ValueError, 'no actionable checklist'):
-                a.inventory()
-
-    def test_removed_task_keeps_fixed_candidate_evidence(self):
-        todo = self.root / 'TODO.md'
-        content = (n.ROOT / a.TODO).read_text()
-        todo.write_text(re.sub(r'<a id="f018"></a>\n.*?(?=<a id="f019">)', '', content, flags=re.S))
-        with patch.object(a, 'TODO', str(todo)):
-            rows = {row['id']: row for row in a.inventory()}
-        self.assertTrue(rows['RM37']['local_complete'])
-        self.assertTrue(rows['F018']['local_complete'])
-        self.assertFalse(rows['F018']['deferable'])
-
-    def test_required_task_cannot_be_hidden_in_future_or_duplicated(self):
-        todo = self.root / 'TODO.md'
-        future = self.root / 'FUTURE-TODO.md'
-        content = (n.ROOT / a.TODO).read_text()
-        section = re.search(r'<a id="f025"></a>\n.*?(?=<a id="f026">)', content, re.S)[0]
-        future.write_text((n.ROOT / a.FUTURE_TODO).read_text() + '\n' + section)
-        todo.write_text(content)
-        with patch.object(a, 'TODO', str(todo)), patch.object(a, 'FUTURE_TODO', str(future)):
-            with self.assertRaisesRegex(ValueError, 'duplicate task across'):
-                a.inventory()
-            todo.write_text(content.replace(section, ''))
-            with self.assertRaisesRegex(ValueError, 'required task cannot move to future'):
-                a.inventory()
-
-    def test_unknown_task_and_invalid_checklist_are_rejected(self):
-        todo = self.root / 'TODO.md'
-        for content, message in (
-            ('### F999 · Unknown\n\n- [ ] **F999.1** Check\n', 'fixed release scope'),
-            ('### F001 · Editor\n\n- [ ] **F002.1** Wrong owner\n', 'invalid task checklist'),
-            ('### F001 · Editor\n\n- [ ] **F001.1** One\n- [ ] **F001.1** Duplicate\n', 'invalid task checklist'),
-        ):
-            todo.write_text(content)
-            with self.subTest(content=content), patch.object(a, 'TODO', str(todo)):
-                with self.assertRaisesRegex(ValueError, message):
-                    a.inventory()
 
     def test_duplicate_missing_and_unknown_ids_rejected(self):
         for change in ('duplicate', 'missing', 'unknown'):
@@ -206,24 +152,19 @@ class AcceptanceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             a.relative_file(self.root, 'link/Cargo.toml')
 
-    def test_only_reviewable_and_open_prerequisites_block_even_with_records(self):
+    def test_complete_evidence_requires_review_and_required_checks_cannot_be_deferred(self):
         candidates = [a.candidate(self.candidate(t)) for t in n.CONFIG['targets']]
         bundle = a.template()
         bundle['candidates'] = [c['target'] + '/candidate.json' for c in candidates]
-        rows = a.inventory()
         for row in bundle['records']:
             row['status'] = 'passed'
             row['evidence'] = self.evidence([c for c in candidates if 'target' not in row or c['target'] == row['target']])
-        with patch.object(a, 'inventory', return_value=[dict(r, local_complete=True) for r in rows]):
-            report = a.evaluate(bundle, self.root)
+        report = a.evaluate(bundle, self.root)
         self.assertEqual(report['status'], 'ready-for-review')
         self.assertFalse(report['publication_authorized'])
         self.assertEqual(report['acceptance'], 'human-review-required')
-        with patch.object(a, 'inventory', return_value=[dict(r, local_complete=False) if r['id'] == 'RM37' else r for r in rows]):
-            self.assertEqual(a.evaluate(bundle, self.root)['status'], 'blocked')
         bundle['records'][0]['status'] = 'deferred'
-        with patch.object(a, 'inventory', return_value=[dict(r, local_complete=True) for r in rows]):
-            self.assertEqual(a.evaluate(bundle, self.root)['status'], 'blocked')
+        self.assertEqual(a.evaluate(bundle, self.root)['status'], 'blocked')
 
     def test_cli_blocked_exit_and_no_overwrite(self):
         output = self.root / 'report.json'

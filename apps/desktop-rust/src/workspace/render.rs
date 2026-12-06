@@ -525,9 +525,9 @@ impl Workspace {
                             .accessibility_label("新建目录")
                             .tooltip("新建目录")
                             .disabled(self.busy)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.create_folder_dialog(window, cx)
-                            })),
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.create_folder(window, cx)),
+                            ),
                     )
                     .child(
                         Button::new("workspace-new-note")
@@ -565,6 +565,12 @@ impl Workspace {
                                 view.read(cx)
                                     .nodes
                                     .iter()
+                                    .chain(
+                                        view.read(cx)
+                                            .rename
+                                            .as_ref()
+                                            .and_then(|rename| rename.pending.as_ref()),
+                                    )
                                     .find(|n| n.id.note().to_string() == key.as_ref())
                                     .cloned()
                             });
@@ -755,19 +761,26 @@ impl Workspace {
                                             });
                                         }),
                                 )
-                                .context_menu(move |menu, _, cx| {
-                                    let _ = owner_menu.update(cx, |this, cx| {
-                                        if let Some(ix) = this.tree.read(cx).index_of(&menu_key) {
-                                            this.tree.update(cx, |tree, cx| {
-                                                tree.set_selected_index(Some(ix), cx)
-                                            });
-                                        }
-                                    });
-                                    Self::node_menu(
-                                        menu,
-                                        Some(menu_node.clone()),
-                                        owner_menu.clone(),
-                                    )
+                                .map(|view| {
+                                    if editing {
+                                        return view.into_any_element();
+                                    }
+                                    view.context_menu(move |menu, _, cx| {
+                                        let _ = owner_menu.update(cx, |this, cx| {
+                                            if let Some(ix) = this.tree.read(cx).index_of(&menu_key)
+                                            {
+                                                this.tree.update(cx, |tree, cx| {
+                                                    tree.set_selected_index(Some(ix), cx)
+                                                });
+                                            }
+                                        });
+                                        Self::node_menu(
+                                            menu,
+                                            Some(menu_node.clone()),
+                                            owner_menu.clone(),
+                                        )
+                                    })
+                                    .into_any_element()
                                 })
                                 .into_any_element()
                         })
@@ -783,6 +796,17 @@ impl Workspace {
         owner: WeakEntity<Self>,
     ) -> PopupMenu {
         if let Some(node) = &selected {
+            if node.folder && !node.deleted {
+                let owner_create = owner.clone();
+                let parent = node.id.note();
+                menu = menu.item(
+                    PopupMenuItem::new("新建笔记").on_click(move |_, window, cx| {
+                        let _ = owner_create.update(cx, |this, cx| {
+                            this.begin_create(Some(parent), false, window, cx)
+                        });
+                    }),
+                );
+            }
             let owner_rename = owner.clone();
             let rename_id = node.id.clone();
             menu = menu.item(PopupMenuItem::new("重命名").on_click(move |_, window, cx| {
@@ -1109,9 +1133,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &NewBook, window, cx| this.create_book(window, cx)))
             .on_action(cx.listener(|this, _: &NewNote, window, cx| this.create_note(window, cx)))
             .on_action(
-                cx.listener(|this, _: &NewFolder, window, cx| {
-                    this.create_folder_dialog(window, cx)
-                }),
+                cx.listener(|this, _: &NewFolder, window, cx| this.create_folder(window, cx)),
             )
             .on_action(cx.listener(|this, _: &OpenBook, window, cx| this.pick(true, window, cx)))
             .on_action(cx.listener(|this, _: &SearchNotes, window, cx| {

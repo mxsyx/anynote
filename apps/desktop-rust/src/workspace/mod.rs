@@ -97,9 +97,7 @@ fn in_workspace(
 pub fn install_actions(cx: &mut App) {
     cx.on_action(|_: &NewBook, cx| in_workspace(cx, |this, w, cx| this.create_book(w, cx)));
     cx.on_action(|_: &NewNote, cx| in_workspace(cx, |this, w, cx| this.create_note(w, cx)));
-    cx.on_action(|_: &NewFolder, cx| {
-        in_workspace(cx, |this, w, cx| this.create_folder_dialog(w, cx))
-    });
+    cx.on_action(|_: &NewFolder, cx| in_workspace(cx, |this, w, cx| this.create_folder(w, cx)));
     cx.on_action(|_: &OpenBook, cx| in_workspace(cx, |this, w, cx| this.pick(true, w, cx)));
     cx.on_action(|_: &Settings, cx| in_workspace(cx, |this, w, cx| this.settings(w, cx)));
     cx.on_action(|_: &CloseNote, cx| in_workspace(cx, |this, w, cx| this.close_note(w, cx)));
@@ -467,7 +465,11 @@ impl Workspace {
                     .collect()
             }
             let mut children: HashMap<Option<Uuid>, Vec<&Entry>> = HashMap::new();
-            for n in &self.nodes {
+            for n in self.nodes.iter().chain(
+                self.rename
+                    .as_ref()
+                    .and_then(|rename| rename.pending.as_ref()),
+            ) {
                 children.entry(n.parent).or_default().push(n);
             }
             branch(None, &children, &self.expanded, &mut HashSet::new())

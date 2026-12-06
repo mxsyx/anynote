@@ -401,6 +401,7 @@ fn notebook_create_read_search_theme_and_dialog_focus(cx: &mut TestAppContext) {
         assert!(w.try_find("workspace-name").is_none());
     })
     .unwrap();
+    submit_new_node(cx, window, "第一篇笔记");
     spin(cx, window, |w, _| {
         w.try_find("workspace-edit")
             .is_some_and(|b| b.disabled() != Some(true))
@@ -416,7 +417,7 @@ fn notebook_create_read_search_theme_and_dialog_focus(cx: &mut TestAppContext) {
         panic!()
     };
     assert_eq!(entries.len(), 1);
-    assert_eq!(entries[0].title, "未命名笔记");
+    assert_eq!(entries[0].title, "第一篇笔记");
     let sidebar_width = cx
         .update_window(window, |_, w, _| {
             w.find(format!("open-{}", entries[0].id.note()))
@@ -1034,6 +1035,7 @@ fn directory_drag_updates_real_parent_and_keyboard_remains_operable(cx: &mut Tes
         assert!(w.try_find("workspace-name").is_none());
     })
     .unwrap();
+    submit_new_node(cx, window, "目录内笔记");
     spin(cx, window, |w, _| {
         w.try_find("document-content").is_some()
             && w.find("workspace-new-note").disabled() != Some(true)
@@ -1051,7 +1053,7 @@ fn directory_drag_updates_real_parent_and_keyboard_remains_operable(cx: &mut Tes
     assert_eq!(entries.len(), 3);
     let created = entries
         .iter()
-        .find(|entry| entry.title == "未命名笔记")
+        .find(|entry| entry.title == "目录内笔记")
         .unwrap();
     assert_eq!(created.parent, Some(folder.id.note()));
     cx.update_window(window, |_, w, cx| {
@@ -1061,6 +1063,7 @@ fn directory_drag_updates_real_parent_and_keyboard_remains_operable(cx: &mut Tes
         assert!(w.try_find("workspace-name").is_none());
     })
     .unwrap();
+    submit_new_node(cx, window, "第二篇笔记");
     spin(cx, window, |w, _| {
         w.try_find("document-content").is_some()
             && w.find("workspace-new-note").disabled() != Some(true)
@@ -1078,7 +1081,7 @@ fn directory_drag_updates_real_parent_and_keyboard_remains_operable(cx: &mut Tes
     assert_eq!(entries.len(), 4);
     let second = entries
         .iter()
-        .find(|entry| entry.title == "未命名笔记" && entry.id != created.id)
+        .find(|entry| entry.title == "第二篇笔记" && entry.id != created.id)
         .unwrap();
     assert_eq!(second.parent, Some(folder.id.note()));
     let Reply::Document(saved) = reply(
@@ -2029,4 +2032,124 @@ fn note_runtime_undo_redo_survives_switch_and_close(cx: &mut TestAppContext) {
     saved(cx, 1, "<p>Second edit</p>");
     cx.update_window(window, |_, w, _| w.remove_window())
         .unwrap();
+}
+
+fn submit_new_node(cx: &mut TestAppContext, window: gpui_kit::AnyWindowHandle, title: &str) {
+    spin(cx, window, |w, _| {
+        w.try_find("workspace-rename")
+            .is_some_and(|input| input.focused() == Some(true))
+    });
+    cx.update_window(window, |_, w, cx| {
+        assert_eq!(w.find("workspace-rename").value(), Some(""));
+        w.input(title, cx);
+        w.press("enter", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| {
+        w.try_find("workspace-rename").is_none()
+            && w.find("workspace-new-note").disabled() != Some(true)
+    });
+}
+
+#[gpui_kit::test]
+fn new_nodes_wait_for_names_and_cancel_without_writes(cx: &mut TestAppContext) {
+    let (backend, book, _, window) = note_tree_fixture(cx, &[("已有笔记", false)]);
+    let entries = || {
+        let WorkspaceReply::Nodes { entries, .. } = workspace_reply(
+            &backend,
+            WorkspaceCommand::Nodes {
+                book: book.id,
+                trash: false,
+                offset: 0,
+            },
+        ) else {
+            panic!()
+        };
+        entries
+    };
+    for button in ["workspace-new-note", "workspace-new-folder"] {
+        for dismissal in ["enter", "escape", "blur"] {
+            cx.update_window(window, |_, w, cx| w.click(button, cx))
+                .unwrap();
+            spin(cx, window, |w, _| {
+                w.try_find("workspace-rename")
+                    .is_some_and(|input| input.focused() == Some(true))
+            });
+            assert_eq!(entries().len(), 1);
+            cx.update_window(window, |_, w, cx| {
+                assert!(w.try_find("dialog").is_none());
+                assert_eq!(w.find("workspace-rename").value(), Some(""));
+                w.input(
+                    if dismissal == "escape" {
+                        "不保存"
+                    } else {
+                        "   "
+                    },
+                    cx,
+                );
+                if dismissal == "blur" {
+                    w.click("workspace-search", cx);
+                } else {
+                    w.press(dismissal, cx);
+                }
+            })
+            .unwrap();
+            spin(cx, window, |w, _| w.try_find("workspace-rename").is_none());
+            assert_eq!(entries().len(), 1);
+            if dismissal == "blur" {
+                cx.update_window(window, |_, w, cx| w.press("escape", cx))
+                    .unwrap();
+            }
+        }
+    }
+    cx.update_window(window, |_, w, cx| w.click("workspace-new-folder", cx))
+        .unwrap();
+    submit_new_node(cx, window, "  新目录  ");
+    let folder = entries()
+        .into_iter()
+        .find(|node| node.title == "新目录")
+        .unwrap();
+    assert!(folder.folder && folder.parent.is_none());
+    cx.update_window(window, |_, w, cx| {
+        w.right_click(format!("open-{}", folder.id.note()), cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| {
+        !w.find_all_by_label("新建笔记").is_empty()
+    });
+    cx.update_window(window, |_, w, cx| {
+        let menu = w.within("popup-menu");
+        let point = menu.find_by_label("新建笔记").bounds().center();
+        w.pointer_move(point, None, cx);
+        w.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+        w.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| {
+        w.try_find("workspace-rename")
+            .is_some_and(|input| input.focused() == Some(true))
+    });
+    assert_eq!(entries().len(), 2);
+    cx.update_window(window, |_, w, cx| {
+        let field = w.find("workspace-rename");
+        assert_eq!(field.value(), Some(""));
+        let parent = w.find(format!("open-{}", folder.id.note())).bounds();
+        assert!(field.bounds().top() >= parent.bottom());
+        w.input("  目录里的笔记  ", cx);
+    })
+    .unwrap();
+    assert_eq!(entries().len(), 2);
+    cx.update_window(window, |_, w, cx| w.click("workspace-search", cx))
+        .unwrap();
+    spin(cx, window, |w, _| {
+        entries().len() == 3
+            && w.try_find("workspace-rename").is_none()
+            && w.find("workspace-new-note").disabled() != Some(true)
+    });
+    let note = entries()
+        .into_iter()
+        .find(|node| node.title == "目录里的笔记")
+        .unwrap();
+    assert!(!note.folder);
+    assert_eq!(note.parent, Some(folder.id.note()));
 }

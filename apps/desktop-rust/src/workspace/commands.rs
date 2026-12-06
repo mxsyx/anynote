@@ -1,5 +1,4 @@
 use super::*;
-use gpui_kit::component::FocusableExt;
 
 impl Workspace {
     pub(super) fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -384,14 +383,14 @@ impl Workspace {
         });
     }
     pub(super) fn create_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
-            return;
-        }
-        let Some(book) = self.book else {
-            self.status = "请先新建或打开笔记本".into();
-            cx.notify();
-            return;
-        };
+        self.create_node(false, window, cx);
+    }
+
+    pub(super) fn create_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.create_node(true, window, cx);
+    }
+
+    fn create_node(&mut self, folder: bool, window: &mut Window, cx: &mut Context<Self>) {
         let parent = self.selected(cx).and_then(|node| {
             if node.folder {
                 Some(node.id.note())
@@ -399,77 +398,9 @@ impl Workspace {
                 node.parent
             }
         });
-        self.mutate(
-            WorkspaceCommand::CreateNode {
-                book,
-                parent,
-                title: "未命名笔记".into(),
-                folder: false,
-            },
-            window,
-            cx,
-        );
+        self.begin_create(parent, folder, window, cx);
     }
 
-    pub(super) fn create_folder_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy {
-            return;
-        }
-        let selected = self.selected(cx);
-        let book = self.book;
-        if book.is_none() {
-            self.status = "请先新建或打开笔记本".into();
-            cx.notify();
-            return;
-        }
-        let title = "新建目录";
-        let field = cx.new(|cx| InputState::new(window, cx));
-        let owner = cx.weak_entity();
-        window.open_dialog(cx, move |dialog, _, _| {
-            let field = field.clone();
-            let owner = owner.clone();
-            let selected = selected.clone();
-            let name_input = Input::new(&field)
-                .focus_ring(false)
-                .id("workspace-name")
-                .aria_label(title);
-            dialog
-                .title(title)
-                .child(name_input)
-                .footer(
-                    DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
-                        .child(
-                            DialogAction::new().child(
-                                Button::new("workspace-name-submit")
-                                    .focus_ring(false)
-                                    .primary()
-                                    .label("保存"),
-                            ),
-                        ),
-                )
-                .on_ok(move |_, window, cx| {
-                    let value = field.read(cx).value().trim().to_owned();
-                    if value.is_empty() {
-                        return false;
-                    }
-                    let command = WorkspaceCommand::CreateNode {
-                        book: book.unwrap(),
-                        parent: selected.as_ref().and_then(|n| {
-                            if n.folder {
-                                Some(n.id.note())
-                            } else {
-                                n.parent
-                            }
-                        }),
-                        title: value,
-                        folder: true,
-                    };
-                    let _ = owner.update(cx, |this, cx| this.mutate(command, window, cx));
-                    true
-                })
-        });
-    }
     pub(super) fn pick(&mut self, directory: bool, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy || (!directory && self.book.is_none()) {
             return;
