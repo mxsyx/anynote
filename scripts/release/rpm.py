@@ -18,7 +18,7 @@ def prepare_layout(payload):
                        'Icon=anynote\nCategories=Office;\nStartupWMClass=app.anynote.desktop\n')
     icon = payload / 'usr/share/icons/hicolor/128x128/apps/anynote.png'
     icon.parent.mkdir(parents=True)
-    shutil.copyfile(n.ROOT / 'apps/desktop-rust/assets/branding/icon128.png', icon)
+    shutil.copyfile(n.ROOT / 'apps/desktop/assets/branding/icon128.png', icon)
 
 
 def build(payload, output, report):
@@ -34,7 +34,7 @@ def build(payload, output, report):
         n.run(['rpmbuild', '-bb', '--define', f'_topdir {root}',
                '--define', f'_tmppath {root / "TMP"}',
                '--define', f'anynote_version {version}', '--target', arch,
-               n.ROOT / 'apps/desktop-rust/native/anynote.spec'])
+               n.ROOT / 'apps/desktop/native/anynote.spec'])
         packages = list((root / 'RPMS').rglob('*.rpm'))
         if len(packages) != 1:
             raise ValueError('expected exactly one native RPM')

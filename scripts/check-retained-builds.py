@@ -65,7 +65,7 @@ try:
         destination.mkdir()
         env = dict(os.environ)
         if target == "rust":
-            for path in ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "LICENSE", "apps/desktop-rust", "crates", "vendor", "scripts/check-rust-workspace.py"]:
+            for path in ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "LICENSE", "apps/desktop", "crates", "vendor", "scripts/check-rust-workspace.py"]:
                 copy(path, destination)
             blocked = destination / "blocked-tools"
             blocked.mkdir()
@@ -95,7 +95,6 @@ try:
             run(target, [shutil.which("node"), "../../scripts/" + script], destination / app, env)
             assert not (destination / ".build").exists()
             assert not (destination / "apps/desktop").exists()
-            assert not (destination / "apps/desktop-rust").exists()
             assert not (destination / "target").exists()
         report["targets"][target] = "passed"
         print(f"PASS isolated {target}: {destination}", flush=True)

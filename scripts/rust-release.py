@@ -28,7 +28,7 @@ def notices(output, target):
             continue
         selected.add(key)
         pending.extend(d['pkg'] for d in nodes[key]['deps'] if any(k['kind'] != 'dev' for k in d['dep_kinds']))
-    supplements_dir = n.ROOT / 'apps/desktop-rust/native/notices'
+    supplements_dir = n.ROOT / 'apps/desktop/native/notices'
     supplements = {row['package']: row for row in json.loads((supplements_dir / 'index.json').read_text())}
     locks = {(p['name'], p['version']): p.get('checksum') for p in tomllib.loads((n.ROOT / 'Cargo.lock').read_text())['package']}
     inventory = []
@@ -80,7 +80,7 @@ def notices(output, target):
         inventory.append({'name': package['name'], 'version': package['version'], 'license': package['license'],
                           'source': package['source'] or 'workspace', 'notices': sorted(copied)})
     (output / 'dependencies.json').write_text(json.dumps(inventory, indent=2) + '\n')
-    for path in [n.ROOT / 'LICENSE', n.ROOT / 'apps/desktop-rust/assets/fonts/NotoSans-LICENSE',
+    for path in [n.ROOT / 'LICENSE', n.ROOT / 'apps/desktop/assets/fonts/NotoSans-LICENSE',
                  n.ROOT / 'crates/anynote-editor/src/board/EXCALIDRAW-LICENSE']:
         shutil.copyfile(path, output / path.name)
     return [row['name'] + '@' + row['version'] for row in inventory if not row['notices']]
@@ -145,9 +145,9 @@ def build(args):
     if missing_notices:
         raise ValueError('license notices/source missing: ' + ', '.join(missing_notices))
     dependencies(binary, target, resources / 'native-dependencies.txt')
-    shutil.copyfile(n.ROOT / 'apps/desktop-rust/native/release.json', resources / 'release-policy.json')
+    shutil.copyfile(n.ROOT / 'apps/desktop/native/release.json', resources / 'release-policy.json')
     if host == 'macos':
-        shutil.copyfile(n.ROOT / 'apps/desktop-rust/assets/branding/anynote.icns', resources / 'anynote.icns')
+        shutil.copyfile(n.ROOT / 'apps/desktop/assets/branding/anynote.icns', resources / 'anynote.icns')
         info = {'CFBundleIdentifier': n.CONFIG['app_id'], 'CFBundleName': 'Anynote',
                 'CFBundleDisplayName': 'Anynote', 'CFBundleExecutable': binary.name,
                 'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'anynote.icns',

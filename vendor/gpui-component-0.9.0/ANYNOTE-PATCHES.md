@@ -8,4 +8,4 @@ restoration retain their focus handles without leaving a keyboard focus border.
 This applies to application buttons and library-owned dialog/menu triggers.
 Text input focus styling is unchanged.
 
-Regression coverage: `apps/desktop-rust/tests/focus_ui.rs`.
+Regression coverage: `apps/desktop/tests/focus_ui.rs`.

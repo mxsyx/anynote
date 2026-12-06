@@ -9,7 +9,7 @@ use swash::{
 
 const CJK: &[u8] = include_bytes!("fonts/NotoSansCJK-SC-subset.ttf");
 const STATIC: &[u8] =
-    include_bytes!("../../../apps/desktop-rust/assets/fonts/NotoSans-Regular.ttf");
+    include_bytes!("../../../apps/desktop/assets/fonts/NotoSans-Regular.ttf");
 const LATIN: &[u8] = include_bytes!("fonts/NotoSans-subset.ttf");
 
 fn system() -> CosmicTextSystem {

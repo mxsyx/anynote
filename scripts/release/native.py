@@ -12,7 +12,7 @@ import tempfile
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[2]
-CONFIG = json.loads((ROOT / 'apps/desktop-rust/native/release.json').read_text())
+CONFIG = json.loads((ROOT / 'apps/desktop/native/release.json').read_text())
 MANIFEST = '.manifest.json'
 FORBIDDEN = re.compile(r'(^|[/_.-])(electron|node|nodejs|node_modules|quickjs|qjs|plugin-sdk|extension-host)([/_.-]|$)', re.I)
 
