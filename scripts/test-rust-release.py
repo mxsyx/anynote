@@ -34,9 +34,9 @@ class BuildOutputTests(unittest.TestCase):
             output = build.call_args.args[0].output
             self.assertEqual(output, self.root / 'targets')
             release.prepare_output(output)
-            (output / 'Anynote.AppDir/usr/bin').mkdir(parents=True)
-            (output / 'Anynote.AppDir/usr/bin/anynote-desktop').write_text('old binary')
-            (output / 'old.AppImage').write_text('old installer')
+            (output / 'Anynote/usr/lib/anynote').mkdir(parents=True)
+            (output / 'Anynote/usr/lib/anynote/anynote-desktop').write_text('old binary')
+            (output / 'old.rpm').write_text('old installer')
             (output / 'candidate.json').write_text('old report')
             sibling = self.root / 'keep'
             sibling.write_text('unrelated')
@@ -180,7 +180,7 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'startup failed'):
             n.install(self.payload, self.destination, allow_unsigned=True, check=fail_after_switch)
         self.assertEqual((self.destination / 'old').read_text(), 'retained')
-        self.assertTrue(self.root.joinpath('installed.failed/usr/bin/anynote-desktop').exists())
+        self.assertTrue(n.locations(self.root / 'installed.failed', 'linux-x64')[0].exists())
 
     def test_post_switch_failure_restores_matching_manifest(self):
         n.install(self.payload, self.destination, allow_unsigned=True, check=lambda *_: None)

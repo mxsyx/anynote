@@ -9,6 +9,7 @@ mod find_replace;
 mod formatting;
 mod images;
 mod input;
+mod link;
 mod outline;
 mod projection;
 mod saving;
@@ -101,6 +102,7 @@ pub struct DocumentEditor {
     selection_from_search: bool,
     replacement: Entity<InputState>,
     error: Option<String>,
+    link_editor: Option<link::LinkEditor>,
     save_task: Option<Task<()>>,
     debounce_task: Option<Task<()>>,
     saving: bool,
@@ -166,6 +168,7 @@ impl DocumentEditor {
             selection_from_search: false,
             replacement: cx.new(|cx| InputState::new(window, cx).placeholder("替换为")),
             error: None,
+            link_editor: None,
             save_task: None,
             debounce_task: None,
             saving: false,
@@ -470,71 +473,12 @@ impl DocumentEditor {
         }
         self.slash = None;
         if action.name == "link" {
-            self.edit_link(window, cx);
+            self.edit_link("selection-link", window, cx);
             return;
         }
         let result = self.state.command(&action.name);
         self.changed(result, window, cx);
         self.focus.focus(window, cx);
-    }
-    fn edit_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_composing() || self.state.range().is_empty() {
-            self.error = Some("请先选择链接文字".into());
-            cx.notify();
-            return;
-        }
-        let url = self
-            .state
-            .marks
-            .link()
-            .map_or("https://", |link| link.url())
-            .to_owned();
-        let input = cx.new(|cx| {
-            let mut input = InputState::new(window, cx);
-            input.set_value(url, window, cx);
-            input
-        });
-        let owner = cx.weak_entity();
-        window.open_dialog(cx, move |dialog, _, _| {
-            let input = input.clone();
-            let owner = owner.clone();
-            dialog
-                .title("编辑链接")
-                .child(Input::new(&input).focus_ring(false).aria_label("链接地址"))
-                .footer(
-                    DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
-                        .child(
-                            DialogAction::new().child(
-                                Button::new("apply-link")
-                                    .focus_ring(false)
-                                    .primary()
-                                    .label("应用"),
-                            ),
-                        ),
-                )
-                .on_ok(move |_, window, cx| {
-                    let url = input.read(cx).value().to_string();
-                    owner
-                        .update(cx, |this, cx| {
-                            let result = if url.is_empty() {
-                                Ok(None)
-                            } else {
-                                anynote_editor::inline::Link::new(url, None)
-                                    .map(Some)
-                                    .map_err(state::error)
-                            }
-                            .and_then(|link| {
-                                this.state
-                                    .format(anynote_editor::inline::Format::Link(link))
-                            });
-                            let done = result.is_ok();
-                            this.changed(result, window, cx);
-                            done
-                        })
-                        .unwrap_or(true)
-                })
-        });
     }
     pub fn find_text(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if query.is_empty() || self.is_composing() {
@@ -1340,20 +1284,27 @@ impl Render for DocumentEditor {
                                                 .border_color(cx.theme().border),
                                         );
                                     for &(id, label, icon) in FORMATTING {
-                                        toolbar = toolbar.child(
-                                            self.format_button(
-                                                SharedString::from(format!("selection-{id}")),
-                                                id,
-                                                label,
-                                                icon,
-                                                rems(if id == "link" { 14. } else { 15. } / 16.),
-                                            )
-                                            .on_click(
-                                                cx.listener(move |this, _, w, cx| {
+                                        if id == "link" {
+                                            toolbar = toolbar.child(self.link_popover(
+                                                "selection-link",
+                                                rems(14. / 16.),
+                                                cx,
+                                            ));
+                                            continue;
+                                        }
+                                        toolbar =
+                                            toolbar.child(
+                                                self.format_button(
+                                                    SharedString::from(format!("selection-{id}")),
+                                                    id,
+                                                    label,
+                                                    icon,
+                                                    rems(15. / 16.),
+                                                )
+                                                .on_click(cx.listener(move |this, _, w, cx| {
                                                     this.run(&RunCommand::new(id), w, cx)
-                                                }),
-                                            ),
-                                        );
+                                                })),
+                                            );
                                     }
                                     div.child(
                                         deferred(

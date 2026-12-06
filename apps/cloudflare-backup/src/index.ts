@@ -115,6 +115,7 @@ export default {
             "sqlite-assets-v1",
             "transfer-resume-v1",
             "backup-discovery-v1",
+            "backup-sets-v1",
             "capture-v1",
             "browse-snapshot-v1",
           ],
@@ -171,6 +172,7 @@ export default {
               createdAt: row.created_at,
               snapshotSeq: row.snapshot_seq,
               databaseBytes: m.database.size,
+              backupSet: m.backupSet ?? null,
             });
           } catch {
             warnings.push("一个已提交版本无法读取或校验，已跳过：" + row.id);
@@ -233,6 +235,24 @@ export default {
           !uuid.test(m.sourceNotebookId)
         )
           throw Error("备份协议无效");
+        if (m.backupSet !== undefined) {
+          const set = m.backupSet;
+          if (
+            !set ||
+            !uuid.test(set.id) ||
+            typeof set.createdAt !== "string" ||
+            !Number.isFinite(Date.parse(set.createdAt)) ||
+            !Array.isArray(set.notebooks) ||
+            set.notebooks.length < 1 ||
+            set.notebooks.length > 1000 ||
+            !set.notebooks.every(
+              (id: unknown) => typeof id === "string" && uuid.test(id),
+            ) ||
+            new Set(set.notebooks).size !== set.notebooks.length ||
+            !set.notebooks.includes(notebookId)
+          )
+            throw Error("备份批次无效");
+        }
         const objects = descriptors(m);
         await env.DB.prepare(
           "INSERT OR IGNORE INTO branches(notebook_id,lineage_id,writer_id) VALUES(?,?,?)",

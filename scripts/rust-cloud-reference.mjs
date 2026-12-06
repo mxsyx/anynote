@@ -614,11 +614,10 @@ try {
       notebook: fixture.sourceNotebookId,
       head: generation,
     });
-    const scheduled = await rust({ ...base, operation: "schedule-resume" });
-    assert.equal(scheduled.ran, 1);
-    assert.equal(scheduled.state.lastSuccess, 0);
+    const resumed = await rust({ ...base, operation: "resume" });
+    assert.equal(resumed.lastGeneration, second.generationId);
     assert.notEqual(second.generationId, generation);
-    record("unified scheduler dispatches real cloud upload service");
+    record("manual resume commits the next cloud backup");
     assert.equal(
       (
         await raw({

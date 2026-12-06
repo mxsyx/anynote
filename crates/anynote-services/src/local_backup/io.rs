@@ -307,7 +307,7 @@ impl BookDir<'_> {
         result
     }
 }
-fn read_json<T: DeserializeOwned>(dir: &Dir, path: &str) -> Result<T> {
+pub(super) fn read_json<T: DeserializeOwned>(dir: &Dir, path: &str) -> Result<T> {
     safe(dir, path)?;
     let mut file = dir.open(path)?;
     require(

@@ -1,6 +1,7 @@
-//! GPUI management views consume the backend's task history and typed reports.
+//! Manual backup and restore surfaces consume backend progress and typed reports.
 mod confirmation;
 mod forms;
+mod history;
 mod render;
 mod targets;
 use crate::{
@@ -70,11 +71,8 @@ pub(crate) fn open_page(page: Page, window: &mut Window, cx: &mut App) {
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
-    Tasks,
-    Diagnostics,
     Local,
     Cloud,
-    Restore,
 }
 pub struct ManagementView {
     client: Option<BackendClient>,
@@ -82,18 +80,15 @@ pub struct ManagementView {
     triggers: std::collections::HashMap<String, FocusHandle>,
     page: Page,
     jobs: Vec<JobDetails>,
-    tasks: Vec<TaskRecord>,
     overview: Report,
     selected: Option<Uuid>,
-    diagnostics: Option<DiagnosticSnapshot>,
-    status: String,
+    error: String,
+    history: Entity<gpui_kit::component::list::ListState<history::BackupHistory>>,
     submitting: bool,
     polling: bool,
-    task_page: usize,
     report_page: usize,
     action_page: usize,
     selected_target: Option<String>,
-    restore_source: targets::RestoreSource,
     form: Option<Entity<forms::Form>>,
     confirmation: Option<confirmation::Confirmation>,
     return_focus: Option<FocusHandle>,
@@ -118,24 +113,31 @@ impl ManagementView {
                 }
             }
         });
+        let owner = cx.weak_entity();
+        let history = cx.new(|cx| {
+            gpui_kit::component::list::ListState::new(
+                history::BackupHistory::new(owner),
+                window,
+                cx,
+            )
+            .searchable(false)
+            .selectable(false)
+        });
         let mut view = Self {
             client,
             focus,
             triggers: Default::default(),
             page: Page::Local,
             jobs: vec![],
-            tasks: vec![],
             overview: Report::default(),
             selected: None,
-            diagnostics: None,
-            status: "正在读取任务历史".into(),
+            error: String::new(),
+            history,
             submitting: false,
             polling: false,
-            task_page: 0,
             report_page: 0,
             action_page: 0,
             selected_target: None,
-            restore_source: targets::RestoreSource::Local,
             form: None,
             confirmation: None,
             return_focus: None,
@@ -161,19 +163,12 @@ impl ManagementView {
             self.client = Some(session.client().clone());
         }
         let Some(client) = self.client.clone() else {
-            self.status = "后端尚未连接。连接后点击刷新。".into();
+            self.error = "后端尚未连接，请重试。".into();
             return;
         };
         self.polling = true;
-        let diagnostics = self.page == Page::Diagnostics;
         cx.spawn_in(window, async move |this, cx| {
             let jobs = request(&client, Command::Management(ManagementCommand::Jobs)).await;
-            let tasks = request(&client, Command::ListTasks).await;
-            let diag = if diagnostics {
-                Some(request(&client, Command::GetDiagnostics).await)
-            } else {
-                None
-            };
             let _ = this.update_in(cx, |this, window, cx| {
                 this.polling = false;
                 match jobs {
@@ -182,6 +177,14 @@ impl ManagementView {
                             matches!(j.operation(), Some(Operation::Overview))
                                 && j.task().status() == TaskStatus::Completed
                         }) {
+                            if this
+                                .jobs
+                                .iter()
+                                .find(|old| old.task().id() == job.task().id())
+                                .is_none_or(|old| old.task().status().is_active())
+                            {
+                                this.selected_target = None;
+                            }
                             this.overview = job.report().clone();
                         }
                         let refresh_overview = jobs.iter().any(|job| {
@@ -202,60 +205,31 @@ impl ManagementView {
                                         Some(
                                             Operation::LocalBackup { .. }
                                                 | Operation::CloudBackup { .. }
-                                                | Operation::AddLocal { .. }
-                                                | Operation::ConnectLocal { .. }
-                                                | Operation::AddCloud { .. }
-                                                | Operation::SetPaused { .. }
-                                                | Operation::UpdateLocal { .. }
+                                                | Operation::ConfigureLocal { .. }
+                                                | Operation::BackupCloudAll { .. }
+                                                | Operation::LocalRestoreBatch { .. }
+                                                | Operation::CloudRestoreBatch { .. }
                                                 | Operation::LocalRestore { .. }
                                                 | Operation::CloudRestore { .. }
                                                 | Operation::ArchiveRestore { .. }
                                         )
                                     ))
                         });
-                        if let Some(job) = jobs.iter().find(|job| {
-                            Some(job.task().id()) == this.selected
-                                && !job.task().status().is_active()
-                        }) && this
-                            .jobs
-                            .iter()
-                            .find(|old| old.task().id() == job.task().id())
-                            .is_none_or(|old| old.task().status().is_active())
-                        {
-                            this.status = if matches!(job.operation(), Some(Operation::Overview))
-                                && job.task().status() == TaskStatus::Completed
-                            {
-                                String::new()
-                            } else {
-                                format!("{}：{}", job.title(), status_name(job.task().status()))
-                            };
-                        }
                         this.jobs = jobs;
-                        if refresh_overview && let Some(client) = this.client.clone() {
-                            cx.spawn(async move |_, _| {
-                                let _ = request(
-                                    &client,
-                                    Command::Management(ManagementCommand::Start {
-                                        operation: Operation::Overview,
-                                        confirmed: false,
-                                    }),
-                                )
-                                .await;
-                            })
-                            .detach();
+                        this.sync_history(window, cx);
+                        if refresh_overview
+                            && !this.jobs.iter().any(|j| j.task().status().is_active())
+                        {
+                            this.start(Operation::Overview, false, window, cx);
+                            cx.notify();
+                            return;
                         }
                     }
-                    Err(e) => this.status = message(&e).into(),
+                    Err(e) => this.error = message(&e).into(),
                     _ => (),
                 }
-                if let Ok(Reply::Tasks(tasks)) = tasks {
-                    this.tasks = tasks;
-                }
-                if let Some(Ok(Reply::Diagnostics(diag))) = diag {
-                    this.diagnostics = Some(diag);
-                }
                 if this.selected_target.is_none()
-                    && this.page == Page::Local
+                    && !this.jobs.iter().any(|j| j.task().status().is_active())
                     && let Some(choice) = this.current_target().cloned()
                 {
                     this.browse(choice, window, cx);
@@ -289,12 +263,12 @@ impl ManagementView {
             return;
         }
         let Some(client) = self.client.clone() else {
-            self.status = "后端尚未连接，请稍后刷新。".into();
+            self.error = "后端尚未连接，请重试。".into();
             cx.notify();
             return;
         };
         self.submitting = true;
-        self.status = "正在提交".into();
+        self.error.clear();
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let result = request(&client, command).await;
@@ -305,13 +279,10 @@ impl ManagementView {
                         this.selected = Some(task.id());
                         this.report_page = 0;
                         this.action_page = 0;
-                        this.status = "任务已启动，可在任务页查看进度或取消。".into();
+                        this.error.clear();
                     }
-                    Ok(Reply::Task(task)) if task.status().is_active() => {
-                        this.status = "已请求取消，等待服务返回最终结果。".into()
-                    }
-                    Ok(_) => this.status = "操作已完成".into(),
-                    Err(e) => this.status = message(&e).into(),
+                    Ok(_) => this.error.clear(),
+                    Err(e) => this.error = message(&e).into(),
                 }
                 this.refresh(window, cx);
                 cx.notify();
@@ -320,7 +291,9 @@ impl ManagementView {
         .detach();
     }
     fn activate(&mut self, mut operation: Operation, window: &mut Window, cx: &mut Context<Self>) {
-        if let Operation::CloudRestore { destination, .. }
+        if let Operation::LocalRestoreBatch { destination, .. }
+        | Operation::CloudRestoreBatch { destination, .. }
+        | Operation::CloudRestore { destination, .. }
         | Operation::LocalRestore { destination, .. } = &mut operation
             && destination.as_os_str().is_empty()
         {
@@ -354,7 +327,9 @@ impl ManagementView {
                     Ok(Ok(Some(paths))) if !paths.is_empty() => {
                         let mut operation = operation;
                         match &mut operation {
-                            Operation::LocalRestore { destination, .. }
+                            Operation::LocalRestoreBatch { destination, .. }
+                            | Operation::CloudRestoreBatch { destination, .. }
+                            | Operation::LocalRestore { destination, .. }
                             | Operation::ArchiveRestore { destination, .. }
                             | Operation::CloudRestore { destination, .. } => {
                                 *destination = paths[0].clone()
@@ -363,8 +338,8 @@ impl ManagementView {
                         }
                         this.activate(operation, window, cx);
                     }
-                    Ok(Ok(None)) => this.status = "已取消选择恢复目录".into(),
-                    _ => this.status = "无法选择恢复目录，请检查目录权限后重试。".into(),
+                    Ok(Ok(None)) => (),
+                    _ => this.error = "无法选择恢复目录，请检查目录权限后重试。".into(),
                 }
                 cx.notify();
             });
@@ -397,7 +372,7 @@ impl ManagementView {
                     }
                     _ => {
                         BackendSession::end_reconnect(None, cx);
-                        this.status = "后端重连失败，请关闭并重新启动应用。".into();
+                        this.error = "后端重连失败，请关闭并重新启动应用。".into();
                     }
                 }
                 cx.notify();
@@ -418,11 +393,11 @@ async fn request(client: &BackendClient, command: Command) -> ServiceResult<Repl
 }
 fn message(error: &ServiceError) -> &'static str {
     match error.code() {
-        ErrorCode::Busy => "另一项管理任务正在执行。可在任务页取消或等待完成后重试。",
-        ErrorCode::Disconnected | ErrorCode::StaleSession => "后端已断开。重新连接后核对任务历史。",
+        ErrorCode::Busy => "正在执行另一项操作，请等待完成后重试。",
+        ErrorCode::Disconnected | ErrorCode::StaleSession => "后端已断开。重新连接后核对备份结果。",
         ErrorCode::InvalidRequest => "输入无效或尚未确认，请检查表单。",
         ErrorCode::Conflict => "任务状态已变化，请刷新后重试。",
-        _ => "操作未完成。请检查权限、连接和任务状态后重试。",
+        _ => "操作未完成。请检查权限、连接和备份状态后重试。",
     }
 }
 fn status_name(status: TaskStatus) -> &'static str {

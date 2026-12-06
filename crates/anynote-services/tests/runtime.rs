@@ -1,11 +1,7 @@
-use anynote_core::{
-    backend::*,
-    environment::{Environment, EnvironmentEvent},
-};
+use anynote_core::backend::*;
 use anynote_services::{
     diagnostics::{Diagnostics, EVENT_LIMIT},
     resources::Resources,
-    scheduler::{ScheduleDecision, background_decision},
     tasks::TaskHistory,
 };
 use anynote_storage::runtime_state::RuntimeState;
@@ -212,26 +208,10 @@ fn corrupt_diagnostics_are_preserved_and_write_failure_does_not_publish_settings
     );
 }
 #[test]
-fn runtime_owner_exclusion_and_unknown_environment() {
+fn runtime_owner_exclusion() {
     let directory = Directory::new();
     let owner = RuntimeState::open(&directory.0).unwrap();
     assert!(RuntimeState::open(&directory.0).is_err());
     drop(owner);
     assert!(RuntimeState::open(&directory.0).is_ok());
-    let mut environment = Environment::default();
-    assert_eq!(
-        background_decision(&environment),
-        ScheduleDecision::WaitingForObservation
-    );
-    environment.apply(EnvironmentEvent::PowerChanged(Some(false)));
-    environment.apply(EnvironmentEvent::NetworkChanged {
-        online: Some(true),
-        metered: Some(false),
-    });
-    assert_eq!(background_decision(&environment), ScheduleDecision::Ready);
-    environment.apply(EnvironmentEvent::Resumed);
-    assert_eq!(
-        background_decision(&environment),
-        ScheduleDecision::WaitingForObservation
-    );
 }

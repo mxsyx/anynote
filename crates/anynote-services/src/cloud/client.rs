@@ -63,18 +63,17 @@ pub fn save_recovery_connection(
 ) -> CloudResult<()> {
     connection.validate()?;
     validate_token(token)?;
-    let mut rows = recovery_connections(state)?;
-    // Connection identity is immutable; changing endpoint creates a new ID and transfer slot.
+    let rows = recovery_connections(state)?;
     ensure(
-        rows.len() < 20 && rows.iter().all(|r| r.id != connection.id),
-        "CONNECTION_LIMIT_OR_DUPLICATE",
+        rows.iter()
+            .all(|r| r.id != connection.id || r.endpoint == connection.endpoint),
+        "CONNECTION_IDENTITY",
     )?;
     vault.write(
         &connection.id,
         &serde_json::to_vec(&json!({"token":token}))?,
     )?;
-    rows.push(connection);
-    state.write(CONNECTIONS, &serde_json::to_vec(&rows)?)?;
+    state.write(CONNECTIONS, &serde_json::to_vec(&vec![connection])?)?;
     Ok(())
 }
 fn validate_token(token: &str) -> CloudResult<()> {
@@ -324,6 +323,7 @@ impl Capabilities {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoveredBackup {
+    pub backup_set: Option<crate::backup_set::BackupSet>,
     pub id: String,
     pub notebook_id: String,
     pub lineage_id: String,

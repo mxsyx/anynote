@@ -51,10 +51,16 @@ python3 scripts/rust-release.py build --dir
 
 PDF 预览使用系统 WebView，GPUI/真实窗口测试需相应平台环境。候选包只包含原生桌面运行闭包。本地构建不代表真实签名、跨平台或最终发布验收。
 
+`python3 scripts/rust-release.py build` 在当前平台生成 macOS DMG 或 Linux x64 RPM，输出到 `targets/`；`--dir` 只生成目录。Linux 打包需要 `rpmbuild`、`rpm`、`rpm2cpio`、`cpio`（Fedora 安装 `rpm-build rpm cpio`；Ubuntu 安装 `rpm rpm2cpio cpio`）。RPM 安装命令为 `sudo dnf install ./anynote-*.x86_64.rpm`，卸载为 `sudo dnf remove anynote`；笔记本和用户配置不属于安装包，卸载不会删除它们。
+
+Linux CI 在 Ubuntu 24.04 构建，并在 Fedora 43 容器中检查 RPM 依赖安装、程序自检、重新安装和卸载。其他 RPM 发行版仍需单独验证系统库兼容性。候选 RPM 不签名，沿用默认候选包流程。
+
 ## 数据与能力
 
 Notebook 使用 schema v5 SQLite 与不可变附件；当前正文、回收站、批注及既有扩展业务数据保全。开发构建（包括 `npm run dev`）默认使用仓库根目录的 `.anynote-dev/`，Release 构建默认使用 `~/Documents/Anynote/`；`ANYNOTE_RUST_STATE_DIR` 可显式覆盖。旧数据不会自动迁移。
 
 已知插件业务迁为内置功能，新桌面不提供通用插件加载、SDK 分发或 QuickJS 宿主。保留 `extension_data` 等数据字段不等于保留插件机制，也不能因字段名称删除用户数据。
+
+备份与恢复仅保留本地和云端两个入口：本地选择一个目录，云端填写一个服务地址和访问令牌；每次手动备份全部笔记本及其内容，进度、取消、重试和恢复均在对应入口中完成。历史按整次备份展示，恢复该次备份中的全部笔记本，创建新笔记本并保留现有数据。本地各批次独立保存；云端要求 Worker 支持 `backup-sets-v1`，不完整的批次不可整次恢复。
 
 Cloudflare 提供备份与恢复，不是双向同步；浏览器扩展用于网页/对话采集与云端浏览。部署和服务资料见 [Worker](apps/cloudflare-backup/README.md)。

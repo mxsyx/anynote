@@ -71,7 +71,7 @@ def architecture(path):
 def locations(payload, target):
     if target.startswith('mac-'):
         return payload / 'Contents/MacOS/anynote-desktop', payload / 'Contents/Resources'
-    return payload / 'usr/bin/anynote-desktop', payload / 'usr/bin'
+    return payload / 'usr/lib/anynote/anynote-desktop', payload / 'usr/lib/anynote'
 
 
 def files(payload):

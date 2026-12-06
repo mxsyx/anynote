@@ -134,6 +134,7 @@ async fn run(input: Value) -> CloudResult<Value> {
                 .as_str()
                 .unwrap_or("2026-11-08T12:00:00.000Z"),
             UploadProjection {
+                backup_set: None,
                 browse: caps.has("browse-snapshot-v1"),
                 captures: caps.has("capture-v1").then_some(&pending),
             },
@@ -142,55 +143,6 @@ async fn run(input: Value) -> CloudResult<Value> {
         return Ok(
             json!({"generationId":manifest.data().generation_id,"bytes":String::from_utf8_lossy(manifest.bytes())}),
         );
-    }
-    if op == "schedule-resume" {
-        use anynote_core::environment::{Environment, EnvironmentEvent};
-        use anynote_services::scheduler::*;
-        let state = anynote_storage::runtime_state::RuntimeState::open(&root.join("scheduler"))?;
-        let mut scheduler = BackupScheduler::load(&state)?;
-        let id = session.identity().connection_id.clone();
-        if scheduler.state(&id).is_none() {
-            scheduler.configure(
-                &state,
-                ScheduledTarget {
-                    id: id.clone(),
-                    binding: serde_json::to_string(session.identity())?,
-                    kind: BackupKind::Remote,
-                    enabled: true,
-                    interval_ms: 60000,
-                    on_mount: false,
-                    last_task_bytes: 0,
-                },
-            )?;
-        }
-        let mut env = Environment::default();
-        env.apply(EnvironmentEvent::NetworkChanged {
-            online: Some(true),
-            metered: Some(false),
-        });
-        let mut owned = Some(session);
-        let ran = scheduler
-            .tick(
-                &state,
-                &env,
-                0,
-                |_| Availability {
-                    notebook: true,
-                    disk: true,
-                },
-                &cancel,
-                |_, cancel| {
-                    let mut session = owned.take().unwrap();
-                    let client = client.clone();
-                    async move {
-                        resume_upload(&client, &mut session, &cancel)
-                            .await
-                            .map(|_| 0)
-                    }
-                },
-            )
-            .await?;
-        return Ok(json!({"ran":ran,"state":scheduler.state(&id)}));
     }
     if op == "resume" {
         return Ok(serde_json::to_value(

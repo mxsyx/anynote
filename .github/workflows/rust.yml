@@ -23,6 +23,8 @@ on:
         "scripts/rust-release-acceptance.py",
         "scripts/test-rust-release-acceptance.py",
         "scripts/test-native-payload.py",
+        "scripts/test-linux-rpm.py",
+        "scripts/test-rpm-install.py",
         "scripts/release/**",
         "scripts/rust-recovery.py",
         "tests/fixtures/pdf/**",
@@ -49,6 +51,8 @@ on:
         "scripts/rust-release-acceptance.py",
         "scripts/test-rust-release-acceptance.py",
         "scripts/test-native-payload.py",
+        "scripts/test-linux-rpm.py",
+        "scripts/test-rpm-install.py",
         "scripts/release/**",
         "scripts/rust-recovery.py",
         "tests/fixtures/pdf/**",
@@ -63,7 +67,7 @@ jobs:
         with:
           node-version: "24"
       - name: Native build dependencies
-        run: sudo apt-get update && sudo apt-get install -y clang cmake libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libvulkan-dev libgtk-3-dev libwebkit2gtk-4.1-dev xvfb xdotool imagemagick mesa-vulkan-drivers
+        run: sudo apt-get update && sudo apt-get install -y clang cmake libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libvulkan-dev libgtk-3-dev libwebkit2gtk-4.1-dev xvfb xdotool imagemagick mesa-vulkan-drivers rpm rpm2cpio cpio
       - name: Install pinned toolchain
         run: rustup show
       - uses: actions/setup-python@v6
@@ -77,6 +81,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - run: python3 scripts/test-rust-release.py
       - run: python3 scripts/test-rust-release-acceptance.py
+      - run: python3 scripts/test-linux-rpm.py
       - name: Native regression with explicit evidence
         run: python3 scripts/rust-regression.py --stages tests
       - name: Build real native window probe

@@ -2,7 +2,6 @@
 """Build/scan native candidates. No publishing and no Electron/Node build dependency."""
 import argparse
 import json
-import os
 from pathlib import Path
 import platform
 import plistlib
@@ -11,9 +10,9 @@ import subprocess
 import sys
 import re
 import tomllib
-import urllib.request
 
 from release import native as n
+from release import rpm
 
 
 def notices(output, target):
@@ -105,16 +104,6 @@ def dependencies(binary, target, output):
     output.write_text(result)
 
 
-def tool(name, output):
-    pin = n.CONFIG['linux_tools'][name]
-    path = output / name
-    urllib.request.urlretrieve(pin['url'], path)
-    if n.digest(path) != pin['sha256']:
-        raise ValueError('AppImage tool pin mismatch; review updated upstream asset before changing pin')
-    path.chmod(0o755)
-    return path
-
-
 def prepare_output(output):
     out = output.absolute()
     # Only the fixed local build directory is disposable; custom paths stay exclusive.
@@ -141,7 +130,7 @@ def build(args):
             raise ValueError('Linux signing is not enabled; use unsigned candidates until a release signing policy is approved')
         n.credentials(target)
     out = prepare_output(args.output)
-    payload = out / ('Anynote.app' if host == 'macos' else 'Anynote.AppDir')
+    payload = out / ('Anynote.app' if host == 'macos' else 'Anynote')
     binary, resources = n.locations(payload, target)
     binary.parent.mkdir(parents=True)
     resources.mkdir(parents=True, exist_ok=True)
@@ -176,12 +165,7 @@ def build(args):
             n.run(['xcrun', 'stapler', 'validate', payload])
             archive.unlink()
     elif host == 'linux':
-        (payload / 'AppRun').write_text('#!/bin/sh\nHERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nexec "$HERE/usr/bin/anynote-desktop" "$@"\n')
-        (payload / 'AppRun').chmod(0o755)
-        (payload / 'anynote.desktop').write_text('[Desktop Entry]\nType=Application\nName=Anynote\nExec=anynote-desktop\nIcon=anynote\nCategories=Office;\nStartupWMClass=app.anynote.desktop\n')
-        shutil.copyfile(n.ROOT / 'apps/browser-extension/public/icons/icon128.png', payload / 'anynote.png')
-        shutil.copyfile(payload / 'anynote.png', payload / '.DirIcon')
-        shutil.copyfile(n.ROOT / 'apps/browser-extension/public/icons/LICENSE-lucide', resources / 'licenses/LICENSE-app-icon')
+        rpm.prepare_layout(payload)
     report = n.seal(payload, target, args.profile)
     n.verify(payload, target)
     check = n.health(payload, report)
@@ -204,18 +188,7 @@ def build(args):
             n.run(['hdiutil', 'verify', artifact])
             shutil.rmtree(image_dir)
         else:
-            artifact = out / (stem + '.AppImage')
-            appimagetool, runtime = tool('appimagetool', out), tool('runtime', out)
-            n.run([appimagetool, '--runtime-file', runtime, payload, artifact],
-                  env=dict(os.environ, APPIMAGE_EXTRACT_AND_RUN='1', ARCH='x86_64'))
-            extracted = out / 'extracted'
-            extracted.mkdir()
-            n.run([artifact, '--appimage-extract'], cwd=extracted, stdout=subprocess.DEVNULL)
-            n.verify(extracted / 'squashfs-root', target, report)
-            n.health(extracted / 'squashfs-root', report)
-            shutil.rmtree(extracted)
-            appimagetool.unlink()
-            runtime.unlink()
+            artifact = rpm.build(payload, out, report)
     source_after = n.source_identity()
     result = {'format': 'anynote.native-candidate.v1', 'version': version, 'target': target,
               'app_id': n.CONFIG['app_id'], 'source': source_identity,

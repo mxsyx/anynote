@@ -799,20 +799,26 @@ impl Workspace {
                 let owner_create = owner.clone();
                 let parent = node.id.note();
                 menu = menu.item(
-                    PopupMenuItem::new("新建笔记").on_click(move |_, window, cx| {
-                        let _ = owner_create.update(cx, |this, cx| {
-                            this.begin_create(Some(parent), false, window, cx)
-                        });
-                    }),
+                    PopupMenuItem::new("新建笔记")
+                        .action(Box::new(NewNote))
+                        .on_click(move |_, window, cx| {
+                            let _ = owner_create.update(cx, |this, cx| {
+                                this.begin_create(Some(parent), false, window, cx)
+                            });
+                        }),
                 );
             }
             let owner_rename = owner.clone();
             let rename_id = node.id.clone();
-            menu = menu.item(PopupMenuItem::new("重命名").on_click(move |_, window, cx| {
-                let _ = owner_rename.update(cx, |this, cx| {
-                    this.rename_node(rename_id.clone(), window, cx)
-                });
-            }));
+            menu = menu.item(
+                PopupMenuItem::new("重命名")
+                    .action(Box::new(RenameSelected))
+                    .on_click(move |_, window, cx| {
+                        let _ = owner_rename.update(cx, |this, cx| {
+                            this.rename_node(rename_id.clone(), window, cx)
+                        });
+                    }),
+            );
             let id = node.id.clone();
             let restore = node.deleted;
             let owner_trash = owner.clone();
@@ -822,6 +828,7 @@ impl Workspace {
                 } else {
                     "移入回收站"
                 })
+                .when(!restore, |item| item.action(Box::new(TrashSelected)))
                 .on_click(move |_, window, cx| {
                     let _ = owner_trash.update(cx, |this, cx| {
                         this.trash_node(id.clone(), restore, window, cx);

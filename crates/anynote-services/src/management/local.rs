@@ -12,79 +12,36 @@ impl Manager<'_> {
                     .wait()?;
                 Report::new("已恢复的笔记本已登记到工作区").line("笔记本", meta.name)
             }
-            ConnectLocal { directory, name } => {
-                ensure(
-                    directory.join("AnynoteBackup/backup-root.json").is_file(),
-                    "BACKUP_ROOT_MISSING",
-                )?;
-                let target =
-                    crate::local_backup::initialize_target(&directory, &[], &NativeVolumes)
-                        .map_err(local_error)?;
-                let id = target.id.clone();
-                if let Some(prior) = self.settings.local.iter_mut().find(|t| t.target.id == id) {
-                    prior.target = target;
-                    prior.paused = true;
-                } else {
-                    ensure(
-                        !name.trim().is_empty()
-                            && name.len() <= 240
-                            && self.settings.local.len() + self.settings.cloud.len() < 100,
-                        "TARGET_INPUT",
-                    )?;
-                    self.settings.local.push(LocalTarget {
-                        name,
-                        target,
-                        notebooks: vec![],
-                        interval_minutes: 60,
-                        paused: true,
-                    });
-                }
-                self.save()?;
-                self.configure(&id)?;
-                Report::new("备份磁盘已连接；可以浏览、校验或恢复其中的笔记本。").action(
-                    "浏览本地备份",
-                    LocalContents {
-                        target: id,
-                        offset: 0,
-                    },
-                )
-            }
             LocalContents { target, offset } => {
                 let t = self.local(&target)?;
-                let books = crate::local_backup::list_backups(&t.target, &NativeVolumes)
+                let batches = crate::local_backup::list_batches(&t.target, &NativeVolumes)
                     .map_err(local_error)?;
-                let mut report = Report::new(format!("{} 个本地备份", books.len()));
-                for (id, name, completed) in books.iter().skip(offset).take(25).cloned() {
-                    report = report
-                        .backup(BackupVersion::new(
-                            &name,
-                            &completed,
-                            LocalRestore {
+                let mut report = Report::new(format!("{} 次本地备份", batches.len()));
+                for batch in batches.iter().skip(offset).take(25) {
+                    let complete =
+                        crate::local_backup::batch_complete(&t.target, batch, &NativeVolumes)
+                            .map_err(local_error)?;
+                    report = report.backup(
+                        BackupVersion::new(
+                            "手动备份",
+                            &batch.set.created_at,
+                            LocalRestoreBatch {
                                 target: target.clone(),
-                                notebook: id.clone(),
+                                batch: batch.set.id.clone(),
                                 destination: PathBuf::new(),
-                            },
-                        ))
-                        .line(&name, completed)
-                        .action(
-                            format!("校验 {name}"),
-                            LocalVerify {
-                                target: target.clone(),
-                                notebook: id.clone(),
                             },
                         )
-                        .action(
-                            format!("恢复 {name}"),
-                            LocalRestore {
-                                target: target.clone(),
-                                notebook: id,
-                                destination: PathBuf::new(),
-                            },
-                        );
+                        .with_notebooks(batch.set.notebooks.len())
+                        .with_status(if complete {
+                            TaskStatus::Completed
+                        } else {
+                            TaskStatus::Interrupted
+                        }),
+                    );
                 }
-                if offset + 25 < books.len() {
+                if offset + 25 < batches.len() {
                     report = report.action(
-                        "下一页本地备份",
+                        "下一页",
                         LocalContents {
                             target,
                             offset: offset + 25,
@@ -92,42 +49,6 @@ impl Manager<'_> {
                     );
                 }
                 report
-            }
-            UpdateLocal {
-                target,
-                notebooks,
-                interval_minutes,
-            } => {
-                ensure(
-                    !notebooks.is_empty()
-                        && notebooks.len() <= 100
-                        && (1..=43_200).contains(&interval_minutes),
-                    "TARGET_INPUT",
-                )?;
-                let books = self.books()?;
-                ensure(
-                    notebooks
-                        .iter()
-                        .collect::<std::collections::BTreeSet<_>>()
-                        .len()
-                        == notebooks.len()
-                        && notebooks
-                            .iter()
-                            .all(|id| books.iter().any(|b| &b.id == id && !b.unavailable)),
-                    "NOTEBOOK_SELECTION",
-                )?;
-                let t = self
-                    .settings
-                    .local
-                    .iter_mut()
-                    .find(|t| t.target.id == target)
-                    .ok_or_else(|| CloudError::new("TARGET_NOT_FOUND"))?;
-                t.notebooks = notebooks;
-                t.interval_minutes = interval_minutes;
-                t.paused = true;
-                self.save()?;
-                self.configure(&target)?;
-                Report::new("备份范围已更新，自动备份暂停。核对范围后可重新启用。")
             }
             Integrity { notebook } => {
                 let temporary = self.temporary()?;
@@ -233,67 +154,22 @@ impl Manager<'_> {
                     ))
                 }
             }
-            AddLocal {
-                directory,
-                name,
-                notebooks,
-                interval_minutes,
-            } => {
-                ensure(
-                    !name.trim().is_empty()
-                        && name.len() <= 240
-                        && !notebooks.is_empty()
-                        && notebooks.len() <= 100
-                        && (1..=43_200).contains(&interval_minutes),
-                    "TARGET_INPUT",
-                )?;
-                ensure(
-                    self.settings.local.len() + self.settings.cloud.len() < 100,
-                    "TARGET_LIMIT",
-                )?;
-                let books = self.books()?;
-                ensure(
-                    notebooks
-                        .iter()
-                        .collect::<std::collections::BTreeSet<_>>()
-                        .len()
-                        == notebooks.len()
-                        && notebooks
-                            .iter()
-                            .all(|id| books.iter().any(|b| &b.id == id && !b.unavailable)),
-                    "NOTEBOOK_SELECTION",
-                )?;
-                let sources = books
-                    .iter()
-                    .map(|b| b.path.clone())
+            ConfigureLocal { directory } => {
+                let sources = self
+                    .books()?
+                    .into_iter()
+                    .map(|b| b.path)
                     .chain(std::iter::once(self.directory.join("workspace")))
                     .collect::<Vec<_>>();
                 let target =
                     crate::local_backup::initialize_target(&directory, &sources, &NativeVolumes)
                         .map_err(local_error)?;
-                ensure(
-                    self.settings.local.iter().all(|t| t.target.id != target.id),
-                    "TARGET_ALREADY_EXISTS",
-                )?;
-                let id = target.id.clone();
-                self.settings.local.push(LocalTarget {
-                    name,
+                self.settings.local = Some(LocalTarget {
+                    name: "本地备份".into(),
                     target,
-                    notebooks,
-                    interval_minutes,
-                    paused: true,
                 });
                 self.save()?;
-                self.configure(&id)?;
-                Report::new("本地备份目标已保存，自动备份默认暂停。")
-                    .action("立即备份", LocalBackup { target: id.clone() })
-                    .action(
-                        "启用自动备份",
-                        SetPaused {
-                            target: id,
-                            paused: false,
-                        },
-                    )
+                Report::new("备份目录已保存")
             }
             LocalBackup { target } => return self.backup_local(&target),
             LocalVerify { target, notebook } => {
@@ -330,6 +206,67 @@ impl Manager<'_> {
                         TaskStatus::Failed
                     },
                     report,
+                ));
+            }
+            LocalRestoreBatch {
+                target,
+                batch,
+                destination,
+            } => {
+                let t = self.local(&target)?;
+                let batch = crate::local_backup::open_batch(&t.target, &batch, &NativeVolumes)
+                    .map_err(local_error)?;
+                ensure(
+                    crate::local_backup::batch_complete(&t.target, &batch, &NativeVolumes)
+                        .map_err(local_error)?,
+                    "BACKUP_SET_INCOMPLETE",
+                )?;
+                let source = batch.target(&t.target).map_err(local_error)?;
+                let mut report = Report::new("正在恢复备份");
+                for (ix, notebook) in batch.set.notebooks.iter().enumerate() {
+                    (self.progress)(report.clone().with_progress(ix, batch.set.notebooks.len()));
+                    let result = LocalBackupService::default()
+                        .restore(
+                            &source,
+                            notebook,
+                            &destination,
+                            &self.cancel.storage,
+                            &NativeVolumes,
+                        )
+                        .map_err(local_error);
+                    let outcome = match result {
+                        Ok(meta) => self.restored_outcome(&destination, &meta),
+                        Err(e) => {
+                            return Ok(Outcome::new(
+                                if e.cancelled() {
+                                    TaskStatus::Cancelled
+                                } else {
+                                    TaskStatus::Failed
+                                },
+                                report
+                                    .with_summary("恢复未全部完成，已恢复的笔记本已保留")
+                                    .line("错误", error_message(&e)),
+                            ));
+                        }
+                    };
+                    for (label, value) in outcome.report().lines() {
+                        report = report.line(label, value);
+                    }
+                    for action in outcome.report().actions() {
+                        report = report.action(action.label(), action.operation().clone());
+                    }
+                    if outcome.status() != TaskStatus::Completed {
+                        return Ok(Outcome::new(
+                            outcome.status(),
+                            report.with_summary("恢复未全部完成，已恢复的笔记本已保留"),
+                        ));
+                    }
+                }
+                return Ok(Outcome::new(
+                    TaskStatus::Completed,
+                    report
+                        .with_summary("本次备份已恢复")
+                        .with_progress(batch.set.notebooks.len(), batch.set.notebooks.len()),
                 ));
             }
             LocalRestore {
@@ -395,23 +332,28 @@ impl Manager<'_> {
     }
     pub(super) fn backup_local(&self, target: &str) -> CloudResult<Outcome> {
         let t = self.local(target)?;
-        ensure(!t.notebooks.is_empty(), "NOTEBOOK_SELECTION")?;
+        let books = self.books()?;
+        ensure(!books.is_empty(), "NOTEBOOK_SELECTION")?;
+        let set = crate::backup_set::BackupSet::new(books.iter().map(|b| b.id.clone()).collect())?;
+        let batch = crate::local_backup::create_batch(&t.target, set, &NativeVolumes)
+            .map_err(local_error)?;
+        let batch_target = batch.target(&t.target).map_err(local_error)?;
         let mut service = LocalBackupService::default();
         let temporary = self.temporary()?;
-        let mut report = Report::new(format!("备份分组：{}", t.name));
+        let mut report = Report::new("正在备份全部笔记本");
         let mut status = TaskStatus::Completed;
-        for (ix, notebook) in t.notebooks.iter().enumerate() {
-            (self.progress)(
-                report
-                    .clone()
-                    .line("进度", format!("{} / {}", ix + 1, t.notebooks.len())),
-            );
+        let mut completed = 0;
+        for (ix, book) in books.iter().enumerate() {
+            let notebook = &book.id;
+            (self.progress)(report.clone().with_progress(ix * 6, books.len() * 6));
             let mut observer = Progress {
                 progress: self.progress,
-                notebook,
+                notebook: &book.name,
+                completed: ix,
+                total: books.len(),
             };
             let result = service.backup_observed(
-                &t.target,
+                &batch_target,
                 self.queue,
                 notebook,
                 &temporary,
@@ -420,52 +362,60 @@ impl Manager<'_> {
                 &mut observer,
             );
             report = match result {
-                Ok(r) => report.line(
-                    notebook,
-                    format!(
-                        "已提交 · 复制 {} 字节 · {}",
-                        r.copied_bytes,
-                        if r.pending_cleanup {
-                            "旧文件清理待续"
-                        } else {
-                            "完成"
-                        }
-                    ),
-                ),
+                Ok(r) => {
+                    completed += 1;
+                    report.line(
+                        &book.name,
+                        format!(
+                            "已提交 · 复制 {} 字节 · {}",
+                            r.copied_bytes,
+                            if r.pending_cleanup {
+                                "旧文件清理待续"
+                            } else {
+                                "完成"
+                            }
+                        ),
+                    )
+                }
                 Err(e) => {
                     status = match e.code.as_str() {
                         "CANCELLED" if status != TaskStatus::Failed => TaskStatus::Cancelled,
                         "TARGET_OFFLINE" if status != TaskStatus::Failed => TaskStatus::Interrupted,
                         _ => TaskStatus::Failed,
                     };
-                    report.line(notebook, format!("{}：{}", e.code, e.message))
+                    report.line(&book.name, format!("{}：{}", e.code, e.message))
                 }
             };
-            report = report.action(
-                format!("校验 {notebook}"),
-                Operation::LocalVerify {
-                    target: target.into(),
-                    notebook: notebook.clone(),
-                },
-            );
             if self.cancel.storage.check().is_err() {
-                if ix + 1 < t.notebooks.len() {
+                if ix + 1 < books.len() {
                     if status != TaskStatus::Failed {
                         status = TaskStatus::Cancelled;
                     }
-                    for remaining in &t.notebooks[ix + 1..] {
-                        report = report.line(remaining, "未执行（已取消）");
+                    for remaining in &books[ix + 1..] {
+                        report = report.line(&remaining.name, "未执行（已取消）");
                     }
                 }
                 break;
             }
         }
-        Ok(Outcome::new(status, report))
+        let summary = match status {
+            TaskStatus::Completed => "全部笔记本本地备份已完成",
+            TaskStatus::Cancelled => "本地备份已取消，已提交的备份已保留",
+            _ => "本地备份未全部完成，请检查失败的笔记本后重试",
+        };
+        Ok(Outcome::new(
+            status,
+            report
+                .with_summary(summary)
+                .with_progress(completed * 6, books.len() * 6),
+        ))
     }
 }
 struct Progress<'a> {
     progress: &'a dyn Fn(Report),
     notebook: &'a str,
+    completed: usize,
+    total: usize,
 }
 impl Observer for Progress<'_> {
     fn checkpoint(&mut self, point: Checkpoint) -> crate::local_backup::Result<()> {
@@ -477,7 +427,19 @@ impl Observer for Progress<'_> {
             Checkpoint::ManifestPublished => "备份已提交",
             Checkpoint::BeforeCleanup => "正在清理旧备份文件",
         };
-        (self.progress)(Report::new(stage).line("笔记本", self.notebook));
+        let fraction = match point {
+            Checkpoint::PendingWritten => 0,
+            Checkpoint::BeforeFileWrite => 1,
+            Checkpoint::FilesWritten => 2,
+            Checkpoint::BeforeManifest => 3,
+            Checkpoint::ManifestPublished => 4,
+            Checkpoint::BeforeCleanup => 5,
+        };
+        (self.progress)(
+            Report::new(stage)
+                .line("笔记本", self.notebook)
+                .with_progress(self.completed * 6 + fraction, self.total * 6),
+        );
         Ok(())
     }
 }

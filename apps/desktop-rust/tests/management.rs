@@ -87,11 +87,8 @@ fn real_backend_group_backup_verify_restore_and_restart_history() {
     let disk = b.root.join("disk");
     std::fs::create_dir(&disk).unwrap();
     let added = b.run(
-        Operation::AddLocal {
+        Operation::ConfigureLocal {
             directory: disk.clone(),
-            name: "Drive".into(),
-            notebooks: vec![book.clone()],
-            interval_minutes: 60,
         },
         false,
     );
@@ -118,33 +115,7 @@ fn real_backend_group_backup_verify_restore_and_restart_history() {
         .unwrap()
         .target()
         .unwrap();
-    assert!(details.is_paused());
-    assert_eq!(details.interval_minutes(), 60);
-    assert_eq!(details.notebooks()[0].0, book);
     assert!(!details.location().is_empty());
-    let enabled = b.run(
-        Operation::SetPaused {
-            target: target.clone(),
-            paused: false,
-        },
-        false,
-    );
-    assert_eq!(enabled.task().status(), TaskStatus::Completed);
-    let scheduled = b.run(Operation::RunScheduled, false);
-    assert_eq!(scheduled.task().status(), TaskStatus::Completed);
-    assert!(scheduled.report().summary().contains("1 个"));
-    let scheduled = b.run(Operation::RunScheduled, false);
-    assert_eq!(scheduled.task().status(), TaskStatus::Completed);
-    assert!(scheduled.report().summary().contains("0 个"));
-    let changed = b.run(
-        Operation::UpdateLocal {
-            target: target.clone(),
-            notebooks: vec![book.clone()],
-            interval_minutes: 30,
-        },
-        false,
-    );
-    assert_eq!(changed.task().status(), TaskStatus::Completed);
     let backup = b.run(
         Operation::LocalBackup {
             target: target.clone(),
@@ -157,19 +128,6 @@ fn real_backend_group_backup_verify_restore_and_restart_history() {
         "{:?}",
         backup.report()
     );
-    let verify = b.run(
-        Operation::LocalVerify {
-            target: target.clone(),
-            notebook: book.clone(),
-        },
-        false,
-    );
-    assert_eq!(
-        verify.task().status(),
-        TaskStatus::Completed,
-        "{:?}",
-        verify.report()
-    );
     let contents = b.run(
         Operation::LocalContents {
             target: target.clone(),
@@ -177,20 +135,16 @@ fn real_backend_group_backup_verify_restore_and_restart_history() {
         },
         false,
     );
-    assert!(
-        contents.report().actions().iter().any(
-            |a| matches!(a.operation(),Operation::LocalRestore{notebook,..} if notebook==&book)
-        )
-    );
     assert_eq!(contents.report().backups().len(), 1);
-    assert!(
-        matches!(contents.report().backups()[0].restore(), Operation::LocalRestore { target: id, notebook, destination } if id == &target && notebook == &book && destination.as_os_str().is_empty())
-    );
+    let Operation::LocalRestoreBatch { batch, .. } = contents.report().backups()[0].restore()
+    else {
+        panic!("batch restore")
+    };
     let restored = b.root.join("restored");
     std::fs::create_dir(&restored).unwrap();
-    let restore = Operation::LocalRestore {
+    let restore = Operation::LocalRestoreBatch {
         target: target.clone(),
-        notebook: book.clone(),
+        batch: batch.clone(),
         destination: restored.clone(),
     };
     let error = b
@@ -220,14 +174,6 @@ fn real_backend_group_backup_verify_restore_and_restart_history() {
     assert_eq!(entries.len(), 1);
     assert_ne!(entries[0].file_name().to_string_lossy(), book);
     let restored_id = entries[0].file_name().to_string_lossy().to_string();
-    let overview = b.run(Operation::Overview, false);
-    assert!(
-        overview
-            .report()
-            .choices()
-            .iter()
-            .any(|c| c.id() == restored_id)
-    );
     let cancelled = b.run(
         Operation::Integrity {
             notebook: restored_id,

@@ -6,7 +6,7 @@ use gpui_kit::{
 };
 
 pub(super) struct Confirmation {
-    operation: Option<Operation>,
+    operation: Operation,
     title: String,
     description: String,
     lines: Vec<(String, String)>,
@@ -19,7 +19,9 @@ impl Confirmation {
     pub(super) fn new(operation: Operation, jobs: &[JobDetails], selected: Option<Uuid>) -> Self {
         let restore = matches!(
             operation,
-            Operation::LocalRestore { .. }
+            Operation::LocalRestoreBatch { .. }
+                | Operation::CloudRestoreBatch { .. }
+                | Operation::LocalRestore { .. }
                 | Operation::CloudRestore { .. }
                 | Operation::ArchiveRestore { .. }
         );
@@ -54,23 +56,11 @@ impl Confirmation {
                 .flat_map(|job| job.report().backups())
                 .find(|backup| same_restore_source(backup.restore(), &operation))
                 .cloned(),
-            operation: Some(operation),
+            operation,
             lines,
             needs_check: !restore,
             checked: false,
             restore,
-        }
-    }
-    pub(super) fn clear_diagnostics() -> Self {
-        Self {
-            operation: None,
-            title: "清空诊断记录".into(),
-            description: "清空后无法恢复。可先导出需要保留的记录。".into(),
-            lines: vec![],
-            needs_check: false,
-            checked: false,
-            restore: false,
-            backup: None,
         }
     }
 }
@@ -98,10 +88,7 @@ impl ManagementView {
         }
         let operation = confirm.operation.clone();
         self.back(window, cx);
-        match operation {
-            Some(operation) => self.start(operation, true, window, cx),
-            None => self.send(Command::ClearDiagnostics, window, cx),
-        }
+        self.start(operation, true, window, cx);
     }
     pub(super) fn confirmation_view(
         &mut self,
@@ -112,7 +99,6 @@ impl ManagementView {
         let title = confirmation.title.clone();
         let enabled = !self.submitting && (!confirmation.needs_check || confirmation.checked);
         let restore = confirmation.restore;
-        let clear = confirmation.operation.is_none();
         let mut body = div()
             .flex()
             .flex_col()
@@ -165,20 +151,14 @@ impl ManagementView {
                     })),
             );
         }
-        let button = Button::new(if clear {
-            "diagnostics-clear-confirm"
-        } else {
-            "management-confirm-submit"
-        })
-        .label(if restore {
-            "开始恢复"
-        } else if clear {
-            "清空"
-        } else {
-            "确认执行"
-        })
-        .disabled(!enabled)
-        .on_click(cx.listener(|this, _, window, cx| this.submit_surface(window, cx)));
+        let button = Button::new("management-confirm-submit")
+            .label(if restore {
+                "开始恢复"
+            } else {
+                "确认执行"
+            })
+            .disabled(!enabled)
+            .on_click(cx.listener(|this, _, window, cx| this.submit_surface(window, cx)));
         self.surface(SharedString::from(title), true, window, cx)
             .child(
                 div()
@@ -215,6 +195,30 @@ impl ManagementView {
 
 fn same_restore_source(left: &Operation, right: &Operation) -> bool {
     match (left, right) {
+        (
+            Operation::LocalRestoreBatch {
+                target: a,
+                batch: b,
+                ..
+            },
+            Operation::LocalRestoreBatch {
+                target: x,
+                batch: y,
+                ..
+            },
+        ) => (a, b) == (x, y),
+        (
+            Operation::CloudRestoreBatch {
+                connection: a,
+                batch: b,
+                ..
+            },
+            Operation::CloudRestoreBatch {
+                connection: x,
+                batch: y,
+                ..
+            },
+        ) => (a, b) == (x, y),
         (
             Operation::LocalRestore {
                 target: a,

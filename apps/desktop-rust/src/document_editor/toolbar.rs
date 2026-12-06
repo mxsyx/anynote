@@ -334,12 +334,7 @@ impl DocumentEditor {
             );
         }
         toolbar = toolbar
-            .child(
-                self.format_button("link", "link", "链接", IconName::Link, rems(17. / 16.))
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.run(&RunCommand::new("link"), window, cx)
-                    })),
-            )
+            .child(self.link_popover("link", rems(17. / 16.), cx))
             .child(separator(cx))
             .child(self.style_menu(
                 "line-spacing",

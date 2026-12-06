@@ -1183,6 +1183,127 @@ mod ui {
     }
 
     #[gpui_kit::test]
+    fn link_popover_applies_edits_and_removes_links(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "alpha");
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(primary("cmd-a"), cx);
+            window.click("link", cx);
+            assert_eq!(window.find("link-url").focused(), Some(true));
+            assert_eq!(window.find("link-url").value(), Some("https://"));
+            assert_eq!(editor.read(cx).selection(), 0..5);
+            let trigger = window.find("link").bounds();
+            let surface = window.find("link-editor").bounds();
+            assert!(surface.top() >= trigger.bottom());
+            assert!(surface.right() <= window.viewport_size().width);
+            window.press(primary("cmd-a"), cx);
+            window.input("https://example.com", cx);
+            window.click("apply-link", cx);
+            assert!(window.try_find("link-url").is_none());
+            assert!(editor.read(cx).focus.is_focused(window));
+            assert_eq!(
+                markdown::to_html(editor.read(cx).source()),
+                "<p><a href=\"https://example.com\">alpha</a></p>"
+            );
+
+            window.press(primary("cmd-a"), cx);
+            window.click("selection-link", cx);
+            assert_eq!(window.find("link-url").value(), Some("https://example.com"));
+            assert_eq!(window.find("link-url").focused(), Some(true));
+            window.press(primary("cmd-a"), cx);
+            window.input("https://example.org", cx);
+            window.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("link-url").is_none());
+            assert_eq!(
+                markdown::to_html(editor.read(cx).source()),
+                "<p><a href=\"https://example.org\">alpha</a></p>"
+            );
+            assert!(editor.read(cx).focus.is_focused(window));
+            window.press(primary("cmd-a"), cx);
+            window.click("selection-link", cx);
+            window.press(primary("cmd-a"), cx);
+            window.press("backspace", cx);
+            window.click("apply-link", cx);
+            assert_eq!(markdown::to_html(editor.read(cx).source()), "<p>alpha</p>");
+            window.press(primary("cmd-z"), cx);
+            assert_eq!(
+                markdown::to_html(editor.read(cx).source()),
+                "<p><a href=\"https://example.org\">alpha</a></p>"
+            );
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn link_popover_validation_and_dismissal_preserve_document(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "alpha");
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("link", cx);
+            assert!(window.try_find("link-url").is_none());
+            window.press(primary("cmd-a"), cx);
+            window.click("selection-link", cx);
+            window.press(primary("cmd-a"), cx);
+            window.input("javascript:alert(1)", cx);
+            window.click("apply-link", cx);
+            assert!(window.find("link-error").visible());
+            assert_eq!(editor.read(cx).source(), "alpha");
+            assert_eq!(editor.read(cx).selection(), 0..5);
+            window.press("escape", cx);
+            assert!(window.try_find("link-url").is_none());
+            assert!(editor.read(cx).focus.is_focused(window));
+            window.click("selection-link", cx);
+            assert_eq!(window.find("link-url").value(), Some("https://"));
+            window.click("cancel-link", cx);
+            assert!(window.try_find("link-url").is_none());
+            assert!(editor.read(cx).focus.is_focused(window));
+            window.click("selection-link", cx);
+            window.click("document-content", cx);
+            assert!(window.try_find("link-url").is_none());
+            assert_eq!(editor.read(cx).source(), "alpha");
+            assert_eq!(editor.read(cx).undo_steps(), 0);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn link_popover_shortcut_fits_a_narrow_embedded_editor(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "alpha");
+        cx.simulate_window_resize(handle, size(px(420.), px(400.)));
+        cx.update_window(handle, |_, window, cx| {
+            editor.update(cx, |editor, cx| {
+                editor.embedded = true;
+                cx.notify();
+            });
+            window.render_frame(cx);
+            window.press(primary("cmd-a"), cx);
+            window.press(
+                if cfg!(target_os = "macos") {
+                    "cmd-shift-k"
+                } else {
+                    "ctrl-shift-k"
+                },
+                cx,
+            );
+            assert_eq!(window.find("link-url").focused(), Some(true));
+            let surface = window.find("link-editor").bounds();
+            assert!(surface.left() >= px(0.));
+            assert!(surface.right() <= window.viewport_size().width);
+            assert!(surface.bottom() <= window.viewport_size().height);
+            window.press("escape", cx);
+            assert!(window.try_find("link-url").is_none());
+            assert!(editor.read(cx).focus.is_focused(window));
+            assert_eq!(editor.read(cx).selection(), 0..5);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
     fn keyboard_page_navigation_moves_and_extends_selection(cx: &mut TestAppContext) {
         let source = (0..100)
             .map(|ix| format!("Paragraph {ix} with words"))

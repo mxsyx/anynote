@@ -31,24 +31,12 @@ pub enum Operation {
         notebook: String,
         plan: String,
     },
-    AddLocal {
+    ConfigureLocal {
         directory: PathBuf,
-        name: String,
-        notebooks: Vec<String>,
-        interval_minutes: u32,
-    },
-    ConnectLocal {
-        directory: PathBuf,
-        name: String,
     },
     LocalContents {
         target: String,
         offset: usize,
-    },
-    UpdateLocal {
-        target: String,
-        notebooks: Vec<String>,
-        interval_minutes: u32,
     },
     LocalBackup {
         target: String,
@@ -60,6 +48,16 @@ pub enum Operation {
     LocalRestore {
         target: String,
         notebook: String,
+        destination: PathBuf,
+    },
+    LocalRestoreBatch {
+        target: String,
+        batch: String,
+        destination: PathBuf,
+    },
+    CloudRestoreBatch {
+        connection: String,
+        batch: String,
         destination: PathBuf,
     },
     ArchiveRestore {
@@ -78,14 +76,8 @@ pub enum Operation {
         connection: String,
         cursor: Option<String>,
     },
-    AddCloud {
+    BackupCloudAll {
         connection: String,
-        notebook: String,
-        interval_minutes: u32,
-    },
-    SetPaused {
-        target: String,
-        paused: bool,
     },
     CloudBackup {
         target: String,
@@ -154,11 +146,12 @@ pub enum Operation {
     ConsumeCaptures {
         target: String,
     },
-    RunScheduled,
 }
 impl Operation {
     pub fn title(&self) -> &'static str {
         match self {
+            Self::ConfigureLocal { .. } => "保存备份目录",
+            Self::BackupCloudAll { .. } => "备份到云端",
             Self::Overview => "刷新管理页",
             Self::AttachRestored { .. } => "登记已恢复笔记本",
             Self::Integrity { .. } => "检查笔记本完整性",
@@ -166,23 +159,17 @@ impl Operation {
             Self::CleanupApply { .. } => "隔离过期快照",
             Self::CleanupRecover { .. } => "恢复隔离快照",
             Self::CleanupPurge { .. } => "永久删除隔离快照",
-            Self::AddLocal { .. } => "添加本地备份目标",
-            Self::ConnectLocal { .. } => "连接已有备份磁盘",
-            Self::UpdateLocal { .. } => "修改本地备份范围",
             Self::LocalContents { .. } => "浏览本地备份",
             Self::LocalBackup { .. } => "备份到本地磁盘",
             Self::LocalVerify { .. } => "校验本地备份",
-            Self::LocalRestore { .. } => "从本地备份恢复",
+            Self::LocalRestore { .. } | Self::LocalRestoreBatch { .. } => "从本地备份恢复",
             Self::ArchiveRestore { .. } => "从归档恢复",
             Self::SaveConnection { .. } => "保存云连接",
             Self::TestConnection { .. } => "测试云连接",
             Self::Discover { .. } => "浏览云备份",
-            Self::AddCloud { .. } => "添加云备份目标",
-            Self::SetPaused { paused: true, .. } => "暂停自动备份",
-            Self::SetPaused { .. } => "启用自动备份",
             Self::CloudBackup { .. } => "备份到云端",
             Self::CloudStatus { .. } => "查看云备份状态",
-            Self::CloudRestore { .. } => "从云备份恢复",
+            Self::CloudRestore { .. } | Self::CloudRestoreBatch { .. } => "从云备份恢复",
             Self::WriterPreview { .. } => "查看云端写入设备",
             Self::WriterTakeover { .. } => "接管云端写入",
             Self::WriterResume { .. } => "核对写入接管结果",
@@ -197,7 +184,6 @@ impl Operation {
             Self::PairDevice { .. } => "配对采集设备",
             Self::RevokeDevice { .. } => "撤销采集设备",
             Self::ConsumeCaptures { .. } => "接收采集内容",
-            Self::RunScheduled => "检查自动备份",
         }
     }
     pub fn confirmation(&self) -> Option<String> {
@@ -209,7 +195,7 @@ impl Operation {
                 format!("永久删除笔记本 {notebook} 隔离区 {plan} 的文件，无法撤销。")
             }
             Self::WriterTakeover { target, epoch, .. } => format!(
-                "接管目标 {target} 的云端写入权限（当前版本 {epoch}）。其他设备将无法继续写入，自动备份保持暂停。"
+                "接管目标 {target} 的云端写入权限（当前版本 {epoch}）。其他设备将无法继续写入。"
             ),
             Self::RetentionApply { target, plan } => format!(
                 "执行目标 {target} 的清理计划 {plan}。仅删除本次预览列出的版本，删除后无法恢复。"
@@ -223,6 +209,11 @@ impl Operation {
             Self::RevokeDevice { device, .. } => {
                 format!("撤销设备 {device} 的采集权限。重新使用需要再次配对。")
             }
+            Self::LocalRestoreBatch { destination, .. }
+            | Self::CloudRestoreBatch { destination, .. } => format!(
+                "校验后在 {} 恢复本次备份中的全部笔记本，创建新笔记本并保留现有内容。",
+                destination.display()
+            ),
             Self::LocalRestore { destination, .. }
             | Self::ArchiveRestore { destination, .. }
             | Self::CloudRestore { destination, .. } => format!(
@@ -243,6 +234,7 @@ impl Operation {
                 | Self::TestConnection { .. }
                 | Self::Discover { .. }
                 | Self::CloudBackup { .. }
+                | Self::BackupCloudAll { .. }
                 | Self::CloudStatus { .. }
                 | Self::CloudRestore { .. }
                 | Self::WriterPreview { .. }
@@ -302,6 +294,7 @@ pub struct Report {
     actions: Vec<ReportAction>,
     choices: Vec<Choice>,
     backups: Vec<BackupVersion>,
+    progress: Option<(usize, usize)>,
 }
 impl Report {
     pub fn new(summary: impl Into<String>) -> Self {
@@ -309,6 +302,17 @@ impl Report {
             summary: summary.into(),
             ..Default::default()
         }
+    }
+    pub fn with_progress(mut self, completed: usize, total: usize) -> Self {
+        self.progress = Some((completed.min(total), total));
+        self
+    }
+    pub fn progress(&self) -> Option<(usize, usize)> {
+        self.progress
+    }
+    pub fn with_summary(mut self, summary: impl Into<String>) -> Self {
+        self.summary = summary.into();
+        self
     }
     pub fn line(mut self, label: impl Into<String>, value: impl ToString) -> Self {
         self.lines.push((label.into(), value.to_string()));
@@ -429,10 +433,8 @@ pub enum ManagementReply {
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum ChoiceKind {
-    Notebook,
     Connection,
     LocalTarget,
-    CloudTarget,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Choice {
@@ -472,52 +474,19 @@ impl Choice {
 pub struct TargetDetails {
     location: String,
     status: String,
-    paused: bool,
-    interval_minutes: u32,
-    notebooks: Vec<(String, String)>,
-    connection: Option<String>,
 }
 impl TargetDetails {
-    pub fn new(
-        location: impl Into<String>,
-        status: impl Into<String>,
-        paused: bool,
-        interval_minutes: u32,
-    ) -> Self {
+    pub fn new(location: impl Into<String>, status: impl Into<String>) -> Self {
         Self {
             location: location.into(),
             status: status.into(),
-            paused,
-            interval_minutes,
-            notebooks: vec![],
-            connection: None,
         }
-    }
-    pub fn with_notebooks(mut self, notebooks: Vec<(String, String)>) -> Self {
-        self.notebooks = notebooks;
-        self
-    }
-    pub fn with_connection(mut self, connection: impl Into<String>) -> Self {
-        self.connection = Some(connection.into());
-        self
     }
     pub fn location(&self) -> &str {
         &self.location
     }
     pub fn status(&self) -> &str {
         &self.status
-    }
-    pub fn is_paused(&self) -> bool {
-        self.paused
-    }
-    pub fn interval_minutes(&self) -> u32 {
-        self.interval_minutes
-    }
-    pub fn notebooks(&self) -> &[(String, String)] {
-        &self.notebooks
-    }
-    pub fn connection(&self) -> Option<&str> {
-        self.connection.as_deref()
     }
 }
 
@@ -527,6 +496,8 @@ pub struct BackupVersion {
     created_at: String,
     bytes: Option<u64>,
     restore: Operation,
+    status: TaskStatus,
+    notebooks: usize,
 }
 impl BackupVersion {
     pub fn new(name: impl Into<String>, created_at: impl Into<String>, restore: Operation) -> Self {
@@ -535,7 +506,23 @@ impl BackupVersion {
             created_at: created_at.into(),
             bytes: None,
             restore,
+            status: TaskStatus::Completed,
+            notebooks: 1,
         }
+    }
+    pub fn with_status(mut self, status: TaskStatus) -> Self {
+        self.status = status;
+        self
+    }
+    pub fn status(&self) -> TaskStatus {
+        self.status
+    }
+    pub fn with_notebooks(mut self, notebooks: usize) -> Self {
+        self.notebooks = notebooks;
+        self
+    }
+    pub fn notebooks(&self) -> usize {
+        self.notebooks
     }
     pub fn with_bytes(mut self, bytes: u64) -> Self {
         self.bytes = Some(bytes);

@@ -91,6 +91,14 @@ impl Manifest {
                 && data.created_at.len() <= 100,
             "MANIFEST_IDENTITY",
         )?;
+        if let Some(set) = value.get("backupSet") {
+            let set: crate::backup_set::BackupSet = serde_json::from_value(set.clone())?;
+            set.validate()?;
+            ensure(
+                set.notebooks.contains(&data.notebook_id),
+                "BACKUP_SET_INVALID",
+            )?;
+        }
         let db = &data.database;
         ensure(
             db.chunk_size == CHUNK_BYTES

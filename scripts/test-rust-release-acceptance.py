@@ -34,11 +34,11 @@ class AcceptanceTests(unittest.TestCase):
 
     def candidate(self, target='mac-arm64'):
         cfg = n.CONFIG['targets'][target]
-        payload = 'Anynote.app' if target.startswith('mac-') else 'Anynote.AppDir'
+        payload = 'Anynote.app' if target.startswith('mac-') else 'Anynote'
         manifest = self.write(target + '/' + payload + n.MANIFEST, {
             'format': 'anynote.native-payload.v1', 'app_id': n.CONFIG['app_id'], 'version': n.version(),
             'target': target, 'profile': 'release', 'notebook_schema': n.CONFIG['notebook_schema']})
-        suffix = '.dmg' if target.startswith('mac-') else '.AppImage'
+        suffix = '.dmg' if target.startswith('mac-') else '.rpm'
         artifact = self.root / target / ('installer' + suffix)
         artifact.write_bytes(b'synthetic fixture, never real acceptance')
         return self.write(target + '/candidate.json', {

@@ -11,7 +11,11 @@ impl Manager<'_> {
             } => {
                 let token = zeroize::Zeroizing::new(token);
                 let connection = RecoveryConnection {
-                    id: uuid::Uuid::new_v4().to_string(),
+                    id: recovery_connections(&self.state)?
+                        .into_iter()
+                        .find(|c| c.endpoint == endpoint)
+                        .map(|c| c.id)
+                        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
                     name,
                     endpoint,
                     allow_insecure: false,
@@ -35,123 +39,103 @@ impl Manager<'_> {
                 )
             }
             Discover { connection, cursor } => {
-                let page = self
-                    .client(&connection)?
-                    .discover(cursor.as_deref(), cancel)
-                    .await?;
-                let mut r = Report::new(format!("找到 {} 个云备份版本", page.backups.len()));
-                for b in page.backups {
-                    r = r
-                        .backup(
-                            BackupVersion::new(
-                                &b.name,
-                                &b.created_at,
-                                CloudRestore {
-                                    connection: connection.clone(),
-                                    notebook: b.notebook_id.clone(),
-                                    lineage: b.lineage_id.clone(),
-                                    generation: b.id.clone(),
-                                    destination: PathBuf::new(),
-                                },
-                            )
-                            .with_bytes(b.database_bytes),
-                        )
-                        .line(
-                            format!("{} · {}", b.name, b.created_at),
-                            format!("{} 字节 · 版本 {}", b.database_bytes, b.snapshot_seq),
-                        )
-                        .action(
-                            format!("恢复 {} · {}", b.name, b.created_at),
-                            CloudRestore {
+                let offset = cursor
+                    .as_deref()
+                    .unwrap_or("0")
+                    .parse::<usize>()
+                    .map_err(|_| CloudError::new("INVALID_CURSOR"))?;
+                let batches = self.cloud_batches(&connection).await?;
+                let mut report = Report::new(format!("{} 次云端备份", batches.len()));
+                for batch in batches.iter().skip(offset).take(25) {
+                    report = report.backup(
+                        BackupVersion::new(
+                            "手动备份",
+                            &batch.set.created_at,
+                            CloudRestoreBatch {
                                 connection: connection.clone(),
-                                notebook: b.notebook_id,
-                                lineage: b.lineage_id,
-                                generation: b.id,
+                                batch: batch.set.id.clone(),
                                 destination: PathBuf::new(),
                             },
-                        );
+                        )
+                        .with_notebooks(batch.set.notebooks.len())
+                        .with_bytes(batch.members.iter().map(|m| m.database_bytes).sum())
+                        .with_status(if batch.complete() {
+                            TaskStatus::Completed
+                        } else {
+                            TaskStatus::Interrupted
+                        }),
+                    );
                 }
-                for w in page.warnings {
-                    r = r.line("提示", w);
-                }
-                if let Some(cursor) = page.cursor {
-                    r = r.action(
-                        "下一页云备份",
+                if offset + 25 < batches.len() {
+                    report = report.action(
+                        "下一页",
                         Discover {
                             connection,
-                            cursor: Some(cursor),
+                            cursor: Some((offset + 25).to_string()),
                         },
                     );
                 }
-                r
+                report
             }
-            AddCloud {
+            CloudRestoreBatch {
                 connection,
-                notebook,
-                interval_minutes,
+                batch,
+                destination,
             } => {
-                ensure(
-                    (1..=43_200).contains(&interval_minutes)
-                        && self.settings.local.len() + self.settings.cloud.len() < 100,
-                    "TARGET_INPUT",
-                )?;
-                let client = self.client(&connection)?;
-                client.test(cancel).await?;
-                let c = recovery_connections(&self.state)?
+                let batches = self.cloud_batches(&connection).await?;
+                let batch = batches
                     .into_iter()
-                    .find(|c| c.id == connection)
-                    .ok_or_else(|| CloudError::new("CONNECTION_NOT_FOUND"))?;
-                let id = notebook.clone();
-                let (revision, name) = self
-                    .queue
-                    .submit(move |s| {
-                        let b = s.notebook(&id)?;
-                        Ok((b.lease_revision()?, b.read().metadata().name.clone()))
-                    })?
-                    .wait()?;
-                ensure(
-                    self.settings.cloud.iter().all(|t| {
-                        t.identity.connection_id != connection || t.identity.notebook_id != notebook
-                    }),
-                    "TARGET_ALREADY_EXISTS",
-                )?;
-                let device_key = "management.device.id";
-                let device = match self.state.read(device_key)? {
-                    Some(b) => serde_json::from_slice(&b)?,
-                    None => {
-                        let id = uuid::Uuid::new_v4().to_string();
-                        self.state.write(device_key, &serde_json::to_vec(&id)?)?;
-                        id
+                    .find(|b| b.set.id == batch)
+                    .ok_or_else(|| CloudError::new("BACKUP_SET_NOT_FOUND"))?;
+                ensure(batch.complete(), "BACKUP_SET_INCOMPLETE")?;
+                let mut report = Report::new("正在恢复备份");
+                for (ix, member) in batch.members.iter().enumerate() {
+                    (self.progress)(report.clone().with_progress(ix, batch.members.len()));
+                    let outcome = match self
+                        .restore_cloud(
+                            &connection,
+                            &member.notebook_id,
+                            &member.lineage_id,
+                            &member.id,
+                            &destination,
+                        )
+                        .await
+                    {
+                        Ok(outcome) => outcome,
+                        Err(e) => {
+                            return Ok(Outcome::new(
+                                if e.cancelled() {
+                                    TaskStatus::Cancelled
+                                } else {
+                                    TaskStatus::Failed
+                                },
+                                report
+                                    .with_summary("恢复未全部完成，已恢复的笔记本已保留")
+                                    .line("错误", error_message(&e)),
+                            ));
+                        }
+                    };
+                    for (label, value) in outcome.report().lines() {
+                        report = report.line(label, value);
                     }
-                };
-                let target = CloudTarget {
-                    id: uuid::Uuid::new_v4().to_string(),
-                    name,
-                    identity: TransferIdentity {
-                        connection_id: connection,
-                        endpoint: c.endpoint,
-                        notebook_id: notebook,
-                        lineage_id: revision.lineage_id,
-                        direction: Direction::Upload,
-                        writer: Some(WriterIdentity {
-                            device_id: device,
-                            epoch: 1,
-                        }),
-                    },
-                    interval_minutes,
-                    paused: true,
-                };
-                target.identity.validate()?;
-                let id = target.id.clone();
-                self.settings.cloud.push(target);
-                self.save()?;
-                self.configure(&id)?;
-                Report::new(
-                    "云备份目标已保存，自动备份默认暂停。已有云端写入设备时，请先查看并明确接管。",
-                )
-                .action("立即备份", CloudBackup { target: id.clone() })
-                .action("查看写入设备", WriterPreview { target: id })
+                    for action in outcome.report().actions() {
+                        report = report.action(action.label(), action.operation().clone());
+                    }
+                    if outcome.status() != TaskStatus::Completed {
+                        return Ok(Outcome::new(
+                            outcome.status(),
+                            report.with_summary("恢复未全部完成，已恢复的笔记本已保留"),
+                        ));
+                    }
+                }
+                return Ok(Outcome::new(
+                    TaskStatus::Completed,
+                    report
+                        .with_summary("本次备份已恢复")
+                        .with_progress(batch.members.len(), batch.members.len()),
+                ));
             }
+            BackupCloudAll { connection } => return self.backup_cloud_all(&connection).await,
             CloudBackup { target } => self.backup_cloud(&target).await?,
             CloudRestore {
                 connection,
@@ -160,27 +144,9 @@ impl Manager<'_> {
                 generation,
                 destination,
             } => {
-                ensure(
-                    destination.is_absolute() && destination.is_dir(),
-                    "RESTORE_DESTINATION",
-                )?;
-                let c = recovery_connections(&self.state)?
-                    .into_iter()
-                    .find(|c| c.id == connection)
-                    .ok_or_else(|| CloudError::new("CONNECTION_NOT_FOUND"))?;
-                let client = CloudClient::from_vault(c.clone(), self.vault)?;
-                let identity = TransferIdentity {
-                    connection_id: connection,
-                    endpoint: c.endpoint,
-                    notebook_id: notebook,
-                    lineage_id: lineage,
-                    direction: Direction::Download,
-                    writer: None,
-                };
-                let mut session = TransferSession::open(self.directory, identity)?;
-                let meta =
-                    restore(&client, &mut session, &generation, &destination, cancel).await?;
-                return Ok(self.restored_outcome(&destination, &meta));
+                return self
+                    .restore_cloud(&connection, &notebook, &lineage, &generation, &destination)
+                    .await;
             }
             Devices { connection } => {
                 let devices = self.client(&connection)?.capture_devices(cancel).await?;
@@ -467,19 +433,233 @@ impl Manager<'_> {
             .find(|t| t.id == target)
             .ok_or_else(|| CloudError::new("TARGET_NOT_FOUND"))?;
         t.identity = outcome.identity;
-        t.paused = true;
         self.save()?;
-        self.configure(target)?;
-        Ok(Report::new(
-            "云端写入已由本设备接管。自动备份保持暂停，可核对后手动启用。",
+        Ok(Report::new("云端写入已由本设备接管，可继续手动备份。"))
+    }
+    fn ensure_cloud_target(
+        &mut self,
+        connection: &str,
+        book: &CatalogEntry,
+    ) -> CloudResult<String> {
+        let id = book.id.clone();
+        let revision = self
+            .queue
+            .submit(move |s| s.notebook(&id)?.lease_revision())?
+            .wait()?;
+        let c = recovery_connections(&self.state)?
+            .into_iter()
+            .find(|c| c.id == connection)
+            .ok_or_else(|| CloudError::new("CONNECTION_NOT_FOUND"))?;
+        if let Some(t) = self.settings.cloud.iter().find(|t| {
+            t.identity.connection_id == connection
+                && t.identity.notebook_id == book.id
+                && t.identity.lineage_id == revision.lineage_id
+                && t.identity.endpoint == c.endpoint
+        }) {
+            return Ok(t.id.clone());
+        }
+        let device_key = "management.device.id";
+        let device = match self.state.read(device_key)? {
+            Some(b) => serde_json::from_slice(&b)?,
+            None => {
+                let id = uuid::Uuid::new_v4().to_string();
+                self.state.write(device_key, &serde_json::to_vec(&id)?)?;
+                id
+            }
+        };
+        let target = CloudTarget {
+            id: uuid::Uuid::new_v4().to_string(),
+            name: book.name.clone(),
+            identity: TransferIdentity {
+                connection_id: connection.into(),
+                endpoint: c.endpoint,
+                notebook_id: book.id.clone(),
+                lineage_id: revision.lineage_id,
+                direction: Direction::Upload,
+                writer: Some(WriterIdentity {
+                    device_id: device,
+                    epoch: 1,
+                }),
+            },
+        };
+        target.identity.validate()?;
+        let id = target.id.clone();
+        self.settings.cloud.push(target);
+        self.save()?;
+        Ok(id)
+    }
+    async fn restore_cloud(
+        &self,
+        connection: &str,
+        notebook: &str,
+        lineage: &str,
+        generation: &str,
+        destination: &Path,
+    ) -> CloudResult<Outcome> {
+        ensure(
+            destination.is_absolute() && destination.is_dir(),
+            "RESTORE_DESTINATION",
+        )?;
+        let c = recovery_connections(&self.state)?
+            .into_iter()
+            .find(|c| c.id == connection)
+            .ok_or_else(|| CloudError::new("CONNECTION_NOT_FOUND"))?;
+        let client = CloudClient::from_vault(c.clone(), self.vault)?;
+        let identity = TransferIdentity {
+            connection_id: connection.into(),
+            endpoint: c.endpoint,
+            notebook_id: notebook.into(),
+            lineage_id: lineage.into(),
+            direction: Direction::Download,
+            writer: None,
+        };
+        let mut session = TransferSession::open(self.directory, identity)?;
+        let meta = restore(
+            &client,
+            &mut session,
+            generation,
+            destination,
+            &self.cancel.network,
+        )
+        .await?;
+        Ok(self.restored_outcome(destination, &meta))
+    }
+    async fn cloud_batches(&self, connection: &str) -> CloudResult<Vec<CloudBatch>> {
+        let client = self.client(connection)?;
+        let mut cursor = None;
+        let mut seen = std::collections::BTreeSet::new();
+        let mut batches = std::collections::BTreeMap::<String, CloudBatch>::new();
+        loop {
+            let page = client
+                .discover(cursor.as_deref(), &self.cancel.network)
+                .await?;
+            ensure(page.warnings.is_empty(), "BACKUP_DISCOVERY_INCOMPLETE")?;
+            for member in page.backups {
+                let Some(set) = member.backup_set.clone() else {
+                    continue;
+                };
+                set.validate()?;
+                ensure(
+                    set.notebooks.contains(&member.notebook_id),
+                    "BACKUP_SET_INVALID",
+                )?;
+                let batch = batches.entry(set.id.clone()).or_insert_with(|| CloudBatch {
+                    set: set.clone(),
+                    members: vec![],
+                });
+                ensure(
+                    batch.set == set
+                        && !batch
+                            .members
+                            .iter()
+                            .any(|m| m.notebook_id == member.notebook_id),
+                    "BACKUP_SET_INVALID",
+                )?;
+                batch.members.push(member);
+            }
+            cursor = page.cursor;
+            let Some(next) = &cursor else { break };
+            ensure(
+                seen.len() < 1000 && seen.insert(next.clone()),
+                "BACKUP_LIMIT",
+            )?;
+        }
+        let mut batches: Vec<_> = batches.into_values().collect();
+        batches.sort_by(|a, b| {
+            b.set
+                .created_at
+                .cmp(&a.set.created_at)
+                .then(b.set.id.cmp(&a.set.id))
+        });
+        Ok(batches)
+    }
+    async fn backup_cloud_all(&mut self, connection: &str) -> CloudResult<Outcome> {
+        ensure(
+            self.client(connection)?
+                .test(&self.cancel.network)
+                .await?
+                .has("backup-sets-v1"),
+            "BACKUP_SETS_UNSUPPORTED",
+        )?;
+        let books = self.books()?;
+        ensure(!books.is_empty(), "NOTEBOOK_SELECTION")?;
+        let set = crate::backup_set::BackupSet::new(books.iter().map(|b| b.id.clone()).collect())?;
+        let mut completed = 0;
+        let mut report = Report::new("全部笔记本云备份已完成");
+        let mut status = TaskStatus::Completed;
+        for (ix, book) in books.iter().enumerate() {
+            if self.cancel.network.is_cancelled() {
+                if status == TaskStatus::Completed {
+                    status = TaskStatus::Cancelled;
+                }
+                for remaining in &books[ix..] {
+                    report = report.line(&remaining.name, "未执行（已取消）");
+                }
+                break;
+            }
+            let target = self.ensure_cloud_target(connection, book);
+            let progress = |stage: Report| {
+                (self.progress)(
+                    stage
+                        .line("笔记本", &book.name)
+                        .with_progress(ix, books.len()),
+                );
+            };
+            let result = match &target {
+                Ok(target) => self.upload_cloud(target, &progress, Some(&set)).await,
+                Err(e) => Err(CloudError::new(&e.code)),
+            };
+            match result {
+                Ok(done) => {
+                    completed += 1;
+                    report = report.line(&book.name, done.summary());
+                }
+                Err(e) => {
+                    status = if e.cancelled() && status != TaskStatus::Failed {
+                        TaskStatus::Cancelled
+                    } else {
+                        TaskStatus::Failed
+                    };
+                    report = report.line(&book.name, format!("{}：{}", error_message(&e), e.code));
+                    if let Ok(target) = target {
+                        report = report.action(
+                            format!("查看 {} 的写入权限", book.name),
+                            Operation::WriterPreview { target },
+                        );
+                    }
+                }
+            }
+        }
+        let summary = match status {
+            TaskStatus::Completed => "全部笔记本云备份已完成",
+            TaskStatus::Cancelled => "云备份已取消，已提交的备份已保留",
+            _ => "云备份未全部完成，请检查失败的笔记本后重试",
+        };
+        Ok(Outcome::new(
+            status,
+            report
+                .with_summary(summary)
+                .with_progress(completed, books.len()),
         ))
     }
     pub(super) async fn backup_cloud(&self, target: &str) -> CloudResult<Report> {
+        self.upload_cloud(target, self.progress, None).await
+    }
+    async fn upload_cloud(
+        &self,
+        target: &str,
+        progress: &dyn Fn(Report),
+        backup_set: Option<&crate::backup_set::BackupSet>,
+    ) -> CloudResult<Report> {
         let t = self.cloud(target)?;
         let client = self.client(&t.identity.connection_id)?;
         let mut session = TransferSession::open(self.directory, t.identity.clone())?;
+        // Finish an older immutable upload before capturing this manual backup's generation.
+        if backup_set.is_some() && session.cursor()?.pending_generation.is_some() {
+            resume_upload(&client, &mut session, &self.cancel.network).await?;
+        }
         if session.cursor()?.pending_generation.is_none() {
-            (self.progress)(Report::new("正在捕获云备份切面"));
+            (progress)(Report::new("正在捕获云备份切面"));
             let caps = client.test(&self.cancel.network).await?;
             let pending = if caps.has("capture-v1") {
                 client
@@ -507,13 +687,14 @@ impl Manager<'_> {
                 &head,
                 &now.to_rfc3339(),
                 UploadProjection {
+                    backup_set,
                     browse: caps.has("browse-snapshot-v1"),
                     captures: caps.has("capture-v1").then_some(&pending),
                 },
                 &self.cancel.storage,
             )?;
         }
-        (self.progress)(Report::new("正在上传并核对云端提交结果"));
+        (progress)(Report::new("正在上传并核对云端提交结果"));
         let cursor = resume_upload(&client, &mut session, &self.cancel.network).await?;
         Ok(Report::new("云备份已确认提交")
             .line("版本", cursor.last_generation)
@@ -538,5 +719,15 @@ fn retention_report(target: &str, p: RetentionProgress) -> Report {
                 target: target.into(),
             },
         )
+    }
+}
+
+struct CloudBatch {
+    set: crate::backup_set::BackupSet,
+    members: Vec<DiscoveredBackup>,
+}
+impl CloudBatch {
+    fn complete(&self) -> bool {
+        self.members.len() == self.set.notebooks.len()
     }
 }

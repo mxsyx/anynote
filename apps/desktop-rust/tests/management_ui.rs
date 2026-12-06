@@ -43,7 +43,7 @@ fn spin(
     let state = cx
         .update_window(window, |_, w, _| {
             (
-                w.try_find("management-status")
+                w.try_find("management-backup-progress")
                     .and_then(|s| s.label().map(str::to_owned)),
                 w.try_find("management-report-summary")
                     .and_then(|s| s.label().map(str::to_owned)),
@@ -51,108 +51,6 @@ fn spin(
         })
         .unwrap();
     panic!("management UI did not settle: {state:?}");
-}
-#[gpui_kit::test]
-fn management_controls_run_integrity_and_diagnostics_with_real_backend(cx: &mut TestAppContext) {
-    cx.background_executor.allow_parking();
-    let backend = Backend::new();
-    let Reply::Document(d) = reply(&backend.client, Command::CreateDocument) else {
-        panic!()
-    };
-    let notebook = d.id().notebook().to_string();
-    cx.update(|cx| {
-        gpui_kit::init(cx);
-        BackendSession::install(backend.client.clone(), cx);
-    });
-    let (window, _) = cx.update(|cx| {
-        gpui_kit::open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                    Default::default(),
-                    size(px(1100.), px(850.)),
-                ))),
-                ..Default::default()
-            },
-            cx,
-            |_, cx| cx.new(|_| Host),
-        )
-        .unwrap()
-    });
-    cx.update_window(window, |_, w, cx| open_dialog(w, cx))
-        .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find("management-status")
-            .and_then(|s| s.label().map(str::to_owned))
-            .is_some_and(|s| s.is_empty())
-    });
-    cx.update_window(window, |_, w, cx| {
-        media_ui::click_label(w, "诊断", cx);
-        w.click("management-integrity", cx);
-    })
-    .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find("management-form-submit").is_some()
-    });
-    cx.update_window(window, |_, w, cx| {
-        w.click("management-form-submit", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(window, |_, w, cx| {
-        w.render_frame(cx);
-        assert!(w.try_find("management-form-submit").is_some());
-        w.click(format!("management-choice-{notebook}"), cx);
-        w.click("management-form-submit", cx);
-    })
-    .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find("management-report-summary")
-            .and_then(|s| s.label().map(str::to_owned))
-            .as_deref()
-            == Some("完整性检查通过")
-    });
-    let Reply::Management(ManagementReply::Jobs(jobs)) = reply(
-        &backend.client,
-        Command::Management(ManagementCommand::Jobs),
-    ) else {
-        panic!()
-    };
-    assert!(jobs.iter().any(
-        |j| matches!(j.operation(),Some(Operation::Integrity{notebook:book})if book==&notebook)
-            && j.task().status() == TaskStatus::Completed
-    ));
-    cx.update_window(window, |_, w, cx| w.click("diagnostics-full", cx))
-        .unwrap();
-    spin(
-        cx,
-        window,
-        |_, _| matches!(reply(&backend.client,Command::GetDiagnostics),Reply::Diagnostics(d)if d.level()==DiagnosticLevel::Full),
-    );
-    cx.update_window(window, |_, w, cx| w.click("diagnostics-clear", cx))
-        .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find("diagnostics-clear-confirm").is_some()
-    });
-    cx.update_window(window, |_, w, cx| w.press("escape", cx))
-        .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find("diagnostics-clear-confirm").is_none()
-    });
-    cx.update_window(window, |_, w, cx| {
-        assert_eq!(w.find("diagnostics-clear").focused(), Some(true));
-        w.click("diagnostics-clear", cx);
-    })
-    .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find("diagnostics-clear-confirm").is_some()
-    });
-    cx.update_window(window, |_, w, cx| w.click("diagnostics-clear-confirm", cx))
-        .unwrap();
-    spin(
-        cx,
-        window,
-        |_, _| matches!(reply(&backend.client,Command::GetDiagnostics),Reply::Diagnostics(d)if d.events().is_empty()),
-    );
 }
 #[gpui_kit::test]
 fn connection_form_validation_masking_and_cancel_preserve_focus(cx: &mut TestAppContext) {
@@ -179,23 +77,22 @@ fn connection_form_validation_masking_and_cancel_preserve_focus(cx: &mut TestApp
     cx.update_window(window, |_, w, cx| open_dialog(w, cx))
         .unwrap();
     spin(cx, window, |w, _| {
-        w.try_find("management-status")
-            .and_then(|s| s.label().map(str::to_owned))
-            .is_some_and(|s| s.is_empty())
+        w.try_find("management-configure-local")
+            .is_some_and(|b| b.disabled() != Some(true))
     });
     cx.update_window(window, |_, w, cx| {
         media_ui::click_label(w, "云端备份", cx);
-        w.click("management-add-connection", cx);
+        w.click("management-configure-cloud", cx);
     })
     .unwrap();
     spin(cx, window, |w, _| {
-        w.try_find("management-field-2").is_some()
+        w.try_find("management-field-1").is_some()
     });
     cx.update_window(window, |_, w, cx| {
-        w.click("management-field-2", cx);
+        w.click("management-field-1", cx);
         w.input("secret-test-token", cx);
         assert_ne!(
-            w.find("management-field-2").value(),
+            w.find("management-field-1").value(),
             Some("secret-test-token")
         );
         w.click("management-form-submit", cx);
@@ -208,7 +105,7 @@ fn connection_form_validation_masking_and_cancel_preserve_focus(cx: &mut TestApp
         w.try_find("management-form-submit").is_none()
     });
     cx.update_window(window, |_, w, _| {
-        assert_eq!(w.find("management-add-connection").focused(), Some(true))
+        assert_eq!(w.find("management-configure-cloud").focused(), Some(true))
     })
     .unwrap();
     let Reply::Management(ManagementReply::Jobs(jobs)) = reply(
@@ -257,15 +154,7 @@ fn local_restore_stays_in_one_dialog_and_finishes_after_closing(cx: &mut TestApp
     let destination = backend.root.join("restored");
     std::fs::create_dir(&disk).unwrap();
     std::fs::create_dir(&destination).unwrap();
-    run(
-        &backend,
-        Operation::AddLocal {
-            directory: disk,
-            name: "工作备份 SSD".into(),
-            notebooks: vec![book.clone()],
-            interval_minutes: 60,
-        },
-    );
+    run(&backend, Operation::ConfigureLocal { directory: disk });
     let overview = run(&backend, Operation::Overview);
     let target = overview
         .report()
@@ -296,12 +185,10 @@ fn local_restore_stays_in_one_dialog_and_finishes_after_closing(cx: &mut TestApp
     });
     cx.update_window(window, |_, w, cx| open_dialog(w, cx))
         .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find("management-restore-version-0").is_some()
-    });
+    spin(cx, window, |w, _| !w.find_all_by_label("恢复").is_empty());
     cx.update_window(window, |_, w, cx| {
         assert_eq!(cx.windows().len(), 1);
-        w.click("management-restore-version-0", cx);
+        media_ui::click_label(w, "恢复", cx);
     })
     .unwrap();
     assert!(cx.did_prompt_for_paths());
@@ -322,14 +209,12 @@ fn local_restore_stays_in_one_dialog_and_finishes_after_closing(cx: &mut TestApp
         !w.find_all_by_label("本地备份").is_empty()
     });
     cx.update_window(window, |_, w, _| {
-        assert_eq!(w.find("management-restore-version-0").focused(), Some(true))
+        assert_eq!(w.find_by_label("恢复").focused(), Some(true))
     })
     .unwrap();
     assert_eq!(std::fs::read_dir(&destination).unwrap().count(), 0);
-    cx.update_window(window, |_, w, cx| {
-        w.click("management-restore-version-0", cx)
-    })
-    .unwrap();
+    cx.update_window(window, |_, w, cx| media_ui::click_label(w, "恢复", cx))
+        .unwrap();
     cx.simulate_path_prompt_response(|_| Some(vec![destination.clone()]));
     spin(cx, window, |w, _| {
         w.try_find("management-confirm-submit").is_some()
@@ -343,7 +228,7 @@ fn local_restore_stays_in_one_dialog_and_finishes_after_closing(cx: &mut TestApp
     spin(
         cx,
         window,
-        |_, _| matches!(reply(&backend.client, Command::Management(ManagementCommand::Jobs)), Reply::Management(ManagementReply::Jobs(jobs)) if jobs.iter().any(|job| matches!(job.operation(), Some(Operation::LocalRestore { .. })) && job.task().status() == TaskStatus::Completed)),
+        |_, _| matches!(reply(&backend.client, Command::Management(ManagementCommand::Jobs)), Reply::Management(ManagementReply::Jobs(jobs)) if jobs.iter().any(|job| matches!(job.operation(), Some(Operation::LocalRestoreBatch { .. })) && job.task().status() == TaskStatus::Completed)),
     );
     let entries: Vec<_> = std::fs::read_dir(&destination)
         .unwrap()
@@ -354,110 +239,7 @@ fn local_restore_stays_in_one_dialog_and_finishes_after_closing(cx: &mut TestApp
     assert!(backend.root.join("workspace").join(&book).exists());
     cx.update_window(window, |_, w, cx| open_dialog(w, cx))
         .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find("management-restore-version-0").is_some()
-    });
-    cx.update_window(window, |_, w, cx| media_ui::click_label(w, "任务", cx))
-        .unwrap();
-    spin(cx, window, |w, _| {
-        !w.find_all_by_label("从本地备份恢复 · 已完成").is_empty()
-    });
-}
-
-#[gpui_kit::test]
-fn cleanup_requires_review_and_keeps_cancel_inside_main_dialog(cx: &mut TestAppContext) {
-    cx.background_executor.allow_parking();
-    let backend = Backend::new();
-    let Reply::Document(document) = reply(&backend.client, Command::CreateDocument) else {
-        panic!()
-    };
-    let book = document.id().notebook().to_string();
-    let snapshots = backend.root.join("workspace").join(&book).join("snapshots");
-    std::fs::create_dir(&snapshots).unwrap();
-    for number in 1..=3 {
-        std::fs::write(
-            snapshots.join(format!("{number}.anynote")),
-            format!("snapshot{number}"),
-        )
-        .unwrap();
-    }
-    cx.update(|cx| {
-        gpui_kit::init(cx);
-        BackendSession::install(backend.client.clone(), cx);
-    });
-    let (window, _) = cx.update(|cx| {
-        gpui_kit::open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                    Default::default(),
-                    size(px(1100.), px(850.)),
-                ))),
-                ..Default::default()
-            },
-            cx,
-            |_, cx| cx.new(|_| Host),
-        )
-        .unwrap()
-    });
-    cx.update_window(window, |_, w, cx| open_dialog(w, cx))
-        .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find("management-status")
-            .and_then(|s| s.label().map(str::to_owned))
-            .is_some_and(|s| s.is_empty())
-    });
-    cx.update_window(window, |_, w, cx| {
-        media_ui::click_label(w, "诊断", cx);
-        w.click("management-cleanup", cx);
-    })
-    .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find("management-form-submit").is_some()
-    });
-    cx.update_window(window, |_, w, cx| {
-        w.click("management-field-0", cx);
-        w.press("ctrl-a", cx);
-        w.input("1", cx);
-        w.click("management-field-1", cx);
-        w.press("ctrl-a", cx);
-        w.input("0", cx);
-        w.click(format!("management-choice-{book}"), cx);
-        w.click("management-form-submit", cx);
-    })
-    .unwrap();
-    spin(cx, window, |w, _| {
-        !w.find_all_by_label("隔离这些快照").is_empty()
-    });
-    cx.update_window(window, |_, w, cx| {
-        media_ui::click_label(w, "隔离这些快照", cx)
-    })
-    .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find("management-confirm-check").is_some()
-    });
-    cx.update_window(window, |_, w, cx| {
-        w.press("enter", cx);
-        w.render_frame(cx);
-        assert!(w.try_find("management-confirm-submit").is_some());
-        w.press("escape", cx);
-    })
-    .unwrap();
-    assert!(snapshots.join("1.anynote").exists());
-    spin(cx, window, |w, _| !w.find_all_by_label("诊断").is_empty());
-    cx.update_window(window, |_, w, cx| {
-        media_ui::click_label(w, "隔离这些快照", cx)
-    })
-    .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find("management-confirm-check").is_some()
-    });
-    cx.update_window(window, |_, w, cx| {
-        w.click("management-confirm-check", cx);
-        w.click("management-confirm-submit", cx);
-    })
-    .unwrap();
-    spin(cx, window, |_, _| !snapshots.join("1.anynote").exists());
-    assert!(snapshots.join("3.anynote").exists());
+    spin(cx, window, |w, _| !w.find_all_by_label("恢复").is_empty());
 }
 
 #[gpui_kit::test]
@@ -497,4 +279,81 @@ fn workspace_opens_management_in_the_current_window(cx: &mut TestAppContext) {
         assert_eq!(w.find("workspace-backup").focused(), Some(true));
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn choose_directory_and_run_manual_backup_in_place(cx: &mut TestAppContext) {
+    cx.background_executor.allow_parking();
+    let backend = Backend::new();
+    reply(&backend.client, Command::CreateDocument);
+    let directory = backend.root.join("backup");
+    std::fs::create_dir(&directory).unwrap();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        BackendSession::install(backend.client.clone(), cx);
+    });
+    for (width, dark) in [(1100., false), (680., true)] {
+        cx.update(|cx| {
+            gpui_kit::component::Theme::change(
+                if dark {
+                    gpui_kit::component::ThemeMode::Dark
+                } else {
+                    gpui_kit::component::ThemeMode::Light
+                },
+                None,
+                cx,
+            );
+        });
+        let (window, _) = cx.update(|cx| {
+            gpui_kit::open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        Default::default(),
+                        size(px(width), px(750.)),
+                    ))),
+                    ..Default::default()
+                },
+                cx,
+                |_, cx| cx.new(|_| Host),
+            )
+            .unwrap()
+        });
+        cx.update_window(window, |_, w, cx| open_dialog(w, cx))
+            .unwrap();
+        spin(cx, window, |w, _| {
+            w.try_find("management-configure-local")
+                .is_some_and(|b| b.disabled() != Some(true))
+        });
+        cx.update_window(window, |_, w, cx| w.click("management-configure-local", cx))
+            .unwrap();
+        assert!(cx.did_prompt_for_paths());
+        cx.simulate_path_prompt_response(|options| {
+            assert!(options.directories && !options.files);
+            Some(vec![directory.clone()])
+        });
+        spin(cx, window, |w, _| {
+            w.try_find("management-backup-now")
+                .is_some_and(|b| b.disabled() != Some(true))
+        });
+        cx.update_window(window, |_, w, cx| {
+            let configure = w.find("management-configure-local").bounds();
+            let backup = w.find("management-backup-now").bounds();
+            assert!((configure.origin.y - backup.origin.y).abs() <= px(1.));
+            assert!(backup.right() < px(width));
+            w.click("management-backup-now", cx);
+        })
+        .unwrap();
+        spin(cx, window, |w, _| {
+            w.try_find("management-backup-progress").is_some()
+                && w.try_find("management-backup-now")
+                    .is_some_and(|b| b.disabled() != Some(true))
+        });
+        spin(cx, window, |w, _| !w.find_all_by_label("恢复").is_empty());
+        cx.update_window(window, |_, w, cx| {
+            assert!(w.find("management-backup-now").visible());
+            assert!(w.find_all_by_label("恢复").iter().any(|row| row.visible()));
+            w.click("management-close", cx);
+        })
+        .unwrap();
+    }
 }

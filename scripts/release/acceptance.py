@@ -89,7 +89,7 @@ def candidate(path):
     cfg = n.CONFIG['targets'][target]
     require(ci['runner_os'] == {'macos': 'macOS', 'linux': 'Linux'}[cfg['os']] and
             ci['runner_arch'] == {'aarch64': 'ARM64', 'x86_64': 'X64'}[cfg['arch']], 'CI runner target mismatch')
-    payload_name = 'Anynote.app' if target.startswith('mac-') else 'Anynote.AppDir'
+    payload_name = 'Anynote.app' if target.startswith('mac-') else 'Anynote'
     manifest_path = relative_file(path.parent, payload_name + n.MANIFEST)
     require(n.digest(manifest_path) == data['payload_manifest_sha256'], 'payload manifest hash mismatch')
     manifest = read_json(manifest_path)
@@ -98,7 +98,7 @@ def candidate(path):
             manifest['profile'] == 'release' and manifest['notebook_schema'] == n.CONFIG['notebook_schema'], 'payload identity mismatch')
     artifact = data['artifact']
     package = relative_file(path.parent, artifact['name'])
-    suffix = '.dmg' if target.startswith('mac-') else '.AppImage'
+    suffix = '.dmg' if target.startswith('mac-') else '.rpm'
     require(package.suffix == suffix and package.stat().st_size > 0 and
             n.digest(package) == artifact['sha256'] and package.stat().st_size == artifact['size'], 'installer hash/size/type mismatch')
     health = data['health']

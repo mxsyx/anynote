@@ -171,6 +171,11 @@ export interface Asset {
 
 /** Manifest of an ordered, self-contained SQLite snapshot. */
 export interface SnapshotManifest {
+  backupSet?: {
+    id: string;
+    createdAt: string;
+    notebooks: string[];
+  };
   browse?: {
     version: 1;
     objects: { path: string; hash: string; size: number }[];

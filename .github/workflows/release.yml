@@ -50,11 +50,14 @@ jobs:
           python-version: "3.12"
       - name: Linux dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y clang cmake libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libvulkan-dev libgtk-3-dev libwebkit2gtk-4.1-dev libfuse2t64
+        run: sudo apt-get update && sudo apt-get install -y clang cmake libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libvulkan-dev libgtk-3-dev libwebkit2gtk-4.1-dev rpm rpm2cpio cpio
       - run: rustup show
       - run: cargo fetch --locked
       - run: python scripts/test-rust-release.py
       - run: python scripts/test-rust-release-acceptance.py
+      - name: RPM packaging regressions
+        if: runner.os == 'Linux'
+        run: python scripts/test-linux-rpm.py
       - name: Import temporary signing identity
         if: inputs.sign && matrix.signing != 'none'
         run: python scripts/release/identity.py prepare --target ${{ matrix.signing }}
@@ -80,9 +83,16 @@ jobs:
         run: |
           case '${{ matrix.signing }}' in
             mac) payload=Anynote.app ;;
-            *) payload=Anynote.AppDir ;;
+            *) payload=Anynote ;;
           esac
           python scripts/test-native-payload.py "tmp/rm36/${{ matrix.target }}/$payload"
+      - name: Fedora RPM installation
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm \
+            -v "$PWD:/workspace:ro" \
+            -v "$PWD/tmp/rm36/linux-x64:/candidate" \
+            fedora:43 bash -c 'dnf install -y python3 && python3 /workspace/scripts/test-rpm-install.py /candidate'
       - name: Remove temporary signing identity
         if: always() && inputs.sign && matrix.signing != 'none'
         run: python scripts/release/identity.py cleanup --target ${{ matrix.signing }}
@@ -91,10 +101,11 @@ jobs:
           name: native-${{ matrix.target }}
           path: |
             tmp/rm36/${{ matrix.target }}/*.dmg
-            tmp/rm36/${{ matrix.target }}/*.AppImage
+            tmp/rm36/${{ matrix.target }}/*.rpm
             tmp/rm36/${{ matrix.target }}/*.manifest.json
             tmp/rm36/${{ matrix.target }}/candidate.json
             tmp/rm36/${{ matrix.target }}/payload-tests.json
+            tmp/rm36/${{ matrix.target }}/rpm-install-tests.json
             tmp/rm36/${{ matrix.target }}/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

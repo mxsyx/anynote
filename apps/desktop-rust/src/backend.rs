@@ -18,7 +18,6 @@ enum Input {
     Closed,
     Invalid(ServiceError),
     Finished(Uuid),
-    ManagementTick,
     ManagementProgress(Uuid, anynote_core::management::Report),
     ManagementFinished(Uuid, anynote_services::management::Outcome),
     DocumentFinished(u64, ServiceResult<Reply>),
@@ -265,29 +264,8 @@ impl Backend {
             epoch: self.epoch,
         })
         .await?;
-        let timer_input = self.input.clone();
-        let timer = tokio::spawn(async move {
-            loop {
-                tokio::time::sleep(Duration::from_secs(60)).await;
-                if timer_input.send(Input::ManagementTick).await.is_err() {
-                    break;
-                }
-            }
-        });
         while let Ok(input) = incoming.recv().await {
             match input {
-                Input::ManagementTick => {
-                    if self.management_active.is_empty()
-                        && anynote_services::management::has_enabled_targets(&self.directory)
-                    {
-                        let _ = self.management_command(
-                            anynote_core::management::ManagementCommand::Start {
-                                operation: anynote_core::management::Operation::RunScheduled,
-                                confirmed: false,
-                            },
-                        );
-                    }
-                }
                 Input::ManagementProgress(id, report) => {
                     if let Some(job) = self
                         .management_jobs
@@ -371,7 +349,6 @@ impl Backend {
                 }
             }
         }
-        timer.abort();
         // EOF is not successful completion. Recovery preserves the original recovery policy.
         for task in self
             .tasks

@@ -31,4 +31,6 @@ G09 的 `maintenance-lifecycle-v1` 需要 D1 迁移至 `0005.sql`，支持过期
 
 Worker 公布 `backup-discovery-v1` 能力。认证的 `GET /v1/backups` 跨 Notebook/lineage 列举已提交且未退役的版本，返回 `backups`、`warnings` 和下一页 `cursor`，每页最多 10 个版本；用 `?cursor=…` 继续。接口读取并验证 R2 清单，不修改远端写入身份或版本。
 
-使用匹配的新 Worker 数据库和客户端部署。客户端入口为「设置 → 从云端恢复」。
+整次手动备份要求 `backup-sets-v1`：同一批次的每份清单携带相同的 `backupSet`（`id`、`createdAt`、`notebooks`），发现接口原样返回该信息。客户端跨分页核对全部成员后，按批次展示一条历史并恢复其中所有笔记本。取消、失败或成员退役导致的缺失会标记为不完整，禁止整次恢复；不按时间接近程度猜测分组。此扩展无需新增 D1 迁移，需要同步更新 Worker 和客户端。
+
+使用匹配的新 Worker 数据库和客户端部署。客户端入口为「备份与恢复 → 云端备份」。

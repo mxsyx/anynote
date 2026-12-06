@@ -38,6 +38,7 @@ pub fn prepare_upload_with_captures(
         created_at,
         UploadProjection {
             browse: true,
+            backup_set: None,
             captures: Some(pending_captures),
         },
         cancel,
@@ -46,6 +47,7 @@ pub fn prepare_upload_with_captures(
 
 pub struct UploadProjection<'a> {
     pub browse: bool,
+    pub backup_set: Option<&'a crate::backup_set::BackupSet>,
     pub captures: Option<&'a [String]>,
 }
 
@@ -148,6 +150,14 @@ pub fn prepare_upload_with_projection(
     }
     if let Some(acks) = acks {
         value["captureAcks"] = acks;
+    }
+    if let Some(set) = projection.backup_set {
+        set.validate()?;
+        ensure(
+            set.notebooks.contains(&data.notebook_id),
+            "BACKUP_SET_INVALID",
+        )?;
+        value["backupSet"] = serde_json::to_value(set)?;
     }
     let manifest = Manifest::parse(&serde_json::to_vec(&value)?)?;
     cancel.check()?;

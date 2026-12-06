@@ -1,5 +1,7 @@
 //! Local backup v3. Synchronous entry points run on a service worker, never the UI thread.
+mod batches;
 mod io;
+pub use batches::{BackupBatch, batch_complete, create_batch, list_batches, open_batch};
 mod jobs;
 pub use jobs::{JobContext, JobReceipt, LocalJob, job_receipt, prepare_job};
 mod manifest;
