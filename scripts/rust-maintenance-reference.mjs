@@ -609,7 +609,6 @@ try {
   );
   const diag = await rust({ ...owner, operation: "diagnostics" });
   assert.equal(diag.notebookLocked, false);
-  assert.equal(diag.legacyLock, false);
   block = {
     path: "/writer",
     status: 409,
@@ -622,69 +621,6 @@ try {
     "HTTP_409",
   );
   record("diagnostics are read-only and unknown error text is redacted");
-  if (!workerd) {
-    plan = await rust({ ...owner, operation: "preview", policy });
-    const execution = randomUUID();
-    env.DB.db
-      .prepare(
-        "UPDATE retention_plans SET status='deleting',execution_id=?,execution_owner=NULL WHERE id=?",
-      )
-      .run(execution, plan.id);
-    env.DB.db
-      .prepare("UPDATE notebook_state SET maintenance_id=? WHERE notebook_id=?")
-      .run(plan.id, identity.notebookId);
-    assert.equal(
-      (await rust({ ...owner, operation: "diagnostics" })).legacyLock,
-      true,
-    );
-    assert.equal(
-      (
-        await raw({
-          ...owner,
-          operation: "apply",
-          plan: plan.id,
-          confirmed: true,
-        })
-      ).error,
-      "CLEANUP_BUSY",
-    );
-    assert.equal(
-      (await raw({ ...owner, operation: "release", plan: plan.id, execution }))
-        .error,
-      "CONFIRMATION_REQUIRED",
-    );
-    assert.equal(
-      (
-        await raw({
-          ...owner,
-          operation: "release",
-          plan: plan.id,
-          execution: randomUUID(),
-          confirmed: true,
-        })
-      ).error,
-      "LEGACY_LOCK_CHANGED",
-    );
-    await rust({
-      ...owner,
-      operation: "release",
-      plan: plan.id,
-      execution,
-      confirmed: true,
-    });
-    assert.equal(
-      (await rust({ ...owner, operation: "diagnostics" })).notebookLocked,
-      true,
-    );
-    for (let i = 0; i < 100; i++) {
-      progress = await rust({ ...owner, operation: "resume" });
-      if (progress.completed) break;
-    }
-    assert.ok(progress.completed);
-    record(
-      "legacy execution requires exact identity and stopped-request attestation; notebook gate stays held",
-    );
-  }
   writeFileSync(
     join(root, "report.json"),
     JSON.stringify(

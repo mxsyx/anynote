@@ -1,7 +1,7 @@
 use anynote_core::{backend::*, management::*};
 use anynote_services::{
     cloud::*,
-    config_migration::{Result as SecretResult, credentials::SecretStore},
+    credentials::{Result as SecretResult, SecretStore},
     management::{ManagementCancellation, Outcome, execute},
 };
 use anynote_storage::{notebook::*, runtime_state::RuntimeState};

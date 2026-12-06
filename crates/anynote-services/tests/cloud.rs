@@ -1,6 +1,6 @@
 use anynote_services::{
     cloud::*,
-    config_migration::{Result as SecretResult, credentials::SecretStore},
+    credentials::{Result as SecretResult, SecretStore},
 };
 use anynote_storage::{notebook::*, runtime_state::RuntimeState};
 use serde_json::json;

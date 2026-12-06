@@ -124,7 +124,6 @@ pub fn open_or_activate(cx: &mut App, probe: Probe) -> gpui_kit::Result<()> {
 
 pub struct Shell {
     input: Entity<InputState>,
-    migration: Entity<crate::migration::MigrationView>,
     focus: FocusHandle,
     selected: SharedString,
     picking: bool,
@@ -154,7 +153,6 @@ impl Shell {
         });
         Self {
             input,
-            migration: cx.new(|_| crate::migration::MigrationView::new()),
             focus: cx.focus_handle(),
             selected: "尚未选择文件".into(),
             picking: false,
@@ -418,7 +416,6 @@ impl Render for Shell {
                             .text_sm()
                             .child(self.selected.clone()),
                     )
-                    .child(self.migration.clone())
                     .overflow_y_scrollbar(),
             )
     }

@@ -162,6 +162,14 @@ test("real local fixture serves bounded/streaming content, redirects and credent
   const port = server.address().port;
   try {
     assert.equal((await request(port, "/text")).body, marker);
+    const textRedirect = await request(port, "/acceptance/redirect?run=local");
+    assert.equal(textRedirect.status, 302);
+    assert.equal(textRedirect.headers.location, "/acceptance/text?run=local");
+    assert.equal(
+      (await request(port, textRedirect.headers.location)).body,
+      marker,
+    );
+    assert.equal((await request(port, "/missing")).status, 404);
     const inspect = JSON.parse((await request(port, "/inspect")).body);
     assert.equal(inspect.version, version);
     assert.equal(inspect.credentialsAbsent, true);

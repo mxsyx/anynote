@@ -274,15 +274,13 @@ def main():
             report["payload"] = {"path": str(payload), "manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
                                  "identity": json.loads(manifest.read_text()), "final_candidate": False}
     node_ready = True
-    if stages & {"interop", "formats"}:
+    if "interop" in stages:
         node_ready = run("node-preflight", ["node", "-e", "if(Number(process.versions.node.split('.')[0])<24)throw Error('RM31 reference drivers require Node >=24');console.log(process.version)"])
     if "interop" in stages and node_ready:
         run("retained-interop", ["node", "scripts/test-retained.mjs"])
-    if "formats" in stages and node_ready:
-        if run("legacy-oracle-build", [sys.executable, "scripts/legacy-reference.py", "build"]) and run("format-drivers-build", ["cargo", "build", "--locked", "--offline", "-p", "anynote-storage", "-p", "anynote-services", "--examples"]):
-            for name in ("readonly", "write", "transfer", "archive", "local-backup"):
-                run(f"format-{name}", [sys.executable, "scripts/legacy-reference.py", "run", f"scripts/rust-{name}-reference.mjs"])
-            run("format-import", [sys.executable, "scripts/legacy-reference.py", "run", "scripts/rust-import-interop.mjs"])
+    if "formats" in stages:
+        run("storage-formats", ["cargo", "test", "--locked", "--offline", "-p", "anynote-storage", "--test", "readonly", "--test", "writes"], tests=True)
+        run("service-formats", ["cargo", "test", "--locked", "--offline", "-p", "anynote-services", "--test", "archive", "--test", "local_backup", "--test", "import", "--test", "transfer"], tests=True)
     if "recovery" in stages:
         if run("recovery-build", ["cargo", "build", "--locked", "--offline", "-p", "anynote-services", "--example", "local_backup_probe", "--example", "archive_probe"]):
             bundle=output / "portable-bundle"

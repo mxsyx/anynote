@@ -47,7 +47,7 @@ pub(crate) fn open_page(page: Page, window: &mut Window, cx: &mut App) {
         view
     });
     window.open_dialog(cx, move |dialog, window, cx| {
-        let compact = view.read(cx).form.is_some() || view.read(cx).confirmation.is_some();
+        let compact = view.read(cx).confirmation.is_some();
         let cancel = view.clone();
         let submit = view.clone();
         dialog
@@ -89,7 +89,7 @@ pub struct ManagementView {
     report_page: usize,
     action_page: usize,
     selected_target: Option<String>,
-    form: Option<Entity<forms::Form>>,
+    cloud_form: forms::Form,
     confirmation: Option<confirmation::Confirmation>,
     return_focus: Option<FocusHandle>,
     _poll: gpui_kit::Task<()>,
@@ -138,7 +138,7 @@ impl ManagementView {
             report_page: 0,
             action_page: 0,
             selected_target: None,
-            form: None,
+            cloud_form: forms::Form::new(window, cx),
             confirmation: None,
             return_focus: None,
             _poll: poll,
@@ -151,9 +151,6 @@ impl ManagementView {
             .entry(id.to_owned())
             .or_insert_with(|| cx.focus_handle().tab_stop(true))
             .clone()
-    }
-    fn focus_trigger(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        self.trigger(id, cx).focus(window, cx);
     }
     fn refresh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.polling {
@@ -186,6 +183,7 @@ impl ManagementView {
                                 this.selected_target = None;
                             }
                             this.overview = job.report().clone();
+                            this.cloud_form.sync(&this.overview, &jobs, window, cx);
                         }
                         let refresh_overview = jobs.iter().any(|job| {
                             !job.task().status().is_active()
@@ -267,6 +265,13 @@ impl ManagementView {
             cx.notify();
             return;
         };
+        let connection_endpoint = match &command {
+            Command::Management(ManagementCommand::Start {
+                operation: Operation::SaveConnection { endpoint, .. },
+                ..
+            }) => Some(endpoint.clone()),
+            _ => None,
+        };
         self.submitting = true;
         self.error.clear();
         cx.notify();
@@ -277,6 +282,9 @@ impl ManagementView {
                 match result {
                     Ok(Reply::Management(ManagementReply::Started(task))) => {
                         this.selected = Some(task.id());
+                        if let Some(endpoint) = connection_endpoint {
+                            this.cloud_form.started(task.id(), endpoint);
+                        }
                         this.report_page = 0;
                         this.action_page = 0;
                         this.error.clear();

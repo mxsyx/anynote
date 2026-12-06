@@ -3,7 +3,10 @@ use super::*;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::ElementExt;
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
-use gpui_kit::component::{FocusableExt, Icon};
+use gpui_kit::component::{
+    FocusableExt, Icon,
+    empty::{Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle},
+};
 use std::{cell::Cell, rc::Rc};
 
 #[derive(Clone, Copy)]
@@ -405,54 +408,49 @@ impl Workspace {
     }
 
     fn notebook_empty(&self, cx: &mut Context<Self>) -> AnyElement {
-        div()
+        Empty::new()
             .size_full()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap_4()
-            .p_6()
-            .child(div().text_xl().child(if self.busy {
-                "正在打开笔记本"
-            } else if self.books.is_empty() {
-                "开始记录"
-            } else {
-                "笔记本暂时无法访问"
-            }))
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(if self.books.is_empty() {
+            .header(
+                EmptyHeader::new()
+                    .title(EmptyTitle::new().text_xl().child(if self.busy {
+                        "正在打开笔记本"
+                    } else if self.books.is_empty() {
+                        "开始记录"
+                    } else {
+                        "笔记本暂时无法访问"
+                    }))
+                    .description(EmptyDescription::new().child(if self.books.is_empty() {
                         "新建笔记本，或打开已有的笔记本目录。"
                     } else {
                         "连接笔记本所在磁盘后刷新，或从顶部打开其他笔记本。"
-                    }),
+                    })),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(
-                        Button::new("workspace-create-book")
-                            .focus_ring(false)
-                            .label("新建笔记本")
-                            .disabled(self.busy)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.create_book(window, cx)),
-                            ),
-                    )
-                    .child(
-                        Button::new("workspace-attach")
-                            .focus_ring(false)
-                            .label("打开笔记本")
-                            .disabled(self.busy)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.pick(true, window, cx)),
-                            ),
-                    ),
+            .content(
+                EmptyContent::new().child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .justify_center()
+                        .gap_2()
+                        .child(
+                            Button::new("workspace-create-book")
+                                .focus_ring(false)
+                                .label("新建笔记本")
+                                .disabled(self.busy)
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.create_book(window, cx)),
+                                ),
+                        )
+                        .child(
+                            Button::new("workspace-attach")
+                                .focus_ring(false)
+                                .label("打开笔记本")
+                                .disabled(self.busy)
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.pick(true, window, cx)),
+                                ),
+                        ),
+                ),
             )
             .into_any_element()
     }
@@ -1049,23 +1047,28 @@ impl Workspace {
             return div()
                 .id("notebook-content")
                 .size_full()
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap_4()
                 .child(
-                    div()
-                        .text_lg()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
-                )
-                .child(
-                    Button::new("notebook-new-note")
-                        .icon(IconName::Plus)
-                        .label("新建笔记")
-                        .disabled(self.busy)
-                        .on_click(cx.listener(|this, _, window, cx| this.create_note(window, cx))),
+                    Empty::new()
+                        .size_full()
+                        .header(
+                            EmptyHeader::new().title(
+                                EmptyTitle::new()
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(title),
+                            ),
+                        )
+                        .content(
+                            EmptyContent::new().child(
+                                Button::new("notebook-new-note")
+                                    .icon(IconName::Plus)
+                                    .label("新建笔记")
+                                    .disabled(self.busy)
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.create_note(window, cx)
+                                    })),
+                            ),
+                        ),
                 )
                 .into_any_element();
         };

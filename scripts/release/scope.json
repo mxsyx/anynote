@@ -1,9 +1,5 @@
 {
-  "migration": [
-    {
-      "id": "RM01",
-      "title": "固定基线与兼容语料"
-    },
+  "areas": [
     {
       "id": "RM02",
       "title": "Rust workspace、Kit 与平台壳"
@@ -50,11 +46,7 @@
     },
     {
       "id": "RM13",
-      "title": "偏好与凭据读取/转换"
-    },
-    {
-      "id": "RM14",
-      "title": "原路径接管、迁移journal与回退"
+      "title": "偏好与系统凭据"
     },
     {
       "id": "RM15",
@@ -78,7 +70,7 @@
     },
     {
       "id": "RM20",
-      "title": "声明块与已知插件业务内置"
+      "title": "声明块与内置业务"
     },
     {
       "id": "RM21",
@@ -86,11 +78,11 @@
     },
     {
       "id": "RM22",
-      "title": "白板scene与操作内核"
+      "title": "白板场景解析与校验"
     },
     {
       "id": "RM23",
-      "title": "白板绘制与交互"
+      "title": "Excalidraw 白板交互"
     },
     {
       "id": "RM24",
@@ -143,10 +135,6 @@
     {
       "id": "RM36",
       "title": "原生打包、签名接线与发行CI"
-    },
-    {
-      "id": "RM37",
-      "title": "旧桌面与插件基础设施退役"
     }
   ],
   "features": [
@@ -168,7 +156,7 @@
     },
     {
       "id": "F003",
-      "title": "用户必需业务与数据转换",
+      "title": "内置业务",
       "owners": [
         "RM20"
       ],
@@ -176,7 +164,7 @@
     },
     {
       "id": "F004",
-      "title": "白板 scene 与操作内核",
+      "title": "白板场景解析与校验",
       "owners": [
         "RM22"
       ],
@@ -184,7 +172,7 @@
     },
     {
       "id": "F005",
-      "title": "白板原生绘制与交互",
+      "title": "Excalidraw 白板交互",
       "owners": [
         "RM23"
       ],
@@ -195,14 +183,6 @@
       "title": "系统 PDF 资源失败与关闭撤销",
       "owners": [
         "RM31"
-      ],
-      "requirement": "required"
-    },
-    {
-      "id": "F007",
-      "title": "原路径接管、迁移 journal 与回退",
-      "owners": [
-        "RM14"
       ],
       "requirement": "required"
     },
@@ -275,14 +255,6 @@
       "requirement": "required"
     },
     {
-      "id": "F018",
-      "title": "旧桌面与插件基础设施退役",
-      "owners": [
-        "RM37"
-      ],
-      "requirement": "required"
-    },
-    {
       "id": "F019",
       "title": "发布者签名、真实身份与 CI",
       "owners": [
@@ -312,9 +284,8 @@
     },
     {
       "id": "F023",
-      "title": "跨平台业务、接管与数据闭环",
+      "title": "跨平台业务与数据闭环",
       "owners": [
-        "RM14",
         "RM32"
       ],
       "requirement": "required"

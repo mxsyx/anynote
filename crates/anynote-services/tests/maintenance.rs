@@ -143,13 +143,6 @@ async fn destructive_requests_require_confirmation_and_a_preview_before_network(
             .code,
         "CONFIRMATION_REQUIRED"
     );
-    assert_eq!(
-        release_legacy_maintenance_lock(&client, &session, &id(), &id(), false, &cancel)
-            .await
-            .unwrap_err()
-            .code,
-        "CONFIRMATION_REQUIRED"
-    );
     let writer = RemoteWriter {
         head: String::new(),
         device_id: identity.writer.as_ref().unwrap().device_id.clone(),

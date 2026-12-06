@@ -53,7 +53,7 @@ fn spin(
     panic!("management UI did not settle: {state:?}");
 }
 #[gpui_kit::test]
-fn connection_form_validation_masking_and_cancel_preserve_focus(cx: &mut TestAppContext) {
+fn inline_connection_form_masks_token_and_preserves_draft_across_tabs(cx: &mut TestAppContext) {
     cx.background_executor.allow_parking();
     let backend = Backend::new();
     cx.update(|cx| {
@@ -82,30 +82,35 @@ fn connection_form_validation_masking_and_cancel_preserve_focus(cx: &mut TestApp
     });
     cx.update_window(window, |_, w, cx| {
         media_ui::click_label(w, "云端备份", cx);
-        w.click("management-configure-cloud", cx);
     })
     .unwrap();
     spin(cx, window, |w, _| {
         w.try_find("management-field-1").is_some()
     });
     cx.update_window(window, |_, w, cx| {
+        w.click("management-field-0", cx);
+        w.input("http://draft.example", cx);
         w.click("management-field-1", cx);
         w.input("secret-test-token", cx);
         assert_ne!(
             w.find("management-field-1").value(),
             Some("secret-test-token")
         );
+        w.render_frame(cx);
         w.click("management-form-submit", cx);
         w.render_frame(cx);
         assert!(w.try_find("management-form-submit").is_some());
-        w.press("escape", cx);
-    })
-    .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find("management-form-submit").is_none()
-    });
-    cx.update_window(window, |_, w, _| {
-        assert_eq!(w.find("management-configure-cloud").focused(), Some(true))
+        assert_eq!(w.find("management-backup-now").disabled(), Some(true));
+        media_ui::click_label(w, "本地备份", cx);
+        w.render_frame(cx);
+        media_ui::click_label(w, "云端备份", cx);
+        w.render_frame(cx);
+        assert_eq!(
+            w.find("management-field-0").value(),
+            Some("http://draft.example")
+        );
+        assert!(w.find("management-field-1").visible());
+        assert_eq!(cx.windows().len(), 1);
     })
     .unwrap();
     let Reply::Management(ManagementReply::Jobs(jobs)) = reply(
@@ -338,7 +343,8 @@ fn choose_directory_and_run_manual_backup_in_place(cx: &mut TestAppContext) {
         cx.update_window(window, |_, w, cx| {
             let configure = w.find("management-configure-local").bounds();
             let backup = w.find("management-backup-now").bounds();
-            assert!((configure.origin.y - backup.origin.y).abs() <= px(1.));
+            assert!(backup.origin.y > configure.bottom() + px(250.));
+            assert!(backup.right() > px(width * 0.75));
             assert!(backup.right() < px(width));
             w.click("management-backup-now", cx);
         })

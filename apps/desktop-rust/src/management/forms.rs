@@ -1,147 +1,98 @@
 use super::*;
 use gpui_kit::{
-    InteractiveElement, Render, SharedString,
+    SharedString, Subscription,
     component::{
-        ActiveTheme, Disableable,
+        ActiveTheme,
+        form::{Field, Form as FormLayout},
         input::{Input, InputState},
-        scroll::ScrollableElement,
     },
     div,
 };
+
 pub(super) struct Form {
-    fields: Vec<(&'static str, Entity<InputState>)>,
+    endpoint: Entity<InputState>,
+    token: Entity<InputState>,
+    saved_endpoint: Option<String>,
+    pending: Option<(Uuid, String)>,
     error: String,
+    _subscriptions: Vec<Subscription>,
 }
-impl ManagementView {
-    pub(super) fn form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.focus_trigger("management-configure-cloud", window, cx);
-        let endpoint = self
-            .current_target()
-            .and_then(|c| c.target())
-            .map(|t| t.location())
-            .unwrap_or("")
-            .to_owned();
-        let form = cx.new(|cx| Form {
-            fields: [("服务地址（HTTPS）", endpoint), ("访问令牌", String::new())]
-                .into_iter()
-                .enumerate()
-                .map(|(ix, (label, value))| {
-                    (
-                        label,
-                        cx.new(|cx| {
-                            let mut input = InputState::new(window, cx);
-                            input.set_value(value, window, cx);
-                            if ix == 1 {
-                                input.set_masked(true, window, cx);
-                            }
-                            input
-                        }),
-                    )
-                })
-                .collect(),
-            error: String::new(),
-        });
-        self.return_focus = window.focused(cx);
-        self.form = Some(form);
-        self.focus.focus(window, cx);
-        cx.notify();
-    }
-    pub(super) fn submit_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(form) = self.form.clone() else {
-            return;
-        };
-        if self.busy() {
-            return;
-        }
-        let result = form.update(cx, |form, cx| {
-            let result = form.operation(cx);
-            if let Err(error) = &result {
-                form.error = error.clone();
-                cx.notify();
-            }
-            result
-        });
-        if let Ok(operation) = result {
-            self.back(window, cx);
-            self.start(operation, false, window, cx);
-        }
-    }
-    pub(super) fn form_view(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::Stateful<gpui_kit::Div> {
-        let form = self.form.clone().expect("active form");
-        let title = "云端备份设置";
-        let label = "保存";
-        self.surface(title, true, window, cx)
-            .child(
-                div()
-                    .id("management-form-scroll")
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_y_scrollbar()
-                    .child(div().p_6().child(form.clone())),
-            )
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap_2()
-                    .px_6()
-                    .py_3()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .child(
-                        Button::new("management-form-cancel")
-                            .label("取消")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.back(window, cx);
-                            })),
-                    )
-                    .child(
-                        Button::new("management-form-submit")
-                            .primary()
-                            .label(label)
-                            .disabled(self.busy())
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.submit_form(window, cx)),
-                            ),
-                    ),
-            )
-    }
-    pub(super) fn restore_archive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let prompt = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some("选择 Anynote 归档".into()),
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let selected = prompt.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                match selected {
-                    Ok(Ok(Some(paths))) if !paths.is_empty() => this.pick_restore(
-                        Operation::ArchiveRestore {
-                            archive: paths[0].clone(),
-                            destination: Default::default(),
-                        },
-                        window,
-                        cx,
-                    ),
-                    Ok(Ok(None)) => (),
-                    _ => this.error = "无法读取归档位置，请检查权限。".into(),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-}
+
 impl Form {
+    pub(super) fn new(window: &mut Window, cx: &mut Context<ManagementView>) -> Self {
+        let endpoint = cx.new(|cx| InputState::new(window, cx));
+        let token = cx.new(|cx| {
+            let mut input = InputState::new(window, cx);
+            input.set_masked(true, window, cx);
+            input
+        });
+        let subscriptions = vec![
+            cx.observe(&endpoint, |_, _, cx| cx.notify()),
+            cx.observe(&token, |_, _, cx| cx.notify()),
+        ];
+        Self {
+            endpoint,
+            token,
+            saved_endpoint: None,
+            pending: None,
+            error: String::new(),
+            _subscriptions: subscriptions,
+        }
+    }
+
+    pub(super) fn sync(
+        &mut self,
+        overview: &Report,
+        jobs: &[JobDetails],
+        window: &mut Window,
+        cx: &mut Context<ManagementView>,
+    ) {
+        if self.saved_endpoint.is_none() {
+            let endpoint = overview
+                .choices()
+                .iter()
+                .find(|choice| *choice.kind() == ChoiceKind::Connection)
+                .and_then(|choice| choice.target())
+                .map(|target| target.location())
+                .unwrap_or("")
+                .to_owned();
+            if self.endpoint.read(cx).value().is_empty() {
+                self.endpoint.update(cx, |input, cx| {
+                    input.set_value(endpoint.clone(), window, cx)
+                });
+            }
+            self.saved_endpoint = Some(endpoint);
+        }
+        if let Some((id, endpoint)) = &self.pending
+            && let Some(job) = jobs
+                .iter()
+                .find(|job| job.task().id() == *id && !job.task().status().is_active())
+        {
+            if job.task().status() == TaskStatus::Completed {
+                self.saved_endpoint = Some(endpoint.clone());
+                self.token
+                    .update(cx, |input, cx| input.set_value("", window, cx));
+            }
+            self.pending = None;
+        }
+    }
+
+    pub(super) fn started(&mut self, id: Uuid, endpoint: String) {
+        self.pending = Some((id, endpoint));
+    }
+
+    pub(super) fn saving(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub(super) fn dirty(&self, cx: &App) -> bool {
+        self.endpoint.read(cx).value().trim() != self.saved_endpoint.as_deref().unwrap_or("")
+            || !self.token.read(cx).value().is_empty()
+    }
+
     fn operation(&self, cx: &App) -> Result<Operation, String> {
-        let endpoint = self.fields[0].1.read(cx).value().trim().to_owned();
-        let token = self.fields[1].1.read(cx).value().trim().to_owned();
+        let endpoint = self.endpoint.read(cx).value().trim().to_owned();
+        let token = self.token.read(cx).value().trim().to_owned();
         if !endpoint.starts_with("https://") || token.is_empty() {
             return Err("请填写 HTTPS 服务地址和访问令牌".into());
         }
@@ -151,19 +102,26 @@ impl Form {
             token,
         })
     }
-}
-impl Render for Form {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut view = div().flex().flex_col().gap_3();
-        for (ix, (label, state)) in self.fields.iter().enumerate() {
-            view = view.child(
-                div().flex().flex_col().gap_1().child(*label).child(
+
+    pub(super) fn view(&self, busy: bool, cx: &App) -> gpui_kit::Div {
+        let mut fields = FormLayout::new().gap_3();
+        for (ix, (label, state)) in [
+            ("服务地址（HTTPS）", &self.endpoint),
+            ("访问令牌", &self.token),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            fields = fields.child(
+                Field::new().label(label).child(
                     Input::new(state)
                         .id(SharedString::from(format!("management-field-{ix}")))
-                        .aria_label(*label),
+                        .aria_label(label)
+                        .disabled(busy),
                 ),
             );
         }
+        let mut view = div().flex().flex_col().gap_3().child(fields);
         if !self.error.is_empty() {
             view = view.child(
                 div()
@@ -173,5 +131,23 @@ impl Render for Form {
             );
         }
         view
+    }
+}
+
+impl ManagementView {
+    pub(super) fn submit_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy() {
+            return;
+        }
+        match self.cloud_form.operation(cx) {
+            Ok(operation) => {
+                self.cloud_form.error.clear();
+                self.start(operation, false, window, cx);
+            }
+            Err(error) => {
+                self.cloud_form.error = error;
+                cx.notify();
+            }
+        }
     }
 }

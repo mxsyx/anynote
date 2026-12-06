@@ -15,6 +15,7 @@ use gpui_kit::{
         button::{Button, ButtonVariants},
         dialog::{DialogAction, DialogClose, DialogFooter},
         input::{Input, InputState},
+        toolbar::Toolbar,
     },
     prelude::*,
     *,
@@ -435,10 +436,8 @@ impl Render for ImageView {
         if !self.compact {
             let disabled = self.loading || self.working;
             surface = surface.child(
-                div()
-                    .flex()
+                Toolbar::new("image-toolbar")
                     .flex_wrap()
-                    .items_center()
                     .gap_2()
                     .p_2()
                     .child(

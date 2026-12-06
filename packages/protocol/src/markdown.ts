@@ -119,15 +119,3 @@ export function resourceIds(body: string) {
   }
   return [...ids];
 }
-
-/**
- * Generate the Markdown source of a `:::anynote` extension block.
- *
- * @param type Block type.
- * @param id Block ID.
- * @param data Block data.
- * @returns The generated Markdown source.
- */
-export function extensionBlock(type: string, id: string, data: unknown) {
-  return `:::anynote{type="${type}" version="1" id="${id}"}\n${JSON.stringify(data)}\n:::\n`;
-}

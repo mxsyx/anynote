@@ -1,6 +1,7 @@
 use super::*;
 use gpui_kit::{
     SharedString, WeakEntity,
+    assets::IconName,
     component::{
         ActiveTheme, Disableable, IndexPath, Sizable,
         list::{ListDelegate, ListItem, ListState},
@@ -123,7 +124,10 @@ impl ListDelegate for BackupHistory {
                         Button::new(SharedString::from(restore_id(backup)))
                             .track_focus(&focus)
                             .small()
-                            .label("恢复")
+                            .ghost()
+                            .icon(IconName::RotateCcw)
+                            .accessibility_label("恢复")
+                            .tooltip("恢复")
                             .disabled(disabled)
                             .on_click(cx.listener(move |_, _, window, cx| {
                                 focus.focus(window, cx);

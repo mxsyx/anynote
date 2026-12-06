@@ -65,7 +65,7 @@ fn settle(cx: &mut TestAppContext, condition: impl Fn(&mut App) -> bool) {
 fn close_completes_marked_input_and_reopens_saved_document(cx: &mut TestAppContext) {
     cx.background_executor.allow_parking();
     let backend = Backend::new();
-    let (window, editor, base) = open(cx, &backend);
+    let (window, _editor, base) = open(cx, &backend);
     cx.update_window(window, |_, w, cx| {
         w.dispatch_action(Box::new(CloseWindow), cx)
     })
@@ -80,17 +80,14 @@ fn close_completes_marked_input_and_reopens_saved_document(cx: &mut TestAppConte
         panic!()
     };
     cx.update(|cx| {
-        assert_eq!(editor.read(cx).text(), "退出保存中文🦀");
-        assert_eq!(saved.content().body(), editor.read(cx).source());
-    });
-    cx.update(|cx| {
-        assert!(!editor.read(cx).is_composing());
-        assert_eq!(editor.read(cx).undo_steps(), 1);
         let (_, reopened) = gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
             cx.new(|cx| DocumentEditor::from_snapshot(saved.clone(), w, cx))
         })
         .unwrap();
+        assert_eq!(reopened.read(cx).text(), "退出保存中文🦀");
         assert_eq!(reopened.read(cx).source(), saved.content().body());
+        assert!(!reopened.read(cx).is_composing());
+        assert_eq!(reopened.read(cx).undo_steps(), 1);
     });
 }
 

@@ -13,14 +13,7 @@ anynote-core.workspace = true
 anynote-storage.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }
-rusty-leveldb = "=4.0.1"
-crc32c = "=0.6.9"
-snap = "=1.1.2"
 sha2 = "=0.10.9"
-aes = "=0.8.4"
-cbc = { version = "=0.1.2", features = ["alloc"] }
-pbkdf2 = "=0.12.2"
-sha1 = "=0.10.6"
 base64 = "=0.22.1"
 zeroize = "=1.9.1"
 tempfile = "=3.27.0"
@@ -45,11 +38,9 @@ unicode-normalization = "=0.1.24"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "=3.6.3", features = ["async-secret-service", "tokio", "crypto-rust"] }
-secret-service = { version = "=4.0.0", features = ["rt-tokio-crypto-rust"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "=3.6.3", features = ["apple-native"] }
-security-framework = "=3.7.0"
 
 [dev-dependencies]
 rustls = { version = "=0.23.46", default-features = false, features = ["ring", "std", "tls12"] }

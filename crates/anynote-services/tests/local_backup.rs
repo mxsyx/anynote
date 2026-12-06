@@ -125,6 +125,36 @@ impl Observer for Fault {
     }
 }
 #[test]
+fn target_lock_blocks_concurrent_backup_and_releases_on_close() {
+    let f = Fixture::new();
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(f.target.path.join(".backup.rust.lock"))
+        .unwrap();
+    lock.try_lock().unwrap();
+    let mut service = LocalBackupService::default();
+    assert_eq!(
+        service
+            .backup(
+                &f.target,
+                &f.q,
+                &f.id,
+                &f.staging(),
+                &Cancellation::default(),
+                &NativeVolumes,
+            )
+            .unwrap_err()
+            .code,
+        "TARGET_LOCKED"
+    );
+    drop(lock);
+    assert!(f.run(&mut service).copied_files > 0);
+    assert_eq!(f.restored_body(), "first body");
+}
+
+#[test]
 fn roundtrip_fast_path_restart_and_lease_reopen() {
     let f = Fixture::new();
     let mut service = LocalBackupService::default();

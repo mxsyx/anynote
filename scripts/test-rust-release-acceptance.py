@@ -65,9 +65,8 @@ class AcceptanceTests(unittest.TestCase):
 
     def test_inventory_covers_every_required_boundary(self):
         rows = a.inventory()
-        self.assertEqual(len([r for r in rows if r['id'].startswith('OP:')]), 146)
-        self.assertEqual(len([r for r in rows if r['id'].startswith('INV-')]), 24)
-        self.assertEqual(len([r for r in rows if r['id'].startswith('RM')]), 37)
+        self.assertEqual(len([r for r in rows if r['id'].startswith('INV-')]), 23)
+        self.assertEqual(len([r for r in rows if r['id'].startswith('RM')]), 34)
         self.assertEqual(len(rows), len({r['id'] for r in rows}))
         by_id = {r['id']: r for r in rows}
         self.assertFalse(by_id['F013']['deferable'])
@@ -82,7 +81,7 @@ class AcceptanceTests(unittest.TestCase):
         self.assertTrue(all(r['status'] == 'blocked' for r in report['records']))
 
     def test_incomplete_release_scope_is_rejected(self):
-        scope = self.write('scope.json', {'migration': [{'id': 'RM01', 'title': 'Only one boundary'}]})
+        scope = self.write('scope.json', {'areas': [{'id': 'RM02', 'title': 'Only one boundary'}]})
         with patch.object(a, 'RELEASE_SCOPE', str(scope)):
             with self.assertRaisesRegex(ValueError, 'release scope incomplete'):
                 a.inventory()

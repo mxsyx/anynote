@@ -6,6 +6,7 @@ use gpui_kit::{
     component::{
         ActiveTheme, Disableable, Sizable,
         button::{Button, ButtonVariants},
+        toolbar::Toolbar,
     },
     prelude::*,
     *,
@@ -242,9 +243,7 @@ impl Render for PdfView {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .child(
-                div()
-                    .flex()
-                    .items_center()
+                Toolbar::new("pdf-toolbar")
                     .gap_2()
                     .px_3()
                     .py_2()
@@ -267,7 +266,7 @@ impl Render for PdfView {
                             .on_click(cx.listener(|this, _, window, cx| this.export(window, cx))),
                     )
                     .when(self.loading || self.exporting, |bar| {
-                        bar.child(
+                        bar.content(
                             div()
                                 .text_sm()
                                 .text_color(cx.theme().muted_foreground)

@@ -134,7 +134,6 @@ pub(super) struct Session<'a> {
     dir: Dir,
     identity: same_file::Handle,
     _process_lock: fs::File,
-    _legacy_lock: rusqlite::Connection,
 }
 impl<'a> Session<'a> {
     pub fn open(
@@ -156,22 +155,12 @@ impl<'a> Session<'a> {
         process_lock
             .try_lock()
             .map_err(|_| Error::new("TARGET_LOCKED", "另一个备份任务正在使用磁盘"))?;
-        // Share the legacy SQLite lease as well, so TS and Rust cannot publish concurrently.
-        for suffix in ["", "-journal", "-wal", "-shm"] {
-            checked_local_path(&target.path, &format!(".backup-lock.sqlite{suffix}"))?;
-        }
-        let legacy_lock = rusqlite::Connection::open(target.path.join(".backup-lock.sqlite"))
-            .map_err(|e| Error::new("TARGET_LOCKED", e.to_string()))?;
-        legacy_lock
-            .execute_batch("PRAGMA busy_timeout=0; BEGIN EXCLUSIVE;")
-            .map_err(|_| Error::new("TARGET_LOCKED", "另一个备份任务正在使用磁盘"))?;
         let s = Self {
             target,
             probe,
             dir,
             identity,
             _process_lock: process_lock,
-            _legacy_lock: legacy_lock,
         };
         s.guard()?;
         Ok(s)

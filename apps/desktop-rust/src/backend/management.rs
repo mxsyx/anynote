@@ -149,7 +149,7 @@ impl Backend {
                     operation,
                     confirmed,
                     &cancel,
-                    &anynote_services::config_migration::credentials::OsSecretStore,
+                    &anynote_services::credentials::OsSecretStore,
                     &|report| {
                         // A slow UI must not stall copying. Terminal results use the reliable channel.
                         let _ = progress.try_send(Input::ManagementProgress(id, report));

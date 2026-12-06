@@ -570,7 +570,6 @@ pub struct MaintenanceExecution {
 pub struct MaintenanceDiagnostics {
     pub notebook_locked: bool,
     pub plan: Option<MaintenanceExecution>,
-    pub legacy_lock: bool,
 }
 pub async fn maintenance_diagnostics(
     client: &CloudClient,
@@ -597,40 +596,4 @@ pub async fn maintenance_diagnostics(
         )?;
     }
     Ok(value)
-}
-/// No timeout unlock: the caller must attest that old requests actually stopped.
-pub async fn release_legacy_maintenance_lock(
-    client: &CloudClient,
-    session: &TransferSession,
-    plan_id: &str,
-    execution_id: &str,
-    confirmed_stopped: bool,
-    cancel: &CancellationToken,
-) -> CloudResult<()> {
-    ensure(confirmed_stopped, "CONFIRMATION_REQUIRED")?;
-    ensure(
-        valid_uuid(plan_id) && valid_uuid(execution_id),
-        "PLAN_IDENTITY",
-    )?;
-    let current = maintenance_diagnostics(client, session, cancel).await?;
-    ensure(
-        current.legacy_lock
-            && current.notebook_locked
-            && current.plan.as_ref().is_some_and(|p| {
-                p.id == plan_id
-                    && p.status == "deleting"
-                    && p.execution_id.as_deref() == Some(execution_id)
-                    && p.execution_owner.is_none()
-            }),
-        "LEGACY_LOCK_CHANGED",
-    )?;
-    let result = client.json(Method::POST, &format!("{}/retention/legacy-lock/release", base(session)), Some(json!({
-        "planId":plan_id,"executionId":execution_id,"confirmed":true,"attestation":"legacy-requests-stopped",
-    })), cancel).await?;
-    ensure(
-        result["released"] == true
-            && result["planId"] == plan_id
-            && result["notebookLocked"] == true,
-        "MAINTENANCE_DIAGNOSTICS",
-    )
 }

@@ -1,4 +1,4 @@
-//! Fixed business operations; manifests are used only by the offline state converter.
+//! Fixed business operations.
 use anynote_core::backend::{ErrorCode, ServiceError, ServiceResult};
 use anynote_storage::notebook::*;
 use tokio_util::sync::CancellationToken;
@@ -35,33 +35,4 @@ pub async fn public_text(url: &str, cancel: &CancellationToken) -> ServiceResult
         return Err(invalid());
     }
     String::from_utf8(bytes).map_err(|_| invalid())
-}
-
-/// A checksum-verified conversion must be explicitly supplied; legacy IDs alone never select code.
-pub fn migrate_state(
-    book: &mut WritableNotebook,
-    entry: &str,
-    row: &crate::config_migration::plugins::LegacyState,
-) -> ServiceResult<()> {
-    let converted = crate::config_migration::plugins::convert_state(entry, row)
-        .map_err(|_| invalid())?
-        .converted
-        .ok_or_else(invalid)?;
-    let (key, value) = if converted.key == "anynote.reading.session" {
-        ("reading.session", converted.values)
-    } else {
-        let (_, mut prefs) = book.read().builtin_preferences().map_err(storage_error)?;
-        prefs.heading = converted.values["heading"]
-            .as_str()
-            .ok_or_else(invalid)?
-            .into();
-        prefs.goal = converted.values["goal"].as_u64().ok_or_else(invalid)? as u32;
-        prefs.enabled = converted.values["enabled"].as_bool().ok_or_else(invalid)?;
-        (
-            "notebook.preferences",
-            serde_json::to_value(prefs).map_err(|_| invalid())?,
-        )
-    };
-    book.import_builtin_state(key, &value)
-        .map_err(storage_error)
 }

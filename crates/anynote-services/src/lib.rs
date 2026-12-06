@@ -3,9 +3,8 @@ pub mod diagnostics;
 pub mod resources;
 pub mod tasks;
 
-pub mod config_migration;
+pub mod credentials;
 pub mod importer;
-pub mod migration;
 pub mod network;
 
 pub mod transfer;

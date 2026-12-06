@@ -1,6 +1,6 @@
 use super::*;
 use anynote_editor::inline::Mark;
-use gpui_kit::component::FocusableExt;
+use gpui_kit::component::{FocusableExt, separator::Separator, toolbar::Toolbar};
 
 pub(super) const COMMANDS: &[(&str, &str, IconName)] = &[
     ("callout", "提示块", IconName::MessageSquare),
@@ -182,13 +182,7 @@ impl DocumentEditor {
     pub(crate) fn render_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         use anynote_core::protocol::text_style::StyleProperty;
         let focus = self.focus.clone();
-        let mut toolbar = div()
-            .id("document-toolbar")
-            .test_support()
-            .flex()
-            .overflow_x_scroll()
-            .min_w_0()
-            .items_center()
+        let mut toolbar = Toolbar::new("document-toolbar")
             .gap_0()
             .px_2()
             .h_10()
@@ -229,7 +223,7 @@ impl DocumentEditor {
                         this.run(&RunCommand::new("clearFormat"), window, cx)
                     })),
             )
-            .child(separator(cx));
+            .content(separator());
         let font = match self.state.marks.style().get("font-family") {
             Some(StyleProperty::Font(font)) => font.as_str(),
             _ => "默认",
@@ -239,7 +233,7 @@ impl DocumentEditor {
             _ => format!("{:.0}", self.appearance.body_font_size * 0.75),
         };
         toolbar = toolbar
-            .child(self.style_menu(
+            .content(self.style_menu(
                 "font-family",
                 font,
                 None,
@@ -252,8 +246,8 @@ impl DocumentEditor {
                     ("Noto Serif CJK SC", "Noto Serif CJK SC"),
                 ],
             ))
-            .child(self.block_style("block-style"))
-            .child(self.style_menu(
+            .content(self.block_style("block-style"))
+            .content(self.style_menu(
                 "font-size",
                 &size,
                 None,
@@ -272,7 +266,7 @@ impl DocumentEditor {
                     ("72", "72pt"),
                 ],
             ))
-            .child(separator(cx));
+            .content(separator());
         for &(id, label, icon) in FORMATTING.iter().filter(|(id, _, _)| *id != "link") {
             toolbar = toolbar.child(
                 self.format_button(id, id, label, icon, rems(17. / 16.))
@@ -282,7 +276,7 @@ impl DocumentEditor {
             );
         }
         toolbar = toolbar
-            .child(self.style_menu(
+            .content(self.style_menu(
                 "text-color",
                 "文字颜色",
                 Some(IconName::Baseline),
@@ -297,7 +291,7 @@ impl DocumentEditor {
                     ("灰色", "#64748b"),
                 ],
             ))
-            .child(self.style_menu(
+            .content(self.style_menu(
                 "text-highlight",
                 "文字高亮",
                 Some(IconName::Highlighter),
@@ -311,7 +305,7 @@ impl DocumentEditor {
                     ("粉色", "#fbcfe8"),
                 ],
             ))
-            .child(separator(cx));
+            .content(separator());
         let leaf = &self.state.projection.leaves[self.state.projection.at(self.state.head).0];
         let list_style = if leaf.task.is_some() || self.state.pending_task.is_some() {
             Some("task")
@@ -334,9 +328,9 @@ impl DocumentEditor {
             );
         }
         toolbar = toolbar
-            .child(self.link_popover("link", rems(17. / 16.), cx))
-            .child(separator(cx))
-            .child(self.style_menu(
+            .content(self.link_popover("link", rems(17. / 16.), cx))
+            .content(separator())
+            .content(self.style_menu(
                 "line-spacing",
                 "行距",
                 Some(IconName::ArrowDownUp),
@@ -352,7 +346,7 @@ impl DocumentEditor {
                     ("3.0", "3.0"),
                 ],
             ))
-            .child(self.style_menu(
+            .content(self.style_menu(
                 "text-align",
                 "段落对齐",
                 Some(match self.state.marks.style().get("text-align") {
@@ -382,7 +376,7 @@ impl DocumentEditor {
                     })),
             );
         }
-        toolbar = toolbar.child(separator(cx)).child(
+        toolbar = toolbar.content(separator()).child(
             icon_button("find-text", IconName::Replace, "查找替换")
                 .selected(self.show_search)
                 .toggled(self.show_search)
@@ -404,27 +398,34 @@ impl DocumentEditor {
                 );
             }
         }
-        toolbar
+        div()
+            .id("document-toolbar-scroll")
+            .test_support()
+            .flex()
+            .min_w_0()
+            .overflow_x_scroll()
             .child(
-                icon_button("insert-content", IconName::Plus, "插入内容")
-                    .disabled(self.is_composing())
-                    .dropdown_menu(move |menu, _, _| {
-                        COMMANDS.iter().fold(
-                            menu.action_context(focus.clone()),
-                            |menu, (id, label, icon)| {
-                                menu.menu_with_icon(*label, *icon, Box::new(RunCommand::new(*id)))
-                            },
-                        )
-                    }),
+                toolbar.content(
+                    icon_button("insert-content", IconName::Plus, "插入内容")
+                        .disabled(self.is_composing())
+                        .dropdown_menu(move |menu, _, _| {
+                            COMMANDS.iter().fold(
+                                menu.action_context(focus.clone()),
+                                |menu, (id, label, icon)| {
+                                    menu.menu_with_icon(
+                                        *label,
+                                        *icon,
+                                        Box::new(RunCommand::new(*id)),
+                                    )
+                                },
+                            )
+                        }),
+                ),
             )
             .into_any_element()
     }
 }
 
-fn separator(cx: &App) -> impl IntoElement {
-    div()
-        .h_4()
-        .mx_1()
-        .border_l_1()
-        .border_color(cx.theme().border)
+fn separator() -> impl IntoElement {
+    Separator::vertical().h_4().mx_1()
 }

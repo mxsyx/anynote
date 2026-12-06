@@ -3,7 +3,10 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     FocusableExt, Icon, IndexPath,
     dialog::DialogEntrance,
+    form::{Field, Form},
+    input::NumberInput,
     select::{Select, SelectEvent, SelectState},
+    separator::Separator,
     switch::Switch,
 };
 
@@ -43,6 +46,7 @@ struct SettingsView {
     zoom: Entity<SelectState<Vec<String>>>,
     ui_font: Entity<SelectState<Vec<String>>>,
     body_font: Entity<SelectState<Vec<String>>>,
+    body_font_size: Entity<InputState>,
     startup: Entity<SelectState<Vec<String>>>,
     shortcut_focus: [FocusHandle; shortcuts::ALL.len()],
     recording: Option<usize>,
@@ -140,6 +144,13 @@ impl SettingsView {
             zoom: Self::select(zooms, &zoom_value, window, cx),
             ui_font: Self::select(fonts.clone(), &font_label(&prefs.ui_font), window, cx),
             body_font: Self::select(fonts, &font_label(&prefs.body_font), window, cx),
+            body_font_size: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .default_value(format!("{:.0}", prefs.body_font_size))
+                    .min(12.)
+                    .max(24.)
+                    .step(1.)
+            }),
             startup: Self::select(
                 vec!["上次使用的笔记本".into(), "第一个可用笔记本".into()],
                 if prefs.restore_last_book {
@@ -194,6 +205,32 @@ impl SettingsView {
                 },
             ));
         }
+        this.subscriptions.push(cx.subscribe_in(
+            &this.body_font_size,
+            window,
+            |this, state, event, window, cx| match event {
+                InputEvent::Change => {
+                    let value = state
+                        .read(cx)
+                        .value()
+                        .parse::<u8>()
+                        .ok()
+                        .filter(|value| (12..=24).contains(value));
+                    if let Some(value) = value.map(f32::from)
+                        && this
+                            .owner
+                            .upgrade()
+                            .is_some_and(|owner| owner.read(cx).preferences.body_font_size != value)
+                    {
+                        this.change(window, cx, |prefs| prefs.body_font_size = value);
+                    }
+                }
+                InputEvent::Blur | InputEvent::PressEnter { .. } => {
+                    this.commit_body_font_size(window, cx);
+                }
+                _ => {}
+            },
+        ));
         let listener = cx.listener(Self::record_shortcut);
         this.subscriptions.push(cx.intercept_keystrokes(listener));
         if let Some(owner) = this.owner.upgrade() {
@@ -274,7 +311,30 @@ impl SettingsView {
         cx.notify();
     }
 
+    fn commit_body_font_size(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(owner) = self.owner.upgrade() else {
+            return;
+        };
+        let current = owner.read(cx).preferences.body_font_size;
+        let value = self
+            .body_font_size
+            .read(cx)
+            .value()
+            .parse::<f32>()
+            .ok()
+            .filter(|value| value.is_finite())
+            .map(|value| value.round().clamp(12., 24.))
+            .unwrap_or(current);
+        self.body_font_size.update(cx, |input, cx| {
+            input.set_value(format!("{value:.0}"), window, cx);
+        });
+        if value != current {
+            self.change(window, cx, |prefs| prefs.body_font_size = value);
+        }
+    }
+
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.commit_body_font_size(window, cx);
         let _ = self.owner.update(cx, |owner, cx| {
             owner.settings_open = false;
             cx.notify();
@@ -282,15 +342,17 @@ impl SettingsView {
         window.close_dialog(cx);
     }
 
-    fn row(label: &'static str, control: impl IntoElement) -> impl IntoElement {
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .gap_3()
-            .min_h_9()
-            .child(div().flex_1().min_w_0().child(label))
-            .child(control)
+    fn row(window: &Window, label: &'static str, control: impl IntoElement) -> Form {
+        let compact = window.viewport_size().width < window.rem_size() * 44.;
+        Form::horizontal()
+            .label_width(window.rem_size() * if compact { 7. } else { 9. })
+            .child(
+                Field::new()
+                    .label(label)
+                    .items_center()
+                    .min_h_9()
+                    .child(div().flex().min_w_0().justify_end().child(control)),
+            )
     }
 
     fn select_control(
@@ -306,8 +368,8 @@ impl SettingsView {
         )
     }
 
-    fn divider(cx: &App) -> impl IntoElement {
-        div().my_2().border_t_1().border_color(cx.theme().border)
+    fn divider() -> impl IntoElement {
+        Separator::horizontal().my_2()
     }
     fn section(label: &'static str, cx: &App) -> impl IntoElement {
         div()
@@ -317,7 +379,12 @@ impl SettingsView {
             .child(label)
     }
 
-    fn appearance(&self, prefs: &Preferences, cx: &mut Context<Self>) -> AnyElement {
+    fn appearance(
+        &self,
+        prefs: &Preferences,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let mut themes = div().flex().gap_3().w_full();
         for (value, label) in [("system", "跟随系统"), ("light", "浅色"), ("dark", "深色")]
         {
@@ -381,7 +448,6 @@ impl SettingsView {
                     })),
             );
         }
-        let size = prefs.body_font_size;
         div()
             .flex()
             .flex_col()
@@ -389,66 +455,37 @@ impl SettingsView {
             .child(Self::section("主题", cx))
             .child(themes)
             .child(Self::row(
+                window,
                 "界面缩放",
                 Self::select_control("settings-zoom", "界面缩放", &self.zoom),
             ))
             .child(Self::row(
+                window,
                 "界面字体",
                 Self::select_control("settings-ui-font", "界面字体", &self.ui_font),
             ))
-            .child(Self::divider(cx))
+            .child(Self::divider())
             .child(Self::section("阅读", cx))
             .child(Self::row(
+                window,
                 "正文字体",
                 Self::select_control("settings-body-font", "正文字体", &self.body_font),
             ))
             .child(Self::row(
+                window,
                 "正文字号",
                 div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
+                    .id("settings-font-size")
+                    .test_support()
+                    .w(rems(11.))
                     .child(
-                        Button::new("settings-font-decrease")
-                            .focus_ring(false)
-                            .ghost()
-                            .icon(IconName::Minus)
-                            .accessibility_label("减小正文字号")
-                            .disabled(size <= 12.)
-                            .on_click(cx.listener(|this, _, w, cx| {
-                                this.change(w, cx, |p| {
-                                    p.body_font_size = (p.body_font_size - 1.).max(12.)
-                                })
-                            })),
-                    )
-                    .child(
-                        div()
-                            .id("settings-font-size")
-                            .test_support()
-                            .text_sm()
-                            .child(format!("{size:.0}")),
-                    )
-                    .child(
-                        Button::new("settings-font-increase")
-                            .focus_ring(false)
-                            .ghost()
-                            .icon(IconName::Plus)
-                            .accessibility_label("增大正文字号")
-                            .disabled(size >= 24.)
-                            .on_click(cx.listener(|this, _, w, cx| {
-                                this.change(w, cx, |p| {
-                                    p.body_font_size = (p.body_font_size + 1.).min(24.)
-                                })
-                            })),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child("px"),
+                        NumberInput::new(&self.body_font_size)
+                            .accessibility_label("正文字号")
+                            .suffix(div().text_xs().child("px")),
                     ),
             ))
             .child(Self::row(
+                window,
                 "正文宽度",
                 gpui_kit::component::button::ButtonGroup::new("settings-body-width")
                     .outline()
@@ -468,8 +505,9 @@ impl SettingsView {
                         this.change(w, cx, |p| p.wide_body = selected.first() == Some(&1))
                     })),
             ))
-            .child(Self::divider(cx))
+            .child(Self::divider())
             .child(Self::row(
+                window,
                 "减少动态效果",
                 Switch::new("settings-reduce-motion")
                     .focus_ring(false)
@@ -482,20 +520,22 @@ impl SettingsView {
             .into_any_element()
     }
 
-    fn panel(&self, prefs: &Preferences, cx: &mut Context<Self>) -> AnyElement {
+    fn panel(&self, prefs: &Preferences, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         match self.page {
-            Page::Appearance => self.appearance(prefs, cx),
+            Page::Appearance => self.appearance(prefs, window, cx),
             Page::General => div()
                 .flex()
                 .flex_col()
                 .gap_4()
                 .child(Self::section("启动", cx))
                 .child(Self::row(
+                    window,
                     "启动时打开",
                     Self::select_control("settings-startup", "启动时打开", &self.startup),
                 ))
-                .child(Self::divider(cx))
+                .child(Self::divider())
                 .child(Self::row(
+                    window,
                     "语言",
                     div()
                         .text_color(cx.theme().muted_foreground)
@@ -582,7 +622,7 @@ impl SettingsView {
                             })
                         })
                 }))
-                .child(Self::divider(cx))
+                .child(Self::divider())
                 .child(Self::section("正文导航（固定）", cx))
                 .children(shortcuts::NAVIGATION.iter().map(|(label, mac, other)| {
                     let keys = shortcuts::navigation_keys(mac, other)
@@ -591,6 +631,7 @@ impl SettingsView {
                         .collect::<Vec<_>>()
                         .join(" / ");
                     Self::row(
+                        window,
                         label,
                         div().text_color(cx.theme().muted_foreground).child(keys),
                     )
@@ -658,6 +699,7 @@ impl Render for SettingsView {
                     .when(compact, |button| button.tooltip(label))
                     .selected(self.page == page)
                     .on_click(cx.listener(move |this, _, window, cx| {
+                        this.commit_body_font_size(window, cx);
                         this.nav_focus[index].focus(window, cx);
                         this.page = page;
                         this.recording = None;
@@ -666,7 +708,7 @@ impl Render for SettingsView {
                     })),
             );
         }
-        let panel = self.panel(&prefs, cx);
+        let panel = self.panel(&prefs, window, cx);
         div()
             .id("app-settings")
             .test_support()

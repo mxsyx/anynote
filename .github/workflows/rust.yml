@@ -11,11 +11,11 @@ on:
         "apps/desktop-rust/**",
         "crates/**",
         "vendor/gpui-pre-wgpu-0.3.11/**",
-        "tests/fixtures/rust-migration/config/**",
-        "scripts/rust-config-*.mjs",
         "scripts/check-rust-workspace.py",
         "scripts/rust-regression*",
         "scripts/test-rust-regression.py",
+        "scripts/test-rust-network.mjs",
+        "scripts/network/**",
         "scripts/test-whiteboard-webview.py",
         "scripts/excalidraw-webview/**",
         "scripts/rust-release.py",
@@ -39,11 +39,11 @@ on:
         "apps/desktop-rust/**",
         "crates/**",
         "vendor/gpui-pre-wgpu-0.3.11/**",
-        "tests/fixtures/rust-migration/config/**",
-        "scripts/rust-config-*.mjs",
         "scripts/check-rust-workspace.py",
         "scripts/rust-regression*",
         "scripts/test-rust-regression.py",
+        "scripts/test-rust-network.mjs",
+        "scripts/network/**",
         "scripts/test-whiteboard-webview.py",
         "scripts/excalidraw-webview/**",
         "scripts/rust-release.py",
@@ -79,6 +79,8 @@ jobs:
       - name: Variable font weight rendering
         run: cargo test --locked --offline -p gpui-pre-wgpu --test font_variations
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - name: Public network local contracts
+        run: cargo build --locked --offline -p anynote-services --example network_probe && node --test scripts/test-rust-network.mjs
       - run: python3 scripts/test-rust-release.py
       - run: python3 scripts/test-rust-release-acceptance.py
       - run: python3 scripts/test-linux-rpm.py

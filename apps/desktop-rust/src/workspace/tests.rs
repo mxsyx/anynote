@@ -202,9 +202,50 @@ fn app_settings_updates_preferences_switches_sections_and_restores_focus(cx: &mu
         w.click("settings-theme-dark", cx);
         w.render_frame(cx);
         assert_eq!(view.read(cx).preferences.theme, "dark");
-        w.click("settings-font-increase", cx);
+        w.click("settings-font-size", cx);
+        w.press("up", cx);
         w.render_frame(cx);
-        assert_eq!(view.read(cx).preferences.body_font_size, 17.);
+    })
+    .unwrap();
+    cx.update(|cx| assert_eq!(view.read(cx).preferences.body_font_size, 17.));
+    for (text, key, expected) in [
+        (Some("24"), "up", 24.),
+        (None, "down", 23.),
+        (Some("8"), "blur", 12.),
+        (None, "down", 12.),
+        (Some("30"), "blur", 24.),
+        (Some(""), "blur", 24.),
+    ] {
+        cx.update_window(window, |_, w, cx| {
+            w.render_frame(cx);
+            w.click("settings-nav-appearance", cx);
+            w.click("settings-font-size", cx);
+            if let Some(text) = text {
+                w.press(
+                    if cfg!(target_os = "macos") {
+                        "cmd-a"
+                    } else {
+                        "ctrl-a"
+                    },
+                    cx,
+                );
+                w.press("backspace", cx);
+                if !text.is_empty() {
+                    w.input(text, cx);
+                }
+            }
+            if key == "blur" {
+                w.click("settings-nav-general", cx);
+            } else {
+                w.press(key, cx);
+            }
+        })
+        .unwrap();
+        cx.update(|cx| assert_eq!(view.read(cx).preferences.body_font_size, expected));
+    }
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        w.click("settings-nav-appearance", cx);
         w.click("settings-reduce-motion", cx);
         w.render_frame(cx);
         assert!(view.read(cx).preferences.reduce_motion);
@@ -354,6 +395,13 @@ fn app_settings_fits_a_narrow_window_at_double_zoom(cx: &mut TestAppContext) {
         assert!(
             done.bottom() <= w.viewport_size().height && done.right() <= w.viewport_size().width
         );
+        for id in ["settings-zoom", "settings-ui-font", "settings-body-font"] {
+            let control = w.find(id).bounds();
+            assert!(
+                control.left() >= bounds.left() && control.right() <= bounds.right(),
+                "{id}"
+            );
+        }
         w.remove_window();
     })
     .unwrap();

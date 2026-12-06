@@ -1,13 +1,9 @@
 import { createServer } from "node:https";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import {
-  handleRequest as legacyHandler,
-  marker,
-} from "../plugin-network/service.mjs";
 
 export const version = "anynote-public-network-v2";
-export { marker };
+export const marker = "anynote-public-network-acceptance";
 export function handleRequest(req, res) {
   const url = new URL(req.url, "https://service.invalid");
   const path = url.pathname.split("/").at(-1);
@@ -37,6 +33,12 @@ export function handleRequest(req, res) {
     return next.pathname + next.search;
   };
   switch (path) {
+    case "text":
+      res.end(marker);
+      return;
+    case "redirect":
+      res.writeHead(302, { Location: target("text") }).end();
+      return;
     case "inspect":
       res.setHeader("Content-Type", "application/json");
       res.end(
@@ -92,7 +94,7 @@ export function handleRequest(req, res) {
       return;
     }
     default:
-      legacyHandler(req, res);
+      res.writeHead(404).end();
   }
 }
 if (

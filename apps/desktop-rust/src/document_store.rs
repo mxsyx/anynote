@@ -152,7 +152,6 @@ impl DocumentStore {
                 Ok(match command {
                     Command::GetNotebookPreferences { notebook } => {
                         let reader = catalog.notebook(&notebook.to_string())?.read();
-                        reader.ensure_builtin_migrated("notebook.preferences")?;
                         let (revision, preferences) = reader.builtin_preferences()?;
                         Ok(Reply::NotebookPreferences {
                             revision,

@@ -140,7 +140,7 @@ fn real_backend_atomic_board_retry_transfer_archive_and_export() {
     let request = BoardSave::new(
         base.clone(),
         block.to_string(),
-        scene.serialize().unwrap(),
+        serde_json::to_string(&scene.to_json()).unwrap(),
         Uuid::new_v4(),
         Uuid::new_v4(),
         vec![image_id],
@@ -212,7 +212,7 @@ fn real_backend_atomic_board_retry_transfer_archive_and_export() {
     let missing = BoardSave::new(
         first.clone(),
         block.to_string(),
-        self::scene(Uuid::new_v4(), 10.).serialize().unwrap(),
+        serde_json::to_string(&self::scene(Uuid::new_v4(), 10.).to_json()).unwrap(),
         Uuid::new_v4(),
         Uuid::new_v4(),
         vec![],

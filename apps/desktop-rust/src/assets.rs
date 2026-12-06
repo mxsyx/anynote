@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 mod symbols;
 
-gpui_kit::assets::icon_assets!(FindReplaceAssets, [ReplaceAll]);
+gpui_kit::assets::icon_assets!(AdditionalIconAssets, [ReplaceAll, RotateCcw]);
 
 pub(crate) fn toolbar_icon(icon: IconName) -> Icon {
     Icon::new(icon).size(rems(17. / 16.))
@@ -21,7 +21,7 @@ impl AssetSource for AppAssets {
         {
             return Ok(Some(Cow::Borrowed(bytes)));
         }
-        if let Some(bytes) = FindReplaceAssets.load(path)? {
+        if let Some(bytes) = AdditionalIconAssets.load(path)? {
             return Ok(Some(bytes));
         }
         gpui_kit::assets::Assets.load(path)
@@ -29,7 +29,7 @@ impl AssetSource for AppAssets {
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
         let mut paths = gpui_kit::assets::Assets.list(path)?;
-        paths.extend(FindReplaceAssets.list(path)?);
+        paths.extend(AdditionalIconAssets.list(path)?);
         paths.extend(
             symbols::SYMBOLS
                 .iter()

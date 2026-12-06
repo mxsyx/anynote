@@ -36,7 +36,6 @@
     "typecheck": "tsc --noEmit",
     "workspace:check": "python3 scripts/check-rust-workspace.py",
     "check": "pnpm run lint && pnpm run typecheck",
-    "reference:prepare": "python3 scripts/legacy-reference.py prepare",
     "cloud:deploy": "pnpm run build:worker && node scripts/cloud-deploy.mjs"
   },
   "devDependencies": {

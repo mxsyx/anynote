@@ -147,9 +147,11 @@ def build(args):
     dependencies(binary, target, resources / 'native-dependencies.txt')
     shutil.copyfile(n.ROOT / 'apps/desktop-rust/native/release.json', resources / 'release-policy.json')
     if host == 'macos':
+        shutil.copyfile(n.ROOT / 'apps/desktop-rust/assets/branding/anynote.icns', resources / 'anynote.icns')
         info = {'CFBundleIdentifier': n.CONFIG['app_id'], 'CFBundleName': 'Anynote',
                 'CFBundleDisplayName': 'Anynote', 'CFBundleExecutable': binary.name,
-                'CFBundlePackageType': 'APPL', 'CFBundleShortVersionString': version,
+                'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'anynote.icns',
+                'CFBundleShortVersionString': version,
                 'CFBundleVersion': version.split('-')[0], 'NSHighResolutionCapable': True,
                 'LSMinimumSystemVersion': '12.0', 'NSPrincipalClass': 'NSApplication'}
         (payload / 'Contents/Info.plist').write_bytes(plistlib.dumps(info))

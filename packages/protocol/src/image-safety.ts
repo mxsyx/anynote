@@ -1,22 +1,11 @@
-/**
- * Image safety and memory budget helpers.
- *
- * Shared by the storage layer (rejecting over-budget imports before they are
- * written) and the renderer (choosing a bounded preview resolution and
- * sanitizing SVG before preview). The module only inspects bytes/headers and
- * never decodes pixels, so it stays isomorphic between Node and the browser.
- */
+/** Image header validation and import budgets shared by browser and Worker. */
 
-/** Pixel and decode budgets applied when importing and viewing images. */
+/** Pixel budgets applied when importing images. */
 export const imageBudget = {
   /** Largest stored raster image, in pixels; larger images are rejected. */
   maxPixels: 40_000_000,
   /** Largest stored edge (width or height) for a raster image. */
   maxEdge: 16_384,
-  /** The renderer avoids a full decode above this pixel count. */
-  decodePixels: 24_000_000,
-  /** Preview tiers (longest edge in px), smallest first. */
-  tiers: [640, 1280, 2560, 4096],
 } as const;
 
 /** Intrinsic pixel dimensions of an image. */
@@ -228,7 +217,7 @@ export function imageSize(
 /**
  * Validate a raster image against the stored pixel budget.
  *
- * SVG is vector data and is sanitized at render time instead, so it is not
+ * SVG is vector data, so it is not
  * subject to the pixel budget.
  *
  * @param bytes Image bytes.
@@ -247,64 +236,4 @@ export function imageBudgetError(
   if (size.width * size.height > imageBudget.maxPixels)
     return `图片像素超过 ${Math.round(imageBudget.maxPixels / 1_000_000)}MP 上限`;
   return null;
-}
-
-/**
- * Choose the decode edge (longest edge in px) for a requested display edge.
- *
- * Within the decode budget the natural resolution is used once the requested
- * edge reaches it; otherwise the next preview tier is selected, so opening a
- * huge image never decodes more than one bounded tier.
- *
- * @param size Natural image dimensions.
- * @param requiredEdge Required display edge in CSS pixels.
- * @returns The decode edge in pixels.
- */
-export function previewEdge(size: ImageSize, requiredEdge: number) {
-  const natural = Math.max(size.width, size.height);
-  if (natural <= 0) return 0;
-  const requested = Math.max(1, Math.min(Math.ceil(requiredEdge), natural));
-  if (
-    size.width * size.height <= imageBudget.decodePixels &&
-    requested >= natural
-  )
-    return natural;
-  const tier = imageBudget.tiers.find((t) => t >= requested);
-  return Math.min(
-    tier ?? imageBudget.tiers[imageBudget.tiers.length - 1],
-    natural,
-  );
-}
-
-/**
- * Sanitize an SVG document for a static preview.
- *
- * Removes scripting/embedding elements, inline event handlers, external
- * references and `javascript:` URLs, and `@import` rules. The original file is
- * kept unchanged; this only affects the rasterized preview.
- *
- * @param source Raw SVG text.
- * @returns Sanitized SVG text.
- */
-export function sanitizeSvg(source: string) {
-  const blocked = "script|foreignObject|iframe|object|embed|link|meta|base";
-  return (
-    source
-      // Element pairs with their content.
-      .replace(
-        new RegExp(
-          `<\\s*(?:${blocked})\\b[\\s\\S]*?<\\s*\\/\\s*(?:${blocked})\\s*>`,
-          "gi",
-        ),
-        "",
-      )
-      // Any remaining open/self-closing/close tags of the same elements.
-      .replace(new RegExp(`<\\s*\\/?\\s*(?:${blocked})\\b[^>]*>`, "gi"), "")
-      // Inline event handlers.
-      .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
-      // External (non-fragment) href references.
-      .replace(/\s(?:xlink:)?href\s*=\s*(?:"(?!#)[^"]*"|'(?!#)[^']*')/gi, "")
-      .replace(/javascript\s*:/gi, "")
-      .replace(/@import[^;]*;?/gi, "")
-  );
 }

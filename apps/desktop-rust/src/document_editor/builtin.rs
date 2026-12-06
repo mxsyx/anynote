@@ -6,6 +6,7 @@ use anynote_editor::{
 use gpui_kit::component::FocusableExt;
 use gpui_kit::component::{
     collapsible::Collapsible,
+    form::{Field, Form},
     input::{Textarea, TextareaState},
 };
 use uuid::Uuid;
@@ -209,12 +210,14 @@ impl DocumentEditor {
             let fields = fields.clone();
             let owner = owner.clone();
             let feedback = feedback.clone();
-            let mut dialog = dialog.title(format!("编辑{}", block.title()));
+            let mut form = Form::new().gap_3();
             for (_, label, input) in &fields {
-                dialog = dialog
-                    .child(div().child(*label))
-                    .child(Textarea::new(input).h(rems(5.)).aria_label(*label));
+                form = form.child(
+                    Field::new().label(*label)
+                        .child(Textarea::new(input).h(rems(5.)).aria_label(*label)),
+                );
             }
+            let mut dialog = dialog.title(format!("编辑{}", block.title())).child(form);
             if let Some(error) = feedback.borrow().clone() { dialog = dialog.child(div().child(error)); }
             dialog
                 .footer(

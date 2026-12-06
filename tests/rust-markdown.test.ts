@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseBlocks } from "../packages/protocol/src/markdown";
-import { richBlocks } from "../packages/protocol/src/rich";
 
 const corpus = JSON.parse(
   readFileSync(
@@ -11,7 +10,7 @@ const corpus = JSON.parse(
 ) as {
   name: string;
   parts: { text: string; repeat: number }[];
-  expected: unknown;
+  expected: { segments: unknown };
 }[];
 
 describe("RM15 shared Rust/TS Markdown corpus", () => {
@@ -34,12 +33,7 @@ describe("RM15 shared Rust/TS Markdown corpus", () => {
               }
             : {}),
         })),
-        blocks: richBlocks(source).map((block) => ({
-          start: byte(block.start),
-          end: byte(block.end),
-          reason: block.reason ?? null,
-        })),
-      }).toEqual(fixture.expected);
+      }).toEqual({ segments: fixture.expected.segments });
     });
   }
 });

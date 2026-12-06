@@ -55,10 +55,7 @@ convert!(std::io::Error, "LOCAL_IO");
 convert!(serde_json::Error, "INVALID_JSON");
 convert!(reqwest::Error, "NETWORK");
 convert!(anynote_core::backend::ServiceError, "LOCAL_STATE");
-convert!(
-    crate::config_migration::MigrationError,
-    "CREDENTIAL_UNAVAILABLE"
-);
+convert!(crate::credentials::Error, "CREDENTIAL_UNAVAILABLE");
 convert!(crate::archive::ArchiveError, "ARCHIVE_STORAGE");
 impl From<anynote_storage::notebook::ReadError> for CloudError {
     fn from(e: anynote_storage::notebook::ReadError) -> Self {

@@ -128,11 +128,6 @@ pub enum Operation {
     Maintenance {
         target: String,
     },
-    ReleaseLegacyLock {
-        target: String,
-        plan: String,
-        execution: String,
-    },
     Devices {
         connection: String,
     },
@@ -179,7 +174,6 @@ impl Operation {
             Self::RetentionResume { .. } => "继续已确认的云端清理",
             Self::RetentionRecover { .. } => "恢复云端维护任务",
             Self::Maintenance { .. } => "检查云端维护",
-            Self::ReleaseLegacyLock { .. } => "释放旧维护锁",
             Self::Devices { .. } => "查看采集设备",
             Self::PairDevice { .. } => "配对采集设备",
             Self::RevokeDevice { .. } => "撤销采集设备",
@@ -203,9 +197,6 @@ impl Operation {
             Self::RetentionRecover { target, plan } => {
                 format!("继续目标 {target} 已在云端确认的清理计划 {plan}。")
             }
-            Self::ReleaseLegacyLock { target, .. } => format!(
-                "只有确认目标 {target} 的旧维护请求已经停止，才能释放锁。确认旧请求已停止？"
-            ),
             Self::RevokeDevice { device, .. } => {
                 format!("撤销设备 {device} 的采集权限。重新使用需要再次配对。")
             }

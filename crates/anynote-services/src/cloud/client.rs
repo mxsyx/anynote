@@ -1,5 +1,5 @@
 use super::*;
-use crate::config_migration::credentials::SecretStore;
+use crate::credentials::SecretStore;
 use anynote_storage::runtime_state::RuntimeState;
 use reqwest::{Method, header};
 use serde::{Deserialize, Serialize};
@@ -351,7 +351,6 @@ fn protocol_error_code(raw: &str) -> Option<&'static str> {
         "ASSET_MISSING" => "ASSET_MISSING",
         "UPLOAD_SESSION_MISSING" => "UPLOAD_SESSION_MISSING",
         "CLEANUP_BUSY" => "CLEANUP_BUSY",
-        "LEGACY_LOCK_CHANGED" => "LEGACY_LOCK_CHANGED",
         "PLAN_CHANGED" | "清理候选或保护引用发生变化，请重新预览" | "规划期间版本发生变化" => {
             "PLAN_CHANGED"
         }

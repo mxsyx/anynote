@@ -275,17 +275,6 @@ pub fn export_archive(
     )
 }
 
-/// The migration owner holds the original leases and supplies a verified,
-/// independent full copy. No hard links or source database descriptors are opened.
-pub(crate) fn export_preserved_directory(
-    source: &Path,
-    notebook_id: &str,
-    output: &Path,
-    cancel: &Cancellation,
-) -> ArchiveResult<ArchiveManifest> {
-    export_directory(source, notebook_id, true, output, false, cancel)
-}
-
 fn export_directory(
     source: &Path,
     notebook_id: &str,

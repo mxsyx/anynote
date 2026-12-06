@@ -228,7 +228,6 @@ impl Manager<'_> {
             | RetentionResume { target }
             | RetentionRecover { target, .. }
             | Maintenance { target }
-            | ReleaseLegacyLock { target, .. }
             | PairDevice { target }
             | ConsumeCaptures { target } => target.clone(),
             _ => return Err(CloudError::new("INVALID_OPERATION")),
@@ -377,28 +376,8 @@ impl Manager<'_> {
                     r = r
                         .line("已处理对象", p.object_cursor)
                         .line("已处理版本", p.generation_cursor);
-                    if d.legacy_lock
-                        && p.execution_owner.is_none()
-                        && let Some(execution) = p.execution_id
-                    {
-                        r = r.action(
-                            "确认旧请求停止并释放锁",
-                            ReleaseLegacyLock {
-                                target,
-                                plan: p.id,
-                                execution,
-                            },
-                        );
-                    }
                 }
                 r
-            }
-            ReleaseLegacyLock {
-                plan, execution, ..
-            } => {
-                release_legacy_maintenance_lock(&client, &session, &plan, &execution, true, cancel)
-                    .await?;
-                Report::new("旧维护锁已释放")
             }
             PairDevice { .. } => {
                 let p = client

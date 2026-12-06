@@ -30,7 +30,7 @@ export class MaintenanceCoordinator {
    * Initialize the coordinator identity.
    *
    * A new instance clears execution locks left by the previous incarnation;
-   * legacy locks without an actor owner are deliberately never stolen.
+   * only locks owned by an earlier actor instance can be recovered.
    *
    * @param book Notebook ID this coordinator is bound to.
    */
@@ -40,7 +40,6 @@ export class MaintenanceCoordinator {
     if (!prior) await this.ctx.storage.put("book", book);
     if (!this.initialized) {
       // A new actor incarnation proves its previous JS instance has stopped.
-      // Legacy locks without an actor owner are deliberately never stolen.
       await this.env.DB.prepare(
         "UPDATE retention_plans SET execution_id=NULL,execution_owner=NULL WHERE notebook_id=? AND execution_owner IS NOT NULL AND execution_owner<>?",
       )

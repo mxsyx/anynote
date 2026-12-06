@@ -198,15 +198,8 @@ impl ManagementView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui_kit::Stateful<gpui_kit::Div> {
-        let height = (window.rem_size()
-            * if self.form.is_some() {
-                22.5
-            } else if compact {
-                32.5
-            } else {
-                41.25
-            })
-        .min(window.viewport_size().height - window.rem_size() * 3.);
+        let height = (window.rem_size() * if compact { 32.5 } else { 41.25 })
+            .min(window.viewport_size().height - window.rem_size() * 3.);
         div()
             .id("management-root")
             .track_focus(&self.focus)
@@ -249,9 +242,6 @@ impl ManagementView {
 }
 impl Render for ManagementView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.form.is_some() {
-            return self.form_view(window, cx);
-        }
         if self.confirmation.is_some() {
             return self.confirmation_view(window, cx);
         }

@@ -62,7 +62,7 @@ def main():
             run("hardware", ["sysctl", "hw.model", "hw.memsize", "hw.ncpu", "machdep.cpu.brand_string"])
             run("physical-disks", ["diskutil", "list", "-plist", "physical"])
         run("storage-regression", ["cargo", "test", "--locked", "--offline", "-p", "anynote-services",
-            "--test", "local_backup", "--test", "archive", "--test", "migration", "--", "--test-threads=1"], tests=True)
+            "--test", "local_backup", "--test", "archive", "--", "--test-threads=1"], tests=True)
         if run("drivers-build", ["cargo", "build", "--locked", "--offline", "-p", "anynote-services",
             "--example", "local_backup_probe", "--example", "archive_probe", "--message-format=json"]):
             binaries = {}

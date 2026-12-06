@@ -101,8 +101,7 @@ def main():
         stages = [
             ("platform", ["-p", "anynote-desktop", "--test", "platform"]),
             ("sqlite", ["-p", "anynote-storage", "--test", "sqlite_build", "--test", "writes"]),
-            ("config-fixtures", ["-p", "anynote-services", "--lib", "config_migration::"]),
-            ("backup-migration", ["-p", "anynote-services", "--test", "local_backup", "--test", "migration"]),
+            ("backup", ["-p", "anynote-services", "--test", "local_backup"]),
             ("prototypes", ["-p", "anynote-desktop", "--features", "ui-tests", "--test", "ui", "--test", "pdf_webview", "--test", "video_ui"]),
         ]
         for name, options in stages:

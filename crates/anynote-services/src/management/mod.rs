@@ -2,7 +2,7 @@
 //! still use the application's existing WriteQueue. TaskHistory remains host-owned.
 mod cloud;
 mod local;
-use crate::{cloud::*, config_migration::credentials::SecretStore};
+use crate::{cloud::*, credentials::SecretStore};
 use anynote_core::{backend::TaskStatus, management::*};
 use anynote_storage::{notebook::*, runtime_state::RuntimeState};
 use serde::{Deserialize, Serialize};

@@ -1456,6 +1456,58 @@ mod ui {
         .unwrap();
     }
     #[gpui_kit::test]
+    fn narrow_toolbar_scroll_reaches_trailing_commands(cx: &mut TestAppContext) {
+        let (handle, _) = open(cx, "alpha");
+        cx.simulate_window_resize(handle, size(px(480.), px(600.)));
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let viewport = window.find("document-toolbar-scroll").bounds();
+            let before = window.find("insert-content").bounds();
+            assert!(before.right() > viewport.right());
+            window.scroll(
+                "document-toolbar-scroll",
+                ScrollDelta::Pixels(point(px(-2000.), px(0.))),
+                cx,
+            );
+            let after = window.find("insert-content").bounds();
+            assert!(after.left() >= viewport.left() && after.right() <= viewport.right());
+            assert!(after.left() < before.left());
+            window.click("insert-content", cx);
+            window.press("escape", cx);
+            assert_eq!(window.find("document-content").focused(), Some(true));
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn toolbar_arrow_navigation_preserves_editor_menu_context(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "alpha");
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(window.find("document-toolbar").role(), Some(Role::Toolbar));
+            for _ in 0..40 {
+                if window.find("font-family").focused() == Some(true) {
+                    break;
+                }
+                window.focus_next(cx);
+                window.render_frame(cx);
+            }
+            assert_eq!(window.find("font-family").focused(), Some(true));
+            window.press("right", cx);
+            assert_eq!(window.find("block-style").focused(), Some(true));
+            window.press("right", cx);
+            assert_eq!(window.find("font-size").focused(), Some(true));
+            window.press("left", cx);
+            assert_eq!(window.find("block-style").focused(), Some(true));
+            window.press("enter", cx);
+            window.press("escape", cx);
+            assert_eq!(window.find("document-content").focused(), Some(true));
+            assert_eq!(editor.read(cx).source(), "alpha");
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
     fn toolbar_styles_reflow_geometry_and_replace_through_controls(cx: &mut TestAppContext) {
         let (handle, editor) = open(cx, "alpha alpha");
         cx.simulate_window_resize(handle, size(px(1440.), px(600.)));

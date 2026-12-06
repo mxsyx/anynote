@@ -8,7 +8,6 @@ from . import native as n
 
 
 def prepare_layout(payload):
-    _, resources = n.locations(payload, 'linux-x64')
     launcher = payload / 'usr/bin/anynote-desktop'
     launcher.parent.mkdir(parents=True)
     launcher.write_text('#!/bin/sh\nexec /usr/lib/anynote/anynote-desktop "$@"\n')
@@ -19,8 +18,7 @@ def prepare_layout(payload):
                        'Icon=anynote\nCategories=Office;\nStartupWMClass=app.anynote.desktop\n')
     icon = payload / 'usr/share/icons/hicolor/128x128/apps/anynote.png'
     icon.parent.mkdir(parents=True)
-    shutil.copyfile(n.ROOT / 'apps/browser-extension/public/icons/icon128.png', icon)
-    shutil.copyfile(n.ROOT / 'apps/browser-extension/public/icons/LICENSE-lucide', resources / 'licenses/LICENSE-app-icon')
+    shutil.copyfile(n.ROOT / 'apps/desktop-rust/assets/branding/icon128.png', icon)
 
 
 def build(payload, output, report):

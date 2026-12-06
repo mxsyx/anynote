@@ -45,3 +45,6 @@ apps/cloudflare-backup/wrangler.ci.json
 /targets/
 
 .stitch
+
+__pycache__/
+*.pyc

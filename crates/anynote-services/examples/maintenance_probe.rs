@@ -93,18 +93,6 @@ async fn run(input: Value) -> CloudResult<Value> {
         "diagnostics" => {
             serde_json::to_value(maintenance_diagnostics(&client, &session, &cancel).await?)?
         }
-        "release" => {
-            release_legacy_maintenance_lock(
-                &client,
-                &session,
-                string("plan")?,
-                string("execution")?,
-                confirmed,
-                &cancel,
-            )
-            .await?;
-            json!({"released":true})
-        }
         "upload" => serde_json::to_value(resume_upload(&client, &mut session, &cancel).await?)?,
         _ => return Err(CloudError::new("PROBE_OPERATION")),
     })

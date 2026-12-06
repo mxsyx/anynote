@@ -4,6 +4,7 @@ use gpui_kit::{
     component::{
         Colorize, FocusableExt, Icon,
         color_picker::{ColorPickerState, ColorSelect},
+        form::{Field, Form},
     },
 };
 
@@ -255,68 +256,65 @@ impl Render for NotebookDialog {
             .flex_col()
             .gap_4()
             .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(div().text_sm().child("笔记本名称"))
+                Form::new()
+                    .gap_4()
                     .child(
-                        Input::new(&self.name)
-                            .id("notebook-name")
-                            .aria_label("笔记本名称")
-                            .focus_ring(true)
-                            .disabled(self.busy),
-                    )
-                    .when(name.trim().encode_utf16().count() > 240, |view| {
-                        view.child(
-                            div()
-                                .text_xs()
-                                .text_color(cx.theme().danger)
-                                .child("名称最多 240 个字符"),
-                        )
-                    }),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .child(div().text_sm().child("颜色"))
-                    .child(
-                        div()
-                            .id("notebook-color")
-                            .test_support()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(if self.busy {
-                                Button::new("notebook-color-busy")
-                                    .label(
-                                        self.color
-                                            .read(cx)
-                                            .value_hex()
-                                            .unwrap_or_else(|| "默认".into()),
-                                    )
-                                    .disabled(true)
-                                    .flex_1()
-                                    .into_any_element()
-                            } else {
-                                ColorSelect::new(&self.color)
-                                    .placeholder("默认")
-                                    .accessibility_label("笔记本颜色")
-                                    .flex_1()
-                                    .min_w_0()
-                                    .into_any_element()
-                            })
+                        Field::new()
+                            .label("笔记本名称")
                             .child(
-                                Button::new("notebook-color-reset")
-                                    .label("默认")
-                                    .disabled(self.busy || color.is_none())
-                                    .on_click(cx.listener(|view, _, window, cx| {
-                                        view.color
-                                            .update(cx, |color, cx| color.clear_value(window, cx));
-                                    })),
-                            ),
+                                Input::new(&self.name)
+                                    .id("notebook-name")
+                                    .aria_label("笔记本名称")
+                                    .focus_ring(true)
+                                    .disabled(self.busy),
+                            )
+                            .when(name.trim().encode_utf16().count() > 240, |view| {
+                                view.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(cx.theme().danger)
+                                        .child("名称最多 240 个字符"),
+                                )
+                            }),
+                    )
+                    .child(
+                        Field::new().label("颜色").child(
+                            div()
+                                .id("notebook-color")
+                                .test_support()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(if self.busy {
+                                    Button::new("notebook-color-busy")
+                                        .label(
+                                            self.color
+                                                .read(cx)
+                                                .value_hex()
+                                                .unwrap_or_else(|| "默认".into()),
+                                        )
+                                        .disabled(true)
+                                        .flex_1()
+                                        .into_any_element()
+                                } else {
+                                    ColorSelect::new(&self.color)
+                                        .placeholder("默认")
+                                        .accessibility_label("笔记本颜色")
+                                        .flex_1()
+                                        .min_w_0()
+                                        .into_any_element()
+                                })
+                                .child(
+                                    Button::new("notebook-color-reset")
+                                        .label("默认")
+                                        .disabled(self.busy || color.is_none())
+                                        .on_click(cx.listener(|view, _, window, cx| {
+                                            view.color.update(cx, |color, cx| {
+                                                color.clear_value(window, cx)
+                                            });
+                                        })),
+                                ),
+                        ),
                     ),
             )
             .when(!self.error.is_empty(), |view| {

@@ -6,7 +6,9 @@ use gpui_kit::{
 };
 impl ManagementView {
     pub(super) fn busy(&self) -> bool {
-        self.submitting || self.jobs.iter().any(|j| j.task().status().is_active())
+        self.submitting
+            || self.cloud_form.saving()
+            || self.jobs.iter().any(|j| j.task().status().is_active())
     }
     pub(super) fn current_target(&self) -> Option<&Choice> {
         let kind = if self.page == Page::Cloud {
@@ -99,63 +101,61 @@ impl ManagementView {
         cx: &mut Context<Self>,
     ) -> gpui_kit::Div {
         let choice = self.current_target().cloned();
-        let mut actions = div().flex().flex_wrap().gap_2();
+        let mut body = div().p_6().flex().flex_1().min_h_0().flex_col().gap_4();
         if cloud {
-            actions = actions.child(
-                Button::new("management-configure-cloud")
-                    .track_focus(&self.trigger("management-configure-cloud", cx))
-                    .label(if choice.is_some() {
-                        "修改连接"
-                    } else {
-                        "填写云端地址"
-                    })
-                    .disabled(self.busy())
-                    .on_click(cx.listener(|this, _, window, cx| this.form(window, cx))),
+            body = body.child(self.cloud_form.view(self.busy(), cx)).child(
+                div().flex().justify_end().child(
+                    Button::new("management-form-submit")
+                        .label("保存")
+                        .disabled(self.busy() || !self.cloud_form.dirty(cx))
+                        .on_click(cx.listener(|this, _, window, cx| this.submit_form(window, cx))),
+                ),
             );
         } else {
-            actions = actions.child(
-                Button::new("management-configure-local")
-                    .label(if choice.is_some() {
-                        "更改目录"
-                    } else {
-                        "选择目录"
-                    })
-                    .disabled(self.busy())
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.pick_backup_directory(window, cx)),
+            let location = choice
+                .as_ref()
+                .and_then(|choice| choice.target())
+                .map(|target| target.location())
+                .unwrap_or("未选择目录")
+                .to_owned();
+            let label = if choice.is_some() {
+                "更改目录"
+            } else {
+                "选择目录"
+            };
+            body = body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("备份目录"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .min_w_0()
+                            .gap_2()
+                            .child(div().min_w_0().text_sm().child(location))
+                            .child(
+                                Button::new("management-configure-local")
+                                    .ghost()
+                                    .icon(IconName::FolderOpen)
+                                    .accessibility_label(label)
+                                    .tooltip(label)
+                                    .disabled(self.busy())
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.pick_backup_directory(window, cx)
+                                    })),
+                            ),
                     ),
             );
         }
-        if let Some(choice) = &choice {
-            let operation = if cloud {
-                Operation::BackupCloudAll {
-                    connection: choice.id().into(),
-                }
-            } else {
-                Operation::LocalBackup {
-                    target: choice.id().into(),
-                }
-            };
-            actions = actions.child(self.action_button(
-                "management-backup-now",
-                "立即备份",
-                operation,
-                cx,
-            ));
-        }
-        let mut body = div().p_6().flex().flex_1().min_h_0().flex_col().gap_4();
-        if let Some(details) = choice.as_ref().and_then(|c| c.target()) {
-            body = body.child(detail(
-                if cloud {
-                    "服务地址"
-                } else {
-                    "备份目录"
-                },
-                details.location().to_owned(),
-                cx,
-            ));
-        }
-        body = body.child(actions);
         if !self.error.is_empty() {
             body = body.child(
                 div()
@@ -184,19 +184,37 @@ impl ManagementView {
         if let Some(choice) = choice {
             body = body.child(self.versions_view(&choice, cx));
         }
-        if !cloud {
-            body = body.child(
-                div().flex().child(
-                    Button::new("management-restore-archive")
-                        .label("从归档文件恢复")
-                        .disabled(self.busy())
-                        .on_click(
-                            cx.listener(|this, _, window, cx| this.restore_archive(window, cx)),
-                        ),
-                ),
-            );
+        body.child(
+            div().flex().flex_shrink_0().mt_auto().justify_end().child(
+                Button::new("management-backup-now")
+                    .primary()
+                    .label("立即备份")
+                    .disabled(
+                        self.busy()
+                            || self.current_target().is_none()
+                            || (cloud && self.cloud_form.dirty(cx)),
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.backup_now(window, cx))),
+            ),
+        )
+    }
+    fn backup_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy() || (self.page == Page::Cloud && self.cloud_form.dirty(cx)) {
+            return;
         }
-        body
+        let Some(choice) = self.current_target() else {
+            return;
+        };
+        let operation = if self.page == Page::Cloud {
+            Operation::BackupCloudAll {
+                connection: choice.id().into(),
+            }
+        } else {
+            Operation::LocalBackup {
+                target: choice.id().into(),
+            }
+        };
+        self.start(operation, false, window, cx);
     }
     pub(super) fn history_job(&self) -> Option<&JobDetails> {
         let choice = self.current_target()?;
@@ -282,22 +300,6 @@ impl ManagementView {
         view
     }
 }
-fn detail(label: &'static str, value: String, cx: &App) -> gpui_kit::Div {
-    div()
-        .flex()
-        .flex_wrap()
-        .gap_3()
-        .child(
-            div()
-                .w(gpui_kit::rems(5.))
-                .flex_shrink_0()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(label),
-        )
-        .child(div().flex_1().min_w_0().text_sm().child(value))
-}
-
 pub(super) fn backup_date(value: &str) -> String {
     if let Some(value) = value.strip_suffix('Z') {
         return format!(

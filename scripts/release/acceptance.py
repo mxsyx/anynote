@@ -7,12 +7,10 @@ import re
 from . import native as n
 
 RELEASE_SCOPE = 'scripts/release/scope.json'
-OPERATIONS = 'tests/fixtures/rust-migration/inventory/operations.json'
 INVARIANTS = 'scripts/rust-regression-invariants.json'
 PLATFORM_CHECKS = ('ci', 'signature', 'install', 'offline-first-use', 'uninstall-preserves-data',
                    'upgrade', 'failed-upgrade-rollback', 'schema-rejection', 'package-identity')
-FINAL_CHECKS = ('scope-decision', 'user-script-inventory', 'full-functionality',
-                'takeover-rehearsal', 'latest-data-rollback', 'release-runbook')
+FINAL_CHECKS = ('scope-decision', 'full-functionality', 'release-runbook')
 
 
 def require(condition, message):
@@ -26,10 +24,10 @@ def read_json(path):
 
 def inventory(root=n.ROOT):
     scope = read_json(root / RELEASE_SCOPE)
-    rms = scope['migration']
-    migration_ids = {row['id'] for row in rms}
-    require(len(rms) == 37 and migration_ids == {f'RM{i:02}' for i in range(1, 38)},
-            'RM01–37 release scope incomplete')
+    areas = scope['areas']
+    area_ids = {row['id'] for row in areas}
+    require(len(areas) == 34 and area_ids == {f'RM{i:02}' for i in range(2, 37) if i != 14},
+            'release scope incomplete')
     boundaries = scope['features']
     known = {row['id'] for row in boundaries}
     require(len(known) == len(boundaries) and {'F017', 'F019', 'F021', 'F030'} <= known,
@@ -39,16 +37,13 @@ def inventory(root=n.ROOT):
         mode = boundary['requirement']
         require(mode in ('required', 'deferable', 'orchestration'), 'invalid release requirement')
         owner_ids = boundary['owners']
-        require(all(owner in migration_ids for owner in owner_ids), 'unknown RM scope mapping')
-        require(not owner_ids or mode == 'required', 'mapped migration scope cannot be deferred')
+        require(all(owner in area_ids for owner in owner_ids), 'unknown RM scope mapping')
+        require(not owner_ids or mode == 'required', 'mapped scope cannot be deferred')
         task_rows.append({'id': boundary['id'], 'title': boundary['title'], 'deferable': mode == 'deferable'})
-    ops = read_json(root / OPERATIONS)
     inv = read_json(root / INVARIANTS)
-    require(len(ops) == 146 and len({x['operation'] for x in ops}) == 146, 'expected 146 distinct operations')
-    require(len(inv) == 24 and {x['id'] for x in inv} == {f'INV-{i:02}' for i in range(1, 25)}, 'INV-01–24 inventory incomplete')
-    rows = list(rms)
+    require(len(inv) == 23 and {x['id'] for x in inv} == {f'INV-{i:02}' for i in range(1, 25) if i != 23}, 'regression inventory incomplete')
+    rows = list(areas)
     rows += [{'id': x['id'], 'remaining': x['remaining'], 'tests': x['tests']} for x in inv]
-    rows += [{'id': 'OP:' + x['operation'], 'owner': x['owner'], 'disposition': x['disposition']} for x in ops]
     rows += task_rows
     rows += [{'id': key} for key in FINAL_CHECKS]
     for target in n.CONFIG['targets']:
@@ -168,5 +163,5 @@ def evaluate(bundle, base, root=n.ROOT):
     blocked = bool(errors) or any(r['problems'] for r in results)
     return {'format': 'anynote.release-review.v1', 'status': 'blocked' if blocked else 'ready-for-review',
             'publication_authorized': False, 'acceptance': 'human-review-required',
-            'version': n.version(), 'inputs': {p: n.digest(root / p) for p in (RELEASE_SCOPE, OPERATIONS, INVARIANTS)},
+            'version': n.version(), 'inputs': {p: n.digest(root / p) for p in (RELEASE_SCOPE, INVARIANTS)},
             'candidates': candidates, 'errors': errors, 'records': results}
