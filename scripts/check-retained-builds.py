@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 parser = argparse.ArgumentParser()
 parser.add_argument("--target", choices=["browser", "worker", "rust", "all"], default="all")
 args = parser.parse_args()
-output = ROOT / "tmp" / "rm30"
+output = ROOT / "tmp" / "retained-builds"
 output.mkdir(parents=True, exist_ok=True)
 work = Path(tempfile.mkdtemp(prefix="isolated-", dir=output))
 report = {"source": str(ROOT), "work": str(work), "targets": {}}

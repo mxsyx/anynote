@@ -47,7 +47,7 @@ if errors:
     sys.exit("\n".join(errors))
 inventory = [{"name": p["name"], "version": p["version"], "license": p["license"], "links": p["links"], "source": p["source"]} for p in packages.values()]
 inventory.sort(key=lambda p: (p["name"], p["version"]))
-output = ROOT / "tmp" / "rm02"
+output = ROOT / "tmp" / "workspace-check"
 output.mkdir(parents=True, exist_ok=True)
 (output / "dependency-inventory.json").write_text(json.dumps(inventory, indent=2) + "\n")
 print(f"Rust boundary passed: {len(members)} units, {len(packages)} locked packages (all targets/features)")

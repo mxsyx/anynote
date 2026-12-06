@@ -3,7 +3,7 @@ use anynote_storage::notebook::*;
 use std::{fs, path::Path};
 
 fn fixture() -> (tempfile::TempDir, WriteQueue, TransferRequest) {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/rm06");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/tests/services/transfer");
     fs::create_dir_all(&path).unwrap();
     let dir = tempfile::tempdir_in(path.canonicalize().unwrap()).unwrap();
     let q = WriteQueue::open(dir.path(), 1).unwrap();

@@ -26,7 +26,7 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 fn fixture() -> (tempfile::TempDir, PathBuf, String) {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/rm04");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/tests/storage/readonly");
     fs::create_dir_all(&root).unwrap();
     let temp = tempfile::tempdir_in(root.canonicalize().unwrap()).unwrap();
     let id = expected()["notebookId"].as_str().unwrap().to_owned();

@@ -97,7 +97,8 @@ jobs:
         with:
           name: rust-native-regression-linux
           path: |
-            tmp/rm31/
-            tmp/rm02/
+            tmp/regression/
+            tmp/workspace-check/
+            tmp/platform-smoke/
             tmp/whiteboard-session/
           if-no-files-found: error

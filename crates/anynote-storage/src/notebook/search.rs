@@ -419,7 +419,8 @@ mod tests {
     use std::{cell::Cell, fs};
     #[test]
     fn soft_budget_and_inflight_cancellation_keep_the_existing_partial_result_contract() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/rm04");
+        let root =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/tests/storage/search");
         fs::create_dir_all(&root).unwrap();
         let temp = tempfile::tempdir_in(root.canonicalize().unwrap()).unwrap();
         for _ in 0..2 {

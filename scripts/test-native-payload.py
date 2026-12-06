@@ -16,7 +16,9 @@ args = parser.parse_args()
 source = args.payload.resolve()
 report = n.verify(source)
 checks = {'payload': n.health(source, report)}
-with tempfile.TemporaryDirectory(prefix='package-check.', dir=n.ROOT / 'tmp/rm36') as temporary:
+temporary_root = n.ROOT / 'tmp/tests/native-payload'
+temporary_root.mkdir(parents=True, exist_ok=True)
+with tempfile.TemporaryDirectory(prefix='package-check.', dir=temporary_root) as temporary:
     root = Path(temporary)
     data = root / 'user-data'
     data.mkdir()

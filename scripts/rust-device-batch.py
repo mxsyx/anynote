@@ -62,7 +62,7 @@ def main():
     parser.add_argument("--native", action="store_true", help="Open a real local WebView window (100 cycles)")
     parser.add_argument("--strict", action="store_true", help="Return 2 while device acceptance is incomplete")
     args = parser.parse_args()
-    output = ROOT / "tmp/rm32" / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"-{os.getpid()}")
+    output = ROOT / "tmp/device-checks" / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"-{os.getpid()}")
     output.mkdir(parents=True, exist_ok=False)
     report = {"schema": "anynote.device.batch.v1", "phase": "RM32.1", "device": args.device,
               "started_utc": datetime.now(timezone.utc).isoformat(), "acceptance": "incomplete",

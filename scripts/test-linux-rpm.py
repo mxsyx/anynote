@@ -12,7 +12,7 @@ from release import rpm
 
 class RpmTests(unittest.TestCase):
     def test_payload_round_trip_dependencies_and_prerelease_ordering(self):
-        root = n.ROOT / 'tmp/rm36/tests'
+        root = n.ROOT / 'tmp/tests/linux-rpm'
         root.mkdir(parents=True, exist_ok=True)
         for version in (n.version(), '0.1.0-rc.1'):
             with self.subTest(version=version), tempfile.TemporaryDirectory(dir=root) as temporary:

@@ -15,7 +15,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tmp/rm24-persistence")
+            .join("../../tmp/tests/desktop/board-persistence")
             .join(Uuid::new_v4().to_string());
         fs::create_dir_all(&root).unwrap();
         let root = root.canonicalize().unwrap();

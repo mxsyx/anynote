@@ -12,7 +12,7 @@ import {
 import { resolve, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-const directory = resolve(".cloudflare-acceptance/rm34");
+const directory = resolve(".cloudflare-acceptance/batches");
 function run(args, env = {}) {
   const result = spawnSync(
     process.execPath,

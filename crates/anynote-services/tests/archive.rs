@@ -10,7 +10,7 @@ use std::{
 use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 fn temp() -> tempfile::TempDir {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/rm08");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/tests/services/archive");
     fs::create_dir_all(&root).unwrap();
     tempfile::tempdir_in(root.canonicalize().unwrap()).unwrap()
 }

@@ -21,7 +21,7 @@ spec.loader.exec_module(release)
 
 class BuildOutputTests(unittest.TestCase):
     def setUp(self):
-        root = n.ROOT / 'tmp/rm36/tests'
+        root = n.ROOT / 'tmp/tests/release'
         root.mkdir(parents=True, exist_ok=True)
         self.temp = tempfile.TemporaryDirectory(dir=root)
         self.addCleanup(self.temp.cleanup)
@@ -68,7 +68,7 @@ class BuildOutputTests(unittest.TestCase):
 
 class ReleaseTests(unittest.TestCase):
     def setUp(self):
-        root = n.ROOT / 'tmp/rm36/tests'
+        root = n.ROOT / 'tmp/tests/release'
         root.mkdir(parents=True, exist_ok=True)
         self.temp = tempfile.TemporaryDirectory(dir=root)
         self.root = Path(self.temp.name)

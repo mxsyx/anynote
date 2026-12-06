@@ -10,7 +10,7 @@ struct Backend {
 impl Backend {
     fn new() -> Self {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tmp/rm28-ipc")
+            .join("../../tmp/tests/desktop/workspace")
             .join(Uuid::new_v4().to_string());
         std::fs::create_dir_all(&root).unwrap();
         let root = root.canonicalize().unwrap();

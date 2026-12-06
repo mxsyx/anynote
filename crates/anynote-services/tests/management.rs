@@ -41,7 +41,7 @@ struct Fixture {
 }
 impl Fixture {
     fn new() -> Self {
-        let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/rm29-services");
+        let tmp = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/tests/services/management");
         std::fs::create_dir_all(&tmp).unwrap();
         let root = tempfile::tempdir_in(tmp.canonicalize().unwrap()).unwrap();
         std::fs::create_dir(root.path().join("workspace")).unwrap();

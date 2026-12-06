@@ -31,7 +31,7 @@ def main():
     parser.add_argument("--inspect-path", type=Path, action="append", default=[], help="Existing path for read-only native volume inspection; no backup writes here")
     parser.add_argument("--strict", action="store_true", help="Exit 2 while physical acceptance is incomplete")
     args = parser.parse_args()
-    output = ROOT / "tmp/rm33" / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"-{os.getpid()}")
+    output = ROOT / "tmp/disaster-recovery" / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"-{os.getpid()}")
     output.mkdir(parents=True, exist_ok=False)
     report = {"schema": "anynote.disaster.batch.v1", "environment": recovery.environment(args.device),
               "acceptance": "incomplete", "checks": [], "volumes": [],

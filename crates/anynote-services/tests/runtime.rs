@@ -14,7 +14,7 @@ struct Directory(PathBuf);
 impl Directory {
     fn new() -> Self {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tmp/rm03")
+            .join("../../tmp/tests/services/runtime")
             .join(Uuid::new_v4().to_string());
         std::fs::create_dir_all(&path).unwrap();
         Self(path)

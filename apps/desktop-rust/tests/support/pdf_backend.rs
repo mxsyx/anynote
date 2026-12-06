@@ -11,7 +11,7 @@ pub struct PdfBackend {
 impl PdfBackend {
     pub fn new(name: &str) -> Self {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tmp/rm25/backend")
+            .join("../../tmp/tests/desktop/pdf-backend")
             .join(Uuid::new_v4().to_string());
         std::fs::create_dir_all(root.join("workspace")).unwrap();
         let root = root.canonicalize().unwrap();

@@ -681,7 +681,7 @@ mod tests {
         }
     }
     fn fixture() -> (tempfile::TempDir, WriteQueue, TransferRequest) {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/rm06");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/tests/storage/transfer");
         fs::create_dir_all(&root).unwrap();
         let dir = tempfile::tempdir_in(root.canonicalize().unwrap()).unwrap();
         let q = WriteQueue::open(dir.path(), 1).unwrap();

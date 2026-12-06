@@ -33,9 +33,9 @@ jobs:
         with:
           name: retained-${{ matrix.target }}
           path: |
-            tmp/rm30/isolated-*/report.json
-            tmp/rm30/isolated-*/*.log
-            tmp/rm30/isolated-*/${{ matrix.target }}/tmp/retained/*/closure.json
+            tmp/retained-builds/isolated-*/report.json
+            tmp/retained-builds/isolated-*/*.log
+            tmp/retained-builds/isolated-*/${{ matrix.target }}/tmp/retained/*/closure.json
 
   rust:
     runs-on: ubuntu-24.04
@@ -52,5 +52,5 @@ jobs:
         with:
           name: retained-rust
           path: |
-            tmp/rm30/isolated-*/report.json
-            tmp/rm30/isolated-*/*.log
+            tmp/retained-builds/isolated-*/report.json
+            tmp/retained-builds/isolated-*/*.log

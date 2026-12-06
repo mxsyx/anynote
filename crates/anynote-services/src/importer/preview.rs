@@ -563,7 +563,8 @@ mod tests {
     use super::*;
     #[tokio::test]
     async fn expiry_discard_and_failed_capture_drop_private_staging() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/rm07");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tmp/tests/services/import-preview");
         std::fs::create_dir_all(&root).unwrap();
         let mut service = ImportService::new(&root).unwrap();
         let target = PreviewTarget {

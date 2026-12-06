@@ -406,7 +406,7 @@ mod tests {
     use super::*;
     #[test]
     fn expired_plan_and_failure_after_move_preserve_snapshots() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/rm08");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/tests/storage/cleanup");
         fs::create_dir_all(&root).unwrap();
         let dir = tempfile::tempdir_in(root.canonicalize().unwrap()).unwrap();
         let q = WriteQueue::open(dir.path(), 1).unwrap();

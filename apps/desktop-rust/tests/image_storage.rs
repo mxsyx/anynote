@@ -7,7 +7,7 @@ use uuid::Uuid;
 #[test]
 fn copy_and_export_keep_current_image_and_annotation_hashes() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tmp/rm21-storage")
+        .join("../../tmp/tests/desktop/image-storage")
         .join(Uuid::new_v4().to_string());
     fs::create_dir_all(&root).unwrap();
     let root = root.canonicalize().unwrap();

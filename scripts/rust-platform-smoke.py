@@ -8,7 +8,7 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-OUTPUT = ROOT / "tmp" / "rm02"
+OUTPUT = ROOT / "tmp" / "platform-smoke"
 OUTPUT.mkdir(parents=True, exist_ok=True)
 BINARY = ROOT / "target" / "debug" / "anynote-desktop"
 
@@ -27,7 +27,7 @@ def await_value(read, predicate, description):
     raise AssertionError(description)
 
 
-with tempfile.TemporaryDirectory(prefix="anynote.rm02.") as state:
+with tempfile.TemporaryDirectory(prefix="state-", dir=OUTPUT) as state:
     env = dict(os.environ, ANYNOTE_RUST_STATE_DIR=state)
     env.pop("WAYLAND_DISPLAY", None)
     events_path = OUTPUT / "native-x11.jsonl"

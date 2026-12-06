@@ -9,7 +9,7 @@ use std::{
 };
 
 fn temp() -> tempfile::TempDir {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/rm05");
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/tests/storage/writes");
     fs::create_dir_all(&path).unwrap();
     tempfile::tempdir_in(path.canonicalize().unwrap()).unwrap()
 }

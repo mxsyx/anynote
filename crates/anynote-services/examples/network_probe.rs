@@ -57,7 +57,7 @@ async fn run(request: &Request, cancel: &CancellationToken) -> Value {
             Err(error) => json!({"ok":false,"error":format!("{error:?}")}),
         };
     }
-    let staging = std::path::Path::new("tmp/rm35");
+    let staging = std::path::Path::new("tmp/network-probe");
     std::fs::create_dir_all(staging).unwrap();
     let root = tempfile::tempdir_in(staging.canonicalize().unwrap()).unwrap();
     let queue = WriteQueue::open(root.path(), 2).unwrap();

@@ -53,12 +53,12 @@ const workerd = process.argv.includes("--workerd");
 const capture = process.argv.includes("--capture");
 const capabilities = process.argv.includes("--capabilities");
 const output = rm34
-  ? "tmp/rm34"
+  ? "tmp/cloud-acceptance"
   : capabilities
-    ? "tmp/rm30"
+    ? "tmp/reference/cloud-capabilities"
     : capture
-      ? "tmp/rm12"
-      : "tmp/rm10";
+      ? "tmp/reference/cloud-capture"
+      : "tmp/reference/cloud";
 mkdirSync(output, { recursive: true });
 const root = mkdtempSync(resolve(output, "cloud-"));
 const executable = resolve("target/debug/examples/cloud_probe");
@@ -273,7 +273,7 @@ async function forward(path, method, body, headers) {
 try {
   if (realCloud) {
     origin = settings.config.endpoint;
-    const directory = resolve(".cloudflare-acceptance/rm34");
+    const directory = resolve(".cloudflare-acceptance/batches");
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     const namespace = process.argv[process.argv.indexOf("--namespace") + 1];
     assert.ok(

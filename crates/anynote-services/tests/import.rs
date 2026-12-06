@@ -14,7 +14,7 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 fn temp() -> tempfile::TempDir {
-    let dir = root().join("tmp/rm07");
+    let dir = root().join("tmp/tests/services/import");
     fs::create_dir_all(&dir).unwrap();
     tempfile::tempdir_in(dir.canonicalize().unwrap()).unwrap()
 }

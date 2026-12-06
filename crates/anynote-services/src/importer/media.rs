@@ -289,7 +289,8 @@ mod tests {
                 }
             }
         }
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/rm07");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tmp/tests/services/import-media");
         std::fs::create_dir_all(&root).unwrap();
         for abort in [false, true] {
             let cancel = CancellationToken::new();

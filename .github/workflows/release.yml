@@ -77,7 +77,7 @@ jobs:
           args=()
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then args+=(--tag "$GITHUB_REF_NAME"); fi
           if [[ "$SIGN" == true ]]; then args+=(--sign); fi
-          python scripts/rust-release.py build --target '${{ matrix.target }}' --output 'tmp/rm36/${{ matrix.target }}' "${args[@]}"
+          python scripts/rust-release.py build --target '${{ matrix.target }}' --output 'tmp/release/${{ matrix.target }}' "${args[@]}"
       - name: Packaged resource and installation regressions
         shell: bash
         run: |
@@ -85,13 +85,13 @@ jobs:
             mac) payload=Anynote.app ;;
             *) payload=Anynote ;;
           esac
-          python scripts/test-native-payload.py "tmp/rm36/${{ matrix.target }}/$payload"
+          python scripts/test-native-payload.py "tmp/release/${{ matrix.target }}/$payload"
       - name: Fedora RPM installation
         if: runner.os == 'Linux'
         run: |
           docker run --rm \
             -v "$PWD:/workspace:ro" \
-            -v "$PWD/tmp/rm36/linux-x64:/candidate" \
+            -v "$PWD/tmp/release/linux-x64:/candidate" \
             fedora:43 bash -c 'dnf install -y python3 && python3 /workspace/scripts/test-rpm-install.py /candidate'
       - name: Remove temporary signing identity
         if: always() && inputs.sign && matrix.signing != 'none'
@@ -100,12 +100,12 @@ jobs:
         with:
           name: native-${{ matrix.target }}
           path: |
-            tmp/rm36/${{ matrix.target }}/*.dmg
-            tmp/rm36/${{ matrix.target }}/*.rpm
-            tmp/rm36/${{ matrix.target }}/*.manifest.json
-            tmp/rm36/${{ matrix.target }}/candidate.json
-            tmp/rm36/${{ matrix.target }}/payload-tests.json
-            tmp/rm36/${{ matrix.target }}/rpm-install-tests.json
-            tmp/rm36/${{ matrix.target }}/SHA256SUMS.txt
+            tmp/release/${{ matrix.target }}/*.dmg
+            tmp/release/${{ matrix.target }}/*.rpm
+            tmp/release/${{ matrix.target }}/*.manifest.json
+            tmp/release/${{ matrix.target }}/candidate.json
+            tmp/release/${{ matrix.target }}/payload-tests.json
+            tmp/release/${{ matrix.target }}/rpm-install-tests.json
+            tmp/release/${{ matrix.target }}/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14

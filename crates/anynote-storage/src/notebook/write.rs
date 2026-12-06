@@ -546,7 +546,7 @@ mod tests {
     }
     #[test]
     fn process_exit_rolls_back_sql_and_releases_lease() {
-        let temp_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/rm05");
+        let temp_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/tests/storage/write");
         fs::create_dir_all(&temp_root).unwrap();
         let dir = tempfile::tempdir_in(temp_root.canonicalize().unwrap()).unwrap();
         let q = WriteQueue::open(dir.path(), 1).unwrap();
@@ -600,7 +600,7 @@ mod tests {
     }
     #[test]
     fn failure_after_proposal_update_rolls_back_body_state_and_every_counter() {
-        let temp_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/rm05");
+        let temp_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/tests/storage/write");
         fs::create_dir_all(&temp_root).unwrap();
         let dir = tempfile::tempdir_in(temp_root.canonicalize().unwrap()).unwrap();
         let q = WriteQueue::open(dir.path(), 1).unwrap();

@@ -894,7 +894,7 @@ mod tests {
     use super::*;
     #[test]
     fn streaming_hash_failure_cleans_partial_and_cancellation_interrupts_chunks() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/rm08");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/tests/services/archive");
         fs::create_dir_all(&root).unwrap();
         let dir = tempfile::tempdir_in(root.canonicalize().unwrap()).unwrap();
         fs::write(dir.path().join("payload"), vec![42u8; 256 * 1024]).unwrap();

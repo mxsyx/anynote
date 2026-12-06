@@ -13,7 +13,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tmp/rm21-backend")
+            .join("../../tmp/tests/desktop/image-backend")
             .join(Uuid::new_v4().to_string());
         std::fs::create_dir_all(&path).unwrap();
         let path = path.canonicalize().unwrap();

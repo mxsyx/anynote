@@ -244,7 +244,7 @@ def main():
         args.fixture = args.fixture.resolve()
         if not args.fixture.is_relative_to(ROOT / "tmp") or not (args.fixture / "fixture.json").is_file():
             parser.error("fixture must be a completed disposable RM31 seed under tmp")
-    output = ROOT / "tmp" / "rm31" / (time.strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}")
+    output = ROOT / "tmp" / "regression" / (time.strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}")
     output.mkdir(parents=True)
     report = {"schema": 1, "environment": {"os": platform.platform(), "arch": platform.machine(),
               "python": platform.python_version(), "cpu": platform.processor(), "cache": "os_cache_retained", "build": "release" if args.release else "debug"},

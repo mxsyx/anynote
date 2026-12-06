@@ -10,7 +10,7 @@ fn directory() -> PathBuf {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tmp");
     std::fs::create_dir_all(&root).unwrap();
     root.canonicalize().unwrap().join(format!(
-        "anynote.rm02.{}.{}",
+        "anynote.platform.{}.{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

@@ -7,7 +7,7 @@ use serde_json::json;
 use std::{cell::RefCell, collections::BTreeMap, fs, path::Path};
 use zeroize::Zeroizing;
 fn temp() -> tempfile::TempDir {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/rm10");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/tests/services/cloud");
     fs::create_dir_all(&root).unwrap();
     tempfile::tempdir_in(root.canonicalize().unwrap()).unwrap()
 }

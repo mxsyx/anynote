@@ -6,7 +6,8 @@ fn id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 fn temp() -> tempfile::TempDir {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/rm11");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tmp/tests/services/maintenance");
     std::fs::create_dir_all(&root).unwrap();
     tempfile::tempdir_in(root.canonicalize().unwrap()).unwrap()
 }

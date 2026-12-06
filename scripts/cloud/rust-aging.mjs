@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 
 export function rustAgingVerifier(settings) {
   return async ({ state, sample, name, phase }) => {
-    const output = resolve("tmp/rm34/aging");
+    const output = resolve("tmp/cloud-acceptance/aging");
     mkdirSync(output, { recursive: true });
     const root = mkdtempSync(join(output, phase + "-"));
     const executable = resolve("target/debug/examples/cloud_probe");

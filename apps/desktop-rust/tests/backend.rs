@@ -16,7 +16,7 @@ struct Directory(PathBuf);
 impl Directory {
     fn new() -> Self {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tmp/rm03")
+            .join("../../tmp/tests/desktop/backend")
             .join(Uuid::new_v4().to_string());
         std::fs::create_dir_all(&path).unwrap();
         Self(path.canonicalize().unwrap())
@@ -472,7 +472,7 @@ fn parallel_callers_and_ping_latency_sample() {
         elapsed.push(start.elapsed().as_micros());
     }
     elapsed.sort();
-    std::fs::write(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tmp/rm03/ipc-latency.json"), serde_json::json!({"samples":50,"ping_p95_us":elapsed[47],"scope":"warm debug backend ping only; excludes save validation and SQLite business commit"}).to_string()).unwrap();
+    std::fs::write(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tmp/tests/desktop/backend/ipc-latency.json"), serde_json::json!({"samples":50,"ping_p95_us":elapsed[47],"scope":"warm debug backend ping only; excludes save validation and SQLite business commit"}).to_string()).unwrap();
     close(&client);
 }
 

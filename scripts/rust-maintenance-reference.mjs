@@ -10,8 +10,8 @@ import { D1, R2 } from "../tests/helpers/cloud-adapters.mjs";
 import worker from "../apps/cloudflare-backup/dist/src/index.js";
 
 const workerd = process.argv.includes("--workerd");
-mkdirSync("tmp/rm11", { recursive: true });
-const root = mkdtempSync(resolve("tmp/rm11/maintenance-"));
+mkdirSync("tmp/reference/maintenance", { recursive: true });
+const root = mkdtempSync(resolve("tmp/reference/maintenance/maintenance-"));
 const token = "synthetic-rm11-token";
 const env = { DB: new D1(), BUCKET: new R2(), APP_TOKEN: token };
 const procEnv = {
