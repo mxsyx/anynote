@@ -6,6 +6,7 @@ use crate::{
     transaction::{EditError, EditKind, Patch, Transaction},
 };
 use anynote_core::protocol::rich::{Content, MarkdownNode as Node};
+use anynote_core::protocol::text_style::{StyleProperty, TextStyle};
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +51,7 @@ pub struct Marks {
     strike: bool,
     code: bool,
     link: Option<Link>,
+    style: TextStyle,
 }
 impl Marks {
     pub fn with_mark(mut self, mark: Mark, enabled: bool) -> Self {
@@ -59,6 +61,21 @@ impl Marks {
     pub fn with_link(mut self, link: Option<Link>) -> Self {
         self.link = link;
         self
+    }
+    pub fn style(&self) -> &TextStyle {
+        &self.style
+    }
+    pub fn with_style(mut self, name: &str, property: Option<StyleProperty>) -> Self {
+        self.style.set(name, property);
+        self
+    }
+    pub fn cleared(&self) -> Self {
+        let mut style = self.style.clone();
+        style.clear_inline();
+        Self {
+            style,
+            ..Self::default()
+        }
     }
     pub fn has(&self, mark: Mark) -> bool {
         match mark {
@@ -108,6 +125,8 @@ impl Run {
 pub enum Format {
     Mark(Mark, bool),
     Link(Option<Link>),
+    Style(String, Option<StyleProperty>),
+    Clear,
 }
 
 /// A versioned inline projection. Use its logical text coordinates for rich operations.
@@ -195,6 +214,8 @@ impl InlineContent {
                     run.marks.set(*mark, *enabled);
                 }
                 Format::Link(link) => run.marks.link = link.clone(),
+                Format::Style(name, property) => run.marks.style.set(name, property.clone()),
+                Format::Clear => run.marks = run.marks.cleared(),
             }
         }
         self.transaction(normalize(runs), range, EditKind::Format, millis)
@@ -312,9 +333,7 @@ fn collect(
         let span = base + first.position().unwrap().start.offset
             ..base + last.position().unwrap().end.offset;
         let mut runs = Vec::new();
-        for child in children {
-            flatten(child, &Marks::default(), &mut runs)?;
-        }
+        flatten_children(children, &Marks::default(), &mut runs)?;
         result.push(InlineContent {
             generation: document.generation(),
             block,
@@ -334,11 +353,36 @@ fn collect(
     }
     Ok(())
 }
-pub(crate) fn flatten(
-    node: &Node,
+pub(crate) fn flatten_children(
+    children: &[Node],
     inherited: &Marks,
     runs: &mut Vec<Run>,
 ) -> Result<(), EditError> {
+    let mut stack = vec![inherited.clone()];
+    for child in children {
+        if let Node::Html(html) = child {
+            if html.value == "</span>" {
+                if stack.len() == 1 {
+                    return Err(EditError::UnsupportedInline);
+                }
+                stack.pop();
+            } else {
+                let style =
+                    TextStyle::from_opening_tag(&html.value).ok_or(EditError::UnsupportedInline)?;
+                let mut marks = stack.last().unwrap().clone();
+                marks.style.merge(&style);
+                stack.push(marks);
+            }
+        } else {
+            flatten(child, stack.last().unwrap(), runs)?;
+        }
+    }
+    if stack.len() != 1 {
+        return Err(EditError::UnsupportedInline);
+    }
+    Ok(())
+}
+fn flatten(node: &Node, inherited: &Marks, runs: &mut Vec<Run>) -> Result<(), EditError> {
     let mut marks = inherited.clone();
     match node {
         Node::Text(text) => {
@@ -377,10 +421,11 @@ pub(crate) fn flatten(
         }
         _ => return Err(EditError::UnsupportedInline),
     }
-    for child in node.children().ok_or(EditError::UnsupportedInline)? {
-        flatten(child, &marks, runs)?;
-    }
-    Ok(())
+    flatten_children(
+        node.children().ok_or(EditError::UnsupportedInline)?,
+        &marks,
+        runs,
+    )
 }
 pub(crate) fn normalize(runs: Vec<Run>) -> Vec<Run> {
     let mut result: Vec<Run> = Vec::new();
@@ -482,10 +527,11 @@ impl Encoded {
 }
 fn same_layer(a: &Marks, b: &Marks, layer: usize) -> bool {
     match layer {
-        0 => a.link == b.link,
-        1 => a.strong == b.strong,
-        2 => a.emphasis == b.emphasis,
-        3 => a.strike == b.strike,
+        0 => a.style == b.style,
+        1 => a.link == b.link,
+        2 => a.strong == b.strong,
+        3 => a.emphasis == b.emphasis,
+        4 => a.strike == b.strike,
         _ => a.code == b.code,
     }
 }
@@ -499,16 +545,21 @@ fn encode(runs: &[Run], layer: usize, output: &mut Encoded) -> Result<(), EditEr
         let group = &runs[start..end];
         let marks = &runs[start].marks;
         let delimiter = match layer {
-            1 if marks.strong => "**",
-            2 if marks.emphasis => "_",
-            3 if marks.strike => "~~",
+            2 if marks.strong => "**",
+            3 if marks.emphasis => "_",
+            4 if marks.strike => "~~",
             _ => "",
         };
-        if layer == 0 && marks.link.is_some() {
+        if layer == 1 && marks.link.is_some() {
             output.text.push('[');
         }
+        if layer == 0
+            && let Some(tag) = marks.style.opening_tag()
+        {
+            output.text.push_str(&tag);
+        }
         output.text.push_str(delimiter);
-        if layer < 4 {
+        if layer < 5 {
             encode(group, layer + 1, output)?;
         } else if marks.code {
             let text: String = group.iter().map(|run| run.text.as_str()).collect();
@@ -555,7 +606,10 @@ fn encode(runs: &[Run], layer: usize, output: &mut Encoded) -> Result<(), EditEr
             }
         }
         output.text.push_str(delimiter);
-        if layer == 0
+        if layer == 0 && marks.style.opening_tag().is_some() {
+            output.text.push_str("</span>");
+        }
+        if layer == 1
             && let Some(link) = &marks.link
         {
             output.text.push_str("](<");
@@ -582,4 +636,47 @@ fn attribute(text: &str) -> String {
             }
         })
         .collect()
+}
+
+/// Replace non-overlapping matches in one pass, preserving each match's leading marks.
+pub(crate) fn replace_all(runs: &[Run], query: &str, replacement: &str) -> (Vec<Run>, usize) {
+    if query.is_empty() {
+        return (runs.to_vec(), 0);
+    }
+    let text: String = runs.iter().map(|run| run.text.as_str()).collect();
+    let matches: Vec<_> = text
+        .match_indices(query)
+        .map(|(at, _)| at..at + query.len())
+        .collect();
+    let count = matches.len();
+    if count == 0 {
+        return (runs.to_vec(), 0);
+    }
+    let mut result = Vec::new();
+    let mut offset = 0;
+    let mut skip_until = 0;
+    let mut matches = matches.iter().peekable();
+    for run in runs {
+        let end = offset + run.text.len();
+        let mut at = offset.max(skip_until);
+        while at < end {
+            let next = matches.peek().filter(|range| range.start < end);
+            let stop = next.map_or(end, |range| range.start);
+            if at < stop {
+                let mut fragment = run.clone();
+                fragment.text = run.text[at - offset..stop - offset].into();
+                result.push(fragment);
+            }
+            if let Some(range) = next {
+                result.push(Run::literal(replacement.into(), run.marks.clone()));
+                skip_until = range.end;
+                at = skip_until;
+                matches.next();
+            } else {
+                break;
+            }
+        }
+        offset = end;
+    }
+    (normalize(result), count)
 }

@@ -1,8 +1,8 @@
 use super::*;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::FocusableExt;
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{FocusableExt, Icon};
 
 impl Workspace {
     fn notebook_switcher(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -10,15 +10,20 @@ impl Workspace {
         let books = self.books.clone();
         let active = self.book;
         let notebook_focus = self.notebook_focus.clone();
-        let title = books
-            .iter()
-            .find(|book| Some(book.id) == active)
+        let current = books.iter().find(|book| Some(book.id) == active);
+        let title = current
             .map(|book| book.title.clone())
             .unwrap_or_else(|| "笔记本".into());
         Button::new("workspace-notebooks")
             .track_focus(&self.notebook_focus)
             .ghost()
-            .icon(IconName::BookOpen)
+            .h_8()
+            .text_sm()
+            .child(super::new_notebook::notebook_icon(
+                current.map_or("", |book| book.icon.as_str()),
+                current.map_or("", |book| book.color.as_str()),
+                cx,
+            ))
             .accessibility_label(format!("切换笔记本：{title}"))
             .w_full()
             .min_w_0()
@@ -66,7 +71,7 @@ impl Workspace {
                 menu = menu
                     .separator()
                     .item(
-                        PopupMenuItem::new("新建笔记本")
+                        PopupMenuItem::new("新建笔记本…")
                             .icon(IconName::Plus)
                             .on_click(move |_, window, cx| {
                                 let _ = create.update(cx, |this, cx| this.create_book(window, cx));
@@ -136,8 +141,10 @@ impl Workspace {
         Button::new("workspace-sidebar")
             .track_focus(&self.sidebar_focus)
             .small()
+            .size_8()
+            .p_0()
             .ghost()
-            .icon(IconName::PanelLeft)
+            .child(gpui_kit::component::Icon::new(IconName::PanelLeft).size(rems(14. / 16.)))
             .accessibility_label(label)
             .tooltip(label)
             .on_click(cx.listener(|this, _, window, cx| {
@@ -178,6 +185,8 @@ impl Workspace {
                     .outline()
                     .bg(cx.theme().muted)
                     .min_w_0()
+                    .h_8()
+                    .when(!wide, |button| button.w_8())
                     .icon(IconName::Search)
                     .when(wide, |button| {
                         button
@@ -223,12 +232,17 @@ impl Workspace {
                         Button::new("workspace-theme")
                             .focus_ring(false)
                             .small()
+                            .size_8()
+                            .p_0()
                             .ghost()
-                            .icon(if cx.theme().is_dark() {
-                                IconName::Sun
-                            } else {
-                                IconName::Moon
-                            })
+                            .child(
+                                Icon::new(if cx.theme().is_dark() {
+                                    IconName::Sun
+                                } else {
+                                    IconName::Moon
+                                })
+                                .size(rems(14. / 16.)),
+                            )
                             .accessibility_label(if cx.theme().is_dark() {
                                 "切换浅色模式"
                             } else {
@@ -254,8 +268,10 @@ impl Workspace {
                         Button::new("workspace-backup")
                             .focus_ring(false)
                             .small()
+                            .size_8()
+                            .p_0()
                             .ghost()
-                            .icon(IconName::Cloud)
+                            .child(Icon::new(IconName::Cloud).size(rems(18. / 16.)))
                             .accessibility_label("备份与恢复…")
                             .tooltip("备份与恢复…")
                             .on_click(|_, _, cx| {
@@ -266,8 +282,10 @@ impl Workspace {
                         Button::new("workspace-settings")
                             .focus_ring(false)
                             .small()
+                            .size_8()
+                            .p_0()
                             .ghost()
-                            .icon(IconName::Settings)
+                            .child(Icon::new(IconName::Settings).size(rems(18. / 16.)))
                             .accessibility_label("设置…")
                             .tooltip("设置…")
                             .on_click(cx.listener(|this, _, window, cx| this.settings(window, cx))),
@@ -309,7 +327,7 @@ impl Workspace {
                     .child(
                         Button::new("workspace-create-book")
                             .focus_ring(false)
-                            .label("新建笔记本")
+                            .label("新建笔记本…")
                             .disabled(self.busy)
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.create_book(window, cx)),
@@ -331,32 +349,27 @@ impl Workspace {
         let Some(snapshot) = &self.snapshot else {
             return div().into_any_element();
         };
-        let label = if snapshot.primary_pdf().is_some() || snapshot.primary_image().is_some() {
-            "打开阅读器…"
-        } else if self.editor.is_some() && !self.reading {
-            "预览"
-        } else {
-            "编辑"
-        };
+        if snapshot.primary_pdf().is_none() && snapshot.primary_image().is_none() {
+            return div().into_any_element();
+        }
+        let label = "打开阅读器…";
         div()
             .flex()
             .items_center()
             .flex_shrink_0()
             .gap_1()
             .child(
-                Button::new("workspace-edit")
+                Button::new("workspace-open-reader")
                     .focus_ring(false)
                     .small()
+                    .size_8()
+                    .p_0()
                     .ghost()
                     .accessibility_label(label)
                     .tooltip(label)
-                    .icon(if label == "编辑" {
-                        IconName::FilePen
-                    } else {
-                        IconName::BookOpenText
-                    })
+                    .child(crate::assets::toolbar_icon(IconName::BookOpenText))
                     .disabled(self.busy || self.revision.is_some())
-                    .on_click(cx.listener(|this, _, window, cx| this.edit(window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.open_reader(window, cx))),
             )
             .into_any_element()
     }
@@ -392,8 +405,10 @@ impl Workspace {
                         Button::new("workspace-new-folder")
                             .focus_ring(false)
                             .small()
+                            .size_8()
+                            .p_0()
                             .ghost()
-                            .icon(IconName::FolderPlus)
+                            .child(Icon::new(IconName::FolderPlus).size(rems(14. / 16.)))
                             .accessibility_label("新建目录…")
                             .tooltip("新建目录…")
                             .disabled(self.busy)
@@ -405,8 +420,10 @@ impl Workspace {
                         Button::new("workspace-new-note")
                             .focus_ring(false)
                             .small()
+                            .size_8()
+                            .p_0()
                             .ghost()
-                            .icon(IconName::Plus)
+                            .child(Icon::new(IconName::Plus).size(rems(14. / 16.)))
                             .accessibility_label("新建笔记")
                             .tooltip("新建笔记")
                             .disabled(self.busy)
@@ -512,7 +529,7 @@ impl Workspace {
                                                             IconName::ChevronRight
                                                         },
                                                     )
-                                                    .xsmall(),
+                                                    .size_3p5(),
                                                 )
                                             },
                                         ))
@@ -526,7 +543,7 @@ impl Workspace {
                                             } else {
                                                 IconName::FileText
                                             })
-                                            .small(),
+                                            .size(rems(if node.folder { 1. } else { 14. / 16. })),
                                         )
                                         .child(
                                             div()
@@ -593,8 +610,10 @@ impl Workspace {
                 Button::new("workspace-node-actions")
                     .focus_ring(false)
                     .small()
+                    .size_8()
+                    .p_0()
                     .ghost()
-                    .icon(IconName::Ellipsis)
+                    .child(crate::assets::toolbar_icon(IconName::Ellipsis))
                     .accessibility_label("笔记操作")
                     .tooltip("更多文档选项")
                     .disabled(selected.is_none() || self.busy)
@@ -802,7 +821,7 @@ impl Workspace {
     }
     fn reading(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let content = self.document_pane(cx);
-        let editing = self.revision.is_none() && !self.reading;
+        let editing = self.revision.is_none();
         let controls = if editing {
             self.editor
                 .as_ref()
@@ -834,17 +853,51 @@ impl Workspace {
                                 .min_w_0()
                                 .when_some(controls, |view, toolbar| view.child(toolbar)),
                         )
+                        .child(
+                            Button::new("workspace-focus-mode")
+                                .focus_ring(false)
+                                .small()
+                                .size_8()
+                                .p_0()
+                                .ghost()
+                                .child(crate::assets::toolbar_icon(if self.focus_mode {
+                                    IconName::Minimize
+                                } else {
+                                    IconName::Expand
+                                }))
+                                .accessibility_label(if self.focus_mode {
+                                    "退出专注模式"
+                                } else {
+                                    "专注模式"
+                                })
+                                .tooltip(if self.focus_mode {
+                                    "退出专注模式（Esc）"
+                                } else {
+                                    "专注模式"
+                                })
+                                .selected(self.focus_mode)
+                                .toggled(self.focus_mode)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.focus_mode = !this.focus_mode;
+                                    cx.notify();
+                                })),
+                        )
                         .child(self.document_actions(cx))
                         .child(
                             Button::new("workspace-inspector-toggle")
                                 .focus_ring(false)
                                 .small()
+                                .size_8()
+                                .p_0()
                                 .ghost()
-                                .icon(IconName::PanelRight)
+                                .child(crate::assets::toolbar_icon(IconName::PanelRight))
                                 .accessibility_label("切换大纲")
                                 .tooltip("显示 / 隐藏大纲")
                                 .selected(self.inspector_visible)
-                                .disabled(window.viewport_size().width < window.rem_size() * 70.)
+                                .disabled(
+                                    self.focus_mode
+                                        || window.viewport_size().width < window.rem_size() * 70.,
+                                )
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.inspector_visible = !this.inspector_visible;
                                     cx.notify();
@@ -866,6 +919,7 @@ impl Workspace {
                     .when(
                         self.snapshot.is_some()
                             && self.inspector_visible
+                            && !self.focus_mode
                             && window.viewport_size().width >= window.rem_size() * 70.,
                         |view| {
                             view.child(
@@ -920,19 +974,16 @@ impl Workspace {
             .size_full()
             .min_w_0()
             .bg(cx.theme().background)
-            .when(
-                self.reading || self.revision.is_some() || self.editor.is_none(),
-                |pane| {
-                    pane.child(
-                        div()
-                            .px_6()
-                            .py_3()
-                            .text_lg()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(snapshot.content().title().to_owned()),
-                    )
-                },
-            );
+            .when(self.revision.is_some() || self.editor.is_none(), |pane| {
+                pane.child(
+                    div()
+                        .px_6()
+                        .py_3()
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(snapshot.content().title().to_owned()),
+                )
+            });
         if let Some(revision) = self.revision {
             let id = snapshot.id().clone();
             let expected = snapshot.revision();
@@ -1021,7 +1072,6 @@ impl Workspace {
             );
         }
         if self.revision.is_none()
-            && !self.reading
             && let Some(editor) = &self.editor
         {
             return pane
@@ -1178,7 +1228,16 @@ impl Render for Workspace {
                     );
                 }
             }))
-            .child(self.toolbar(window, cx))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" && this.focus_mode {
+                    this.focus_mode = false;
+                    cx.notify();
+                    cx.stop_propagation();
+                }
+            }))
+            .when(!self.focus_mode, |view| {
+                view.child(self.toolbar(window, cx))
+            })
             .when(!self.status.is_empty() && !self.busy, |view| {
                 view.child(
                     div()
@@ -1215,7 +1274,7 @@ impl Render for Workspace {
                     .min_w_0()
                     .child(if self.book.is_none() {
                         self.notebook_empty(cx)
-                    } else if !self.sidebar_visible {
+                    } else if !self.sidebar_visible || self.focus_mode {
                         self.reading(window, cx)
                     } else {
                         gpui_kit::component::resizable::h_resizable("workspace-split")

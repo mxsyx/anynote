@@ -49,7 +49,7 @@ pub(super) fn project(source: &str) -> String {
     output
 }
 
-pub(super) fn extensions(owner: WeakEntity<Workspace>) -> MarkdownExtensions {
+pub(super) fn extensions() -> MarkdownExtensions {
     MarkdownExtensions::default()
         .block_parser(|node, _| {
             let markdown_ast::Node::Code(code) = node else {
@@ -126,7 +126,7 @@ pub(super) fn extensions(owner: WeakEntity<Workspace>) -> MarkdownExtensions {
                 return panel.child(fields).into_any_element();
             }
             let label = if anynote_core::board::parse(source).is_some() {
-                "白板 · 打开交互视图"
+                "白板"
             } else {
                 let document = Document::new(source.clone());
                 if document
@@ -135,32 +135,17 @@ pub(super) fn extensions(owner: WeakEntity<Workspace>) -> MarkdownExtensions {
                     .and_then(|b| anynote_editor::video::read(&document, b.id()))
                     .is_some()
                 {
-                    "视频 · 打开播放卡片"
+                    "视频"
                 } else {
-                    "扩展块 · 查看原始内容"
+                    "扩展块"
                 }
             };
             let unknown = label.starts_with("扩展块");
-            let history = owner
-                .upgrade()
-                .is_some_and(|v| v.read(cx).revision.is_some());
-            let owner = owner.clone();
             div()
                 .p_3()
                 .border_1()
                 .border_color(cx.theme().border)
-                .child(
-                    Button::new(SharedString::from(format!(
-                        "read-block-{}",
-                        node.source_range().map_or(0, |r| r.start)
-                    )))
-                    .focus_ring(false)
-                    .label(label)
-                    .disabled(history)
-                    .on_click(move |_, window, cx| {
-                        let _ = owner.update(cx, |this, cx| this.edit(window, cx));
-                    }),
-                )
+                .child(label)
                 .when(unknown, |view| view.child(source.clone()))
                 .into_any_element()
         })

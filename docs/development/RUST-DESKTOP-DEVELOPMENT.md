@@ -18,9 +18,11 @@ cargo run -p anynote-desktop --locked
 
 ## 工作区界面与设计资产
 
-工作区使用原生工具栏，不渲染应用菜单和常驻底部状态栏。编辑器保留自动保存与快捷键；保存失败、冲突的恢复入口在文档顶部按需显示。阅读记录、阅读模板等命令及 Markdown 原文编辑模式已移除；阅读视图、Markdown 文件导入导出、正文查找仍保留。
+工作区使用原生工具栏，不渲染应用菜单和常驻底部状态栏。编辑器保留自动保存与快捷键；保存失败、冲突的恢复入口在文档顶部按需显示。阅读记录、阅读模板等命令及 Markdown 原文编辑模式已移除；普通笔记预览模式也已移除；Markdown 文件导入导出、正文查找、历史版本查看和 PDF / 图片阅读器仍保留。
 
 界面与正文默认使用随应用内嵌的 Inter，代码使用 JetBrains Mono；中文由系统字体回退。Material Symbols Outlined SVG 通过应用资产源替换 Kit 图标形状，保留组件既有的操作和无障碍名称。字体与图标来源、许可证分别保存在 `apps/desktop-rust/assets/fonts/` 和 `apps/desktop-rust/assets/material-symbols/`；运行时无需下载。Inter 使用固定字重实例，避免平台对可变字体实例选择的差异。
+
+主视图图标按 Stitch 浅色纯净版分区定标：编辑工具栏 17px、选区格式栏 15px（链接 14px）、目录 14–16px、大纲标题 15px、配置 14px，均换算为 rem 随界面缩放。图标尺寸与按钮点击区域独立。
 
 搜索和笔记本切换使用标准尺寸按钮；搜索弹窗默认 58rem × 40rem，随窗口大小收缩并保留边距。
 
@@ -47,9 +49,19 @@ PDF 使用系统 WebView 自带查看器，不再安装或打包 PDFium。`apps/
 
 根 `Cargo.toml` 的 GPUI 路径补丁位于 `vendor/gpui-pre-0.3.11` 和 `vendor/gpui-pre-macos-0.3.11`，提供可取消预退出和结束组合输入接口。升级 Kit/GPUI 时须保留所需接口并重跑生命周期回归；不能直接移除路径补丁。
 
+`vendor/gpui-base-0.9.0` 为 `TextMark` 补充选区字体、字号和文字颜色，复用原有行内布局及光标几何；混合字号走 `InlineFlow`。升级时须重跑 `toolbar_styles_reflow_geometry_and_replace_through_controls`，确认字号、换行、点击定位与选区一致，详见 [补丁说明](../../vendor/gpui-base-0.9.0/ANYNOTE-PATCH.md)。
+
+编辑工具栏的下划线、字体、字号、颜色和高亮存为 Markdown 中的受限 `<span style="…">`；段落对齐、行距和缩进写入该段所有文字的样式。`protocol/text_style.rs` 只接受白名单属性和值，未知 HTML、事件属性、不平衡标签仍作为不可直接编辑块处理。格式修改沿用文档事务、保存、撤销和富文本剪贴板；全部替换先准备完整结果，再一次提交。专注模式仅改变工作区显示，退出后恢复原侧栏和大纲设置。
+
 `vendor/gpui-pre-wgpu-0.3.11` 修复 Linux 可变字体字重传递：主字体和中文回退保留字重，字体度量与 Swash 栅格化使用相同的 variation 坐标，不同字重使用独立 FontId。系统 Noto Sans CJK 的默认 `wght=100`，原路径会将请求的 Regular 400 画成 Thin，造成中文笔画过细、发虚。2026-11-14 的固定字体回归在原实现上失败，补丁后通过主字体、中文回退、静态字体切换及度量一致性 4 项测试；覆盖 100%、166.7%、200% 栅格比例。桌面构建、补丁 clippy、工作区边界检查通过；隔离 Xvfb 的实际生产窗口已确认菜单和书橱中文恢复正常笔画。该证据确认字重缺陷，不代表与 GTK 字体渲染完全一致或跨平台视觉验收。运行 `cargo test --locked --offline -p gpui-pre-wgpu --test font_variations`；补丁范围及字体样本来源见 [补丁说明](../../vendor/gpui-pre-wgpu-0.3.11/ANYNOTE-PATCH.md)。
 
 `python3 scripts/check-rust-workspace.py` 检查工程依赖方向、Kit/GPUI 版本及禁止的 JS 宿主，并在 `tmp/rm02/dependency-inventory.json` 生成依赖清单。发行时另核对原生库、字体、资产及第三方许可证；开发依赖清单不等于最终交付清单。
+
+## 新建笔记本弹窗
+
+`workspace/new_notebook.rs` 使用原生 Dialog、Input 和 Button，暂存名称、颜色和单个 Unicode 字素。只有提交后才发送 `CreateBook`；名称与外观通过同一存储事务落盘。空符号和空颜色分别表示使用默认笔记本图标和主题颜色。创建前复用编辑器草稿保存检查，失败保留弹窗输入，成功后切换到新笔记本。
+
+`cargo test -p anynote-desktop --features ui-tests --test workspace_ui new_notebook --locked` 覆盖取消、键盘选择、输入法组合态不提交、重复点击、失败重试及窄窗口布局；`cargo test -p anynote-storage --test writes notebook_creation_persists_optional_appearance_atomically --locked` 验证重开持久化和无效输入不产生笔记本。组合态测试通过生产输入处理器，仍不替代系统 IME 候选窗验收。符号展示使用平台符号字体（Linux 为 Symbola），发行环境需保留对应字体；Linux 字体必须包含基础拉丁字符，才能被当前 GPUI 字体后端作为主字体加载。
 
 ## 验证入口
 

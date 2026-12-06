@@ -341,4 +341,44 @@ pub(super) const SYMBOLS: &[(IconName, &[u8])] = &[
         IconName::X,
         include_bytes!("../../assets/material-symbols/close.svg"),
     ),
+    (
+        IconName::Underline,
+        include_bytes!("../../assets/material-symbols/format_underlined.svg"),
+    ),
+    (
+        IconName::Eraser,
+        include_bytes!("../../assets/material-symbols/format_clear.svg"),
+    ),
+    (
+        IconName::Baseline,
+        include_bytes!("../../assets/material-symbols/format_color_text.svg"),
+    ),
+    (
+        IconName::Highlighter,
+        include_bytes!("../../assets/material-symbols/format_ink_highlighter.svg"),
+    ),
+    (
+        IconName::ArrowDownUp,
+        include_bytes!("../../assets/material-symbols/format_line_spacing.svg"),
+    ),
+    (
+        IconName::TextAlignStart,
+        include_bytes!("../../assets/material-symbols/format_align_left.svg"),
+    ),
+    (
+        IconName::TextAlignCenter,
+        include_bytes!("../../assets/material-symbols/format_align_center.svg"),
+    ),
+    (
+        IconName::TextAlignEnd,
+        include_bytes!("../../assets/material-symbols/format_align_right.svg"),
+    ),
+    (
+        IconName::Replace,
+        include_bytes!("../../assets/material-symbols/find_replace.svg"),
+    ),
+    (
+        IconName::Minimize,
+        include_bytes!("../../assets/material-symbols/fullscreen_exit.svg"),
+    ),
 ];

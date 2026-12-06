@@ -840,3 +840,50 @@ fn reopening_changes_lease_identity_without_resetting_persistent_lineage() {
     drop(q);
     ReadonlyNotebook::open(&dir.path().join(id), None).unwrap();
 }
+
+#[test]
+fn notebook_creation_persists_optional_appearance_atomically() {
+    let dir = temp();
+    let queue = WriteQueue::open(dir.path(), 2).unwrap();
+    let (custom, plain) = queue
+        .submit(|catalog| {
+            let custom =
+                catalog.create_notebook_with_appearance("  旅行手记  ", "👩🏽‍💻", "#4f46e5")?;
+            let plain = catalog.create_notebook_with_appearance("默认", "", "")?;
+            for (title, icon, color) in [
+                (" ", "✈", "#4f46e5"),
+                ("错误", "ab", ""),
+                ("错误", "\n", ""),
+                ("错误", "✈", "invalid"),
+            ] {
+                assert_eq!(
+                    catalog
+                        .create_notebook_with_appearance(title, icon, color)
+                        .unwrap_err()
+                        .kind(),
+                    ReadErrorKind::InvalidInput
+                );
+            }
+            Ok((custom.id, plain.id))
+        })
+        .unwrap()
+        .wait()
+        .unwrap();
+    drop(queue);
+    let catalog = ReadonlyCatalog::open(dir.path(), 2).unwrap();
+    assert_eq!(catalog.entries().len(), 2);
+    let custom = ReadonlyNotebook::open(&dir.path().join(custom), None).unwrap();
+    assert_eq!(custom.metadata().name, "旅行手记");
+    assert_eq!(custom.metadata().icon, "👩🏽‍💻");
+    assert_eq!(custom.metadata().cover_color, "#4f46e5");
+    let plain = ReadonlyNotebook::open(&dir.path().join(&plain), None).unwrap();
+    assert_eq!(plain.metadata().icon, "");
+    assert_eq!(plain.metadata().cover_color, "");
+    assert!(!std::fs::read_dir(dir.path()).unwrap().any(|entry| {
+        entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".anynote-create-")
+    }));
+}

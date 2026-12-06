@@ -5,6 +5,8 @@ mod accessibility;
 mod boards;
 mod builtin;
 mod element;
+mod find_replace;
+mod formatting;
 mod images;
 mod input;
 mod outline;
@@ -23,6 +25,7 @@ mod tests;
 mod theme;
 pub(crate) use theme::canvas as canvas_color;
 
+use anynote_core::protocol::text_style::StyleProperty;
 use anynote_editor::structure::NodeKind;
 use gpui_kit::{
     assets::IconName,
@@ -62,6 +65,9 @@ pub fn install_actions(cx: &mut App) {
         ("cmd-s", "ctrl-s", "save"),
         ("cmd-b", "ctrl-b", "bold"),
         ("cmd-i", "ctrl-i", "italic"),
+        ("cmd-u", "ctrl-u", "underline"),
+        ("cmd-f", "ctrl-f", "find"),
+        ("cmd-alt-f", "ctrl-h", "find"),
         ("cmd-z", "ctrl-z", "undo"),
         ("cmd-shift-z", "ctrl-shift-z", "redo"),
     ] {
@@ -105,6 +111,7 @@ pub struct DocumentEditor {
     slash_start: Option<usize>,
     search: Entity<InputState>,
     show_search: bool,
+    replacement: Entity<InputState>,
     error: Option<String>,
     save_task: Option<Task<()>>,
     debounce_task: Option<Task<()>>,
@@ -167,6 +174,7 @@ impl DocumentEditor {
             slash_start: None,
             search: cx.new(|cx| InputState::new(window, cx).placeholder("查找正文")),
             show_search: false,
+            replacement: cx.new(|cx| InputState::new(window, cx).placeholder("替换为")),
             error: None,
             save_task: None,
             debounce_task: None,
@@ -184,6 +192,14 @@ impl DocumentEditor {
             expanded_blocks: Default::default(),
             capture_cards: Default::default(),
         };
+        this.lifecycle.push(cx.subscribe(
+            &this.search,
+            |_, _, event: &kit_input::InputEvent, cx| {
+                if matches!(event, kit_input::InputEvent::Change) {
+                    cx.notify();
+                }
+            },
+        ));
         this.rekey();
         this.install_lifecycle(window, cx);
         this
@@ -417,6 +433,10 @@ impl DocumentEditor {
             return;
         }
         self.stop_video(cx);
+        if action.name == "find" {
+            self.toggle_search(window, cx);
+            return;
+        }
         if action.name == "video" {
             self.insert_video(window, cx);
             return;
@@ -606,6 +626,7 @@ impl DocumentEditor {
                 if marks.has(anynote_editor::inline::Mark::Code) {
                     mark = mark.code();
                 }
+                mark = self.styled_mark(mark, marks.style(), &leaf.kind);
                 if let Some(link) = marks.link() {
                     mark = mark.link(LinkMark {
                         url: link.url().to_owned().into(),
@@ -639,7 +660,16 @@ impl DocumentEditor {
         } else {
             render_context.style().foreground()
         };
-        let style = render_context.style().clone().with_foreground(foreground);
+        let mut style = render_context.style().clone().with_foreground(foreground);
+        if let Some(StyleProperty::LineHeight(height)) = leaf
+            .runs
+            .first()
+            .and_then(|r| r.marks().style().get("line-height"))
+        {
+            let height = f32::from(*height) / 100.;
+            style = style
+                .with_heading(move |_| StyleRefinement::default().line_height(relative(height)));
+        }
         let render_context = render_context
             .with_style(style)
             .with_body_font_size(window.rem_size() * (self.appearance.body_font_size / 16.))
@@ -690,10 +720,13 @@ impl DocumentEditor {
         } else {
             content
         };
+        let paragraph_style = self.paragraph_style(ix);
         div()
             .id(("leaf", self.keys[ix]))
             .text_color(foreground)
-            .line_height(relative(1.75))
+            .line_height(relative(paragraph_style.0))
+            .text_align(paragraph_style.1)
+            .pl(rems(paragraph_style.2))
             .role(Role::Paragraph)
             .a11y_synthetic_children(|builder| builder.parent_node().set_hidden())
             .test_support()
@@ -1116,26 +1149,8 @@ impl Render for DocumentEditor {
                 }
             }))
             .when(!self.embedded, |view| view.child(self.render_toolbar(cx)))
-            .when(self.show_search, |div| {
-                div.child(
-                    gpui_kit::div()
-                        .flex()
-                        .gap_2()
-                        .p_2()
-                        .child(
-                            Input::new(&self.search)
-                                .focus_ring(false)
-                                .aria_label("查找正文"),
-                        )
-                        .child(
-                            icon_button("find-next", IconName::ArrowDown, "查找下一个").on_click(
-                                cx.listener(|this, _, window, cx| {
-                                    let query = this.search.read(cx).value().to_string();
-                                    this.find_text(&query, window, cx);
-                                }),
-                            ),
-                        ),
-                )
+            .when(self.show_search, |view| {
+                view.child(self.render_find_replace(cx))
             })
             .child(
                 gpui_kit::div()
@@ -1190,6 +1205,7 @@ impl Render for DocumentEditor {
                     .child(
                         div()
                             .id("document-content")
+                            .when(self.images.active.is_none(), |view| view.cursor_text())
                             .w_full()
                             .max_w(self.body_width())
                             .mx_auto()
@@ -1336,18 +1352,20 @@ impl Render for DocumentEditor {
                                                 .border_color(cx.theme().border),
                                         );
                                     for &(id, label, icon) in FORMATTING {
-                                        toolbar =
-                                            toolbar.child(
-                                                self.format_button(
-                                                    SharedString::from(format!("selection-{id}")),
-                                                    id,
-                                                    label,
-                                                    icon,
-                                                )
-                                                .on_click(cx.listener(move |this, _, w, cx| {
+                                        toolbar = toolbar.child(
+                                            self.format_button(
+                                                SharedString::from(format!("selection-{id}")),
+                                                id,
+                                                label,
+                                                icon,
+                                                rems(if id == "link" { 14. } else { 15. } / 16.),
+                                            )
+                                            .on_click(
+                                                cx.listener(move |this, _, w, cx| {
                                                     this.run(&RunCommand::new(id), w, cx)
-                                                })),
-                                            );
+                                                }),
+                                            ),
+                                        );
                                     }
                                     div.child(
                                         deferred(

@@ -1,0 +1,173 @@
+use super::*;
+
+impl DocumentEditor {
+    pub(super) fn toggle_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.show_search = !self.show_search;
+        if self.show_search {
+            let range = self.state.range();
+            if !range.is_empty() && !self.state.projection.text[range.clone()].contains('\n') {
+                let query = self.state.projection.text[range].to_owned();
+                self.search
+                    .update(cx, |state, cx| state.set_value(query, window, cx));
+            }
+            self.search.update(cx, |state, cx| state.focus(window, cx));
+        } else {
+            self.focus.focus(window, cx);
+        }
+        cx.notify();
+    }
+
+    fn replace_found(&mut self, all: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let query = self.search.read(cx).value().to_string();
+        let replacement = self.replacement.read(cx).value().to_string();
+        if query.is_empty() || self.is_composing() {
+            return;
+        }
+        if !all
+            && self.state.projection.text[self.state.range()] != query
+            && !self.find_text(&query, window, cx)
+        {
+            return;
+        }
+        let result = self.state.replace_matches(&query, &replacement, all);
+        let success = result.is_ok();
+        self.changed(result.map(|_| ()), window, cx);
+        if success && !all && self.state.projection.text.contains(&query) {
+            self.find_text(&query, window, cx);
+        }
+    }
+
+    fn find_previous(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let query = self.search.read(cx).value().to_string();
+        if query.is_empty() || self.is_composing() {
+            return;
+        }
+        let text = &self.state.projection.text;
+        let at = text[..self.state.range().start]
+            .rfind(&query)
+            .or_else(|| text.rfind(&query));
+        if let Some(at) = at {
+            let result = self.state.select(at, at + query.len());
+            self.changed(result, window, cx);
+            self.focus.focus(window, cx);
+        } else {
+            self.error = Some("未找到匹配内容".into());
+            cx.notify();
+        }
+    }
+
+    pub(super) fn render_find_replace(&self, cx: &mut Context<Self>) -> AnyElement {
+        let query = self.search.read(cx).value();
+        let matches = if query.is_empty() {
+            0
+        } else {
+            self.state.projection.text.matches(query.as_str()).count()
+        };
+        let disabled = self.is_composing() || matches == 0;
+        div()
+            .id("find-replace")
+            .test_support()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .px_4()
+            .py_3()
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
+                    this.toggle_search(window, cx);
+                    cx.stop_propagation();
+                } else if event.keystroke.key == "enter" {
+                    if this
+                        .replacement
+                        .read(cx)
+                        .focus_handle(cx)
+                        .is_focused(window)
+                    {
+                        this.replace_found(false, window, cx);
+                    } else if event.keystroke.modifiers.shift {
+                        this.find_previous(window, cx);
+                    } else {
+                        let query = this.search.read(cx).value().to_string();
+                        this.find_text(&query, window, cx);
+                    }
+                    cx.stop_propagation();
+                }
+            }))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Input::new(&self.search).aria_label("查找正文")),
+                    )
+                    .when(!query.is_empty(), |row| {
+                        row.child(
+                            div()
+                                .flex_shrink_0()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(format!("{matches} 处匹配")),
+                        )
+                    })
+                    .child(
+                        icon_button("find-previous", IconName::ChevronUp, "查找上一个")
+                            .disabled(disabled)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.find_previous(window, cx)),
+                            ),
+                    )
+                    .child(
+                        icon_button("find-next", IconName::ArrowDown, "查找下一个")
+                            .disabled(disabled)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                let query = this.search.read(cx).value().to_string();
+                                this.find_text(&query, window, cx);
+                            })),
+                    )
+                    .child(
+                        icon_button("close-find", IconName::Close, "关闭查找替换").on_click(
+                            cx.listener(|this, _, window, cx| this.toggle_search(window, cx)),
+                        ),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Input::new(&self.replacement).aria_label("替换为")),
+                    )
+                    .child(
+                        Button::new("replace-next")
+                            .small()
+                            .ghost()
+                            .label("替换")
+                            .disabled(disabled)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.replace_found(false, window, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("replace-all")
+                            .small()
+                            .ghost()
+                            .label("全部替换")
+                            .disabled(disabled)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.replace_found(true, window, cx)
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+}

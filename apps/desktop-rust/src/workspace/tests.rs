@@ -295,3 +295,41 @@ fn startup_selects_saved_notebook_and_falls_back_when_unavailable() {
         Some(first.id)
     );
 }
+
+#[gpui_kit::test]
+fn heading_links_focus_the_editable_document(cx: &mut TestAppContext) {
+    let (window, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
+            cx.new(|cx| Workspace::new(w, cx))
+        })
+        .unwrap()
+    });
+    cx.update_window(window, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            let snapshot = anynote_core::document_session::DocumentSnapshot::new(
+                DocumentId::new(Uuid::new_v4(), Uuid::new_v4()),
+                1,
+                Uuid::new_v4(),
+                anynote_core::document_session::DocumentContent::new(
+                    "链接定位".into(),
+                    "# First\n\nBody\n\n## Target heading\n\nEditable content".into(),
+                ),
+            );
+            let editor = cx.new(|cx| {
+                crate::document_editor::DocumentEditor::embedded(snapshot.clone(), window, cx)
+            });
+            let target = editor.read(cx).headings().nth(1).unwrap().0;
+            view.snapshot = Some(snapshot);
+            view.editor = Some(editor.clone());
+            view.follow_link("#target-heading", window, cx);
+            assert_eq!(editor.read(cx).active_heading(), Some(target));
+            assert!(gpui_kit::Focusable::focus_handle(editor.read(cx), cx).is_focused(window));
+            view.follow_link("#missing", window, cx);
+            assert_eq!(editor.read(cx).active_heading(), Some(target));
+            assert_eq!(view.status, "未找到此锚点");
+        });
+        window.remove_window();
+    })
+    .unwrap();
+}

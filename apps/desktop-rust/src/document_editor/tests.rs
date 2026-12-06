@@ -1,6 +1,151 @@
 use super::*;
 
 #[core::prelude::v1::test]
+fn toolbar_inline_styles_roundtrip_copy_clear_and_undo() {
+    let mut state = DocumentSession::new("前 **alpha** 后".into());
+    let start = state.projection.text.find("alpha").unwrap();
+    state.select(start, start + 5).unwrap();
+    for command in [
+        "underline",
+        "style:font-family:JetBrains Mono",
+        "style:font-size:24pt",
+        "style:color:#2563eb",
+        "style:background-color:#fef08a",
+    ] {
+        state.command(command).unwrap();
+        assert_eq!(state.range(), start..start + 5);
+    }
+    let source = state.editor.document().source().to_owned();
+    let reopened = DocumentSession::new(source.clone());
+    assert_eq!(reopened.projection.text, "前 alpha 后");
+    let styled = reopened.projection.leaves[0]
+        .runs
+        .iter()
+        .find(|r| r.text() == "alpha")
+        .unwrap();
+    assert!(styled.marks().has(anynote_editor::inline::Mark::Strong));
+    assert_eq!(styled.marks().style().properties().len(), 5);
+    let copied = state.selected_markdown().unwrap();
+    let mut pasted = DocumentSession::new(String::new());
+    pasted.paste(&copied, true).unwrap();
+    assert_eq!(pasted.projection.text, "alpha");
+    assert_eq!(pasted.projection.leaves[0].runs[0].marks(), styled.marks());
+    state.command("clearFormat").unwrap();
+    assert!(
+        state.projection.leaves[0]
+            .runs
+            .iter()
+            .all(|r| r.marks() == &anynote_editor::inline::Marks::default())
+    );
+    state.command("undo").unwrap();
+    assert_eq!(state.editor.document().source(), source);
+    state.command("redo").unwrap();
+    assert_eq!(state.projection.text, "前 alpha 后");
+}
+
+#[core::prelude::v1::test]
+fn paragraph_styles_expand_selection_and_preserve_other_paragraphs() {
+    let mut state = DocumentSession::new("one\n\ntwo\n\nthree".into());
+    state.select(1, 6).unwrap();
+    state.command("style:text-align:center").unwrap();
+    assert_eq!((state.anchor, state.head), (1, 6));
+    for leaf in &state.projection.leaves[..2] {
+        assert!(leaf.runs.iter().all(|r| matches!(r.marks().style().get("text-align"), Some(StyleProperty::Align(value)) if value == "center")));
+    }
+    assert!(
+        state.projection.leaves[2].runs[0]
+            .marks()
+            .style()
+            .properties()
+            .is_empty()
+    );
+    state.select(5, 5).unwrap();
+    state.command("indent").unwrap();
+    state.command("style:line-height:2.0").unwrap();
+    let source = state.editor.document().source().to_owned();
+    let reopened = DocumentSession::new(source);
+    let style = reopened.projection.leaves[1].runs[0].marks().style();
+    assert_eq!(style.get("margin-left"), Some(&StyleProperty::Indent(1)));
+    assert_eq!(
+        style.get("line-height"),
+        Some(&StyleProperty::LineHeight(200))
+    );
+    assert_eq!(reopened.projection.text, "one\ntwo\nthree");
+}
+
+#[core::prelude::v1::test]
+fn pending_styles_type_and_replace_all_is_one_undo_step() {
+    let mut state = DocumentSession::new(String::new());
+    state.command("underline").unwrap();
+    state.command("style:font-size:18pt").unwrap();
+    state.replace("猫 cat cat").unwrap();
+    assert_eq!(state.projection.text, "猫 cat cat");
+    let source = state.editor.document().source().to_owned();
+    let undo = state.editor.undo_steps();
+    assert_eq!(state.replace_matches("cat", "cat猫", true).unwrap(), 2);
+    assert_eq!(state.projection.text, "猫 cat猫 cat猫");
+    assert_eq!(state.editor.undo_steps(), undo + 1);
+    state.command("undo").unwrap();
+    assert_eq!(state.editor.document().source(), source);
+    assert_eq!(state.replace_matches("missing", "", true).unwrap(), 0);
+    state.select(4, 7).unwrap();
+    assert_eq!(state.replace_matches("cat", "", false).unwrap(), 1);
+    assert_eq!(state.projection.text, "猫  cat");
+}
+
+#[core::prelude::v1::test]
+fn replace_all_handles_mark_boundaries_tables_code_and_many_matches() {
+    let source = "c**a**t cat\n\n| cat | cat |\n|---|---|\n| cat | cat |\n\n> ```\n> cat\n> ```\n>\n> ```\n> cat\n> ```";
+    let mut state = DocumentSession::new(source.into());
+    assert_eq!(state.replace_matches("cat", "dog", true).unwrap(), 8);
+    assert!(!state.projection.text.contains("cat"));
+    assert_eq!(state.projection.text.matches("dog").count(), 8);
+    state.command("undo").unwrap();
+    assert_eq!(state.editor.document().source(), source);
+    let source = "cat ".repeat(2000);
+    let mut state = DocumentSession::new(source.clone());
+    assert_eq!(state.replace_matches("cat", "dog", true).unwrap(), 2000);
+    assert_eq!(state.editor.undo_steps(), 1);
+    state.command("undo").unwrap();
+    assert_eq!(state.editor.document().source(), source);
+}
+
+#[core::prelude::v1::test]
+fn pending_style_changes_break_typing_history() {
+    for command in ["underline", "style:font-size:24pt", "clearFormat"] {
+        let mut state = DocumentSession::new(String::new());
+        state.replace("before").unwrap();
+        state.command(command).unwrap();
+        state.replace("after").unwrap();
+        state.command("undo").unwrap();
+        assert_eq!(state.projection.text, "before", "{command}");
+    }
+}
+
+#[core::prelude::v1::test]
+fn rich_style_html_keeps_unknown_and_unbalanced_html_opaque() {
+    for html in [
+        "<span style=\"color:#ff0000\" onclick=\"bad()\">x</span>",
+        "<span style=\"position:fixed\">x</span>",
+        "<span style=\"color:url(bad)\">x</span>",
+        "<span style=\"color:#ff0000\">x",
+        "x</span>",
+        "<script>x</script>",
+    ] {
+        let state = DocumentSession::new(html.into());
+        assert_eq!(state.projection.leaves[0].kind, NodeKind::Atom, "{html}");
+    }
+    let source =
+        "| <span style=\"text-decoration:underline\">中</span> | b |\n|---|---|\n| c | d |";
+    let mut state = DocumentSession::new(source.into());
+    state.select(0, 3).unwrap();
+    state.command("style:color:#dc2626").unwrap();
+    assert_eq!(state.projection.leaves[0].text, "中");
+    state.command("undo").unwrap();
+    assert_eq!(state.editor.document().source(), source);
+}
+
+#[core::prelude::v1::test]
 fn bulk_projection_keeps_opaque_blocks_and_neighbor_source_offsets() {
     let source = "before\n\n<div>preserved</div>\n\n| a | b |\n|:--|--:|\n| c | d |\n\n- **nested**\n\nafter";
     let mut state = DocumentSession::new(source.into());
@@ -643,6 +788,77 @@ mod ui {
             .unwrap()
         })
     }
+    #[gpui_kit::test]
+    fn toolbar_styles_reflow_geometry_and_replace_through_controls(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "alpha alpha");
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let before = {
+                let view = editor.read(cx);
+                let geometry = view.geometry.borrow();
+                let leaf = &geometry.leaves[&view.keys[0]];
+                leaf.position_for_index(5).x - leaf.position_for_index(0).x
+            };
+            editor.update(cx, |view, cx| {
+                let result = view.state.select(0, 5);
+                view.changed(result, window, cx);
+            });
+            window.render_frame(cx);
+            window.click("underline", cx);
+            editor.update(cx, |view, cx| {
+                view.run(&RunCommand::new("style:font-size:24pt"), window, cx);
+                view.run(
+                    &RunCommand::new("style:font-family:JetBrains Mono"),
+                    window,
+                    cx,
+                );
+            });
+            window.render_frame(cx);
+            {
+                let view = editor.read(cx);
+                assert!(view.error.is_none(), "{:?}", view.error);
+                assert_eq!(view.state.range(), 0..5);
+                let geometry = view.geometry.borrow();
+                let leaf = &geometry.leaves[&view.keys[0]];
+                assert!(leaf.position_for_index(5).x - leaf.position_for_index(0).x > before * 1.5);
+                assert_eq!(view.hit(leaf.position_for_index(3), window), Some(3));
+                assert!(
+                    leaf.caret_bounds_at(3, px(1.)).size.height
+                        > leaf.caret_bounds_at(8, px(1.)).size.height
+                );
+            }
+            let left = editor.read(cx).geometry.borrow().leaves[&editor.read(cx).keys[0]]
+                .position_for_index(0)
+                .x;
+            editor.update(cx, |view, cx| {
+                view.run(&RunCommand::new("style:text-align:center"), window, cx)
+            });
+            window.render_frame(cx);
+            {
+                let view = editor.read(cx);
+                let geometry = view.geometry.borrow();
+                let leaf = &geometry.leaves[&view.keys[0]];
+                assert!(leaf.position_for_index(0).x > left);
+                assert_eq!(view.hit(leaf.position_for_index(3), window), Some(3));
+            }
+            window.click("find-text", cx);
+            editor.update(cx, |view, cx| {
+                assert_eq!(view.search.read(cx).value().as_str(), "alpha");
+                view.replacement
+                    .update(cx, |state, cx| state.set_value("Beta", window, cx));
+            });
+            window.render_frame(cx);
+            window.click("replace-all", cx);
+            assert_eq!(editor.read(cx).text(), "Beta Beta");
+            window.click("close-find", cx);
+            window.press(primary("cmd-z"), cx);
+            assert_eq!(editor.read(cx).text(), "alpha alpha");
+            assert!(editor.read(cx).source().contains("font-size:24pt"));
+            window.remove_window();
+        })
+        .unwrap();
+    }
+
     #[gpui_kit::test]
     fn appearance_reflows_content_without_editing_the_document(cx: &mut TestAppContext) {
         let source = "# 标题\n\n正文 hello 🦀";

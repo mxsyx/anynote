@@ -2,6 +2,7 @@
 mod commands;
 mod inspector;
 mod navigation;
+mod new_notebook;
 mod reading;
 mod render;
 mod search;
@@ -162,7 +163,6 @@ pub struct Workspace {
     snapshot: Option<DocumentSnapshot>,
     editor: Option<Entity<DocumentEditor>>,
     editor_subscription: Option<Subscription>,
-    reading: bool,
     reader: Entity<TextViewState>,
     pending_anchor: Option<String>,
     pending_position: Option<ReadingPosition>,
@@ -175,6 +175,7 @@ pub struct Workspace {
     search_kind: Option<String>,
     show_search: bool,
     sidebar_visible: bool,
+    focus_mode: bool,
     sidebar_split: Entity<ResizableState>,
     sidebar_width_rem: f32,
     inspector_visible: bool,
@@ -235,8 +236,7 @@ impl Workspace {
             snapshot: None,
             editor: None,
             editor_subscription: None,
-            reading: false,
-            reading_extensions: reading::extensions(cx.weak_entity()),
+            reading_extensions: reading::extensions(),
             reader: cx.new(|cx| TextViewState::markdown("", cx)),
             pending_anchor: None,
             pending_position: None,
@@ -248,6 +248,7 @@ impl Workspace {
             search_kind: None,
             show_search: false,
             sidebar_visible: true,
+            focus_mode: false,
             sidebar_split: cx.new(|_| ResizableState::default()),
             sidebar_width_rem: 16.,
             inspector_visible: true,

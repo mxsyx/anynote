@@ -12,7 +12,9 @@ impl Workspace {
     fn clear_editor(&mut self) {
         self.editor_subscription = None;
         self.editor = None;
-        self.reading = false;
+        if self.snapshot.is_none() {
+            self.focus_mode = false;
+        }
     }
     fn mount_editor(
         &mut self,
@@ -41,9 +43,6 @@ impl Workspace {
                         node.revision = saved.revision();
                         node.title = saved.content().title().to_owned();
                     }
-                }
-                if this.reading && this.revision.is_none() {
-                    this.set_reading_text(saved.content().body(), cx);
                 }
                 this.snapshot = Some(saved);
             }
@@ -76,26 +75,13 @@ impl Workspace {
         self.status = "正在保存草稿…".into();
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            loop {
-                let Ok(state) = cx.update(crate::document_editor::flush_for_navigation) else {
-                    return;
-                };
-                match state {
-                    crate::document_editor::FlushState::Ready => break,
-                    crate::document_editor::FlushState::Failed => {
-                        let _ = this.update(cx, |this, cx| {
-                            this.busy = false;
-                            this.status = "草稿尚未保存，请在编辑器中处理错误后重试".into();
-                            cx.notify();
-                        });
-                        return;
-                    }
-                    crate::document_editor::FlushState::Waiting => {
-                        cx.background_executor()
-                            .timer(Duration::from_millis(50))
-                            .await
-                    }
-                }
+            if !flush_drafts(cx).await {
+                let _ = this.update(cx, |this, cx| {
+                    this.busy = false;
+                    this.status = "草稿尚未保存，请在编辑器中处理错误后重试".into();
+                    cx.notify();
+                });
+                return;
             }
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = false;
@@ -117,6 +103,15 @@ impl Workspace {
             this.persist_preferences(window, cx);
             this.refresh(window, cx);
         });
+    }
+    pub(super) fn activate_book(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+        if self.book != Some(id) {
+            self.remember_position(window, cx);
+            self.cancel_search(window, cx);
+            self.reset_book(Some(id), cx);
+        }
+        self.preferences.active_book = Some(id);
+        self.persist_preferences(window, cx);
     }
     pub(super) fn reset_book(&mut self, book: Option<Uuid>, cx: &mut Context<Self>) {
         self.generation += 1;
@@ -205,38 +200,19 @@ impl Workspace {
         .detach();
         cx.notify();
     }
-    pub(super) fn edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_reader(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let Some(snapshot) = self.snapshot.clone() else {
             return;
         };
         if self.busy || self.revision.is_some() {
             return;
         }
-        if snapshot.primary_pdf().is_some() || snapshot.primary_image().is_some() {
-            if let Err(error) = crate::document_editor::open_document(snapshot, cx) {
-                self.status = format!("无法打开阅读器：{error}");
-            }
-        } else if self.editor.is_some() && !self.reading {
-            self.save_then(window, cx, |this, window, cx| {
-                this.reading = true;
-                if let Some(editor) = &this.editor {
-                    let body = editor.read(cx).source().to_owned();
-                    this.set_reading_text(&body, cx);
-                }
-                this.focus.focus(window, cx);
-                cx.notify();
-            });
-        } else {
-            if self.editor.is_none() {
-                self.mount_editor(&snapshot, window, cx);
-            }
-            self.reading = false;
-            if let Some(editor) = &self.editor {
-                editor.focus_handle(cx).focus(window, cx);
-            }
+        if (snapshot.primary_pdf().is_some() || snapshot.primary_image().is_some())
+            && let Err(error) = crate::document_editor::open_document(snapshot, cx)
+        {
+            self.status = format!("无法打开阅读器：{error}");
             cx.notify();
         }
-        self.remember_position(window, cx);
     }
     pub(super) fn mutate(
         &mut self,
@@ -307,13 +283,7 @@ impl Workspace {
                         }
                         match reply {
                             WorkspaceReply::Book(book) => {
-                                if this.book != Some(book.id) {
-                                    this.remember_position(window, cx);
-                                    this.cancel_search(window, cx);
-                                    this.reset_book(Some(book.id), cx);
-                                }
-                                this.preferences.active_book = Some(book.id);
-                                this.persist_preferences(window, cx);
+                                this.activate_book(book.id, window, cx);
                             }
                             WorkspaceReply::Node(node)
                                 if !node.folder && (refresh_note || this.snapshot.is_none()) =>
@@ -410,16 +380,6 @@ impl Workspace {
                 })
         });
     }
-    pub(super) fn create_book(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.mutate(
-            WorkspaceCommand::CreateBook {
-                title: "未命名笔记".into(),
-            },
-            window,
-            cx,
-        );
-    }
-
     pub(super) fn create_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
@@ -885,13 +845,41 @@ impl Workspace {
             cx.notify();
         }
     }
-    fn follow_anchor(&mut self, anchor: &str, _: &mut Window, cx: &mut Context<Self>) {
-        if self.snapshot.is_some() {
-            self.reading = true;
+    fn follow_anchor(&mut self, anchor: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.revision.is_none()
+            && let Some(editor) = &self.editor
+        {
+            let target = anchor.replace('-', " ");
+            let heading = editor
+                .read(cx)
+                .headings()
+                .find_map(|(key, _, title)| title.eq_ignore_ascii_case(&target).then_some(key));
+            if let Some(key) = heading {
+                editor.update(cx, |editor, cx| editor.focus_heading(key, window, cx));
+                self.status.clear();
+            } else {
+                self.status = "未找到此锚点".into();
+            }
+            cx.notify();
+        } else if self.snapshot.is_some() {
             self.pending_anchor = Some(anchor.replace('-', " "));
             self.status = "未找到此锚点；正文加载后会继续定位".into();
             self.restore_reading_target(cx);
             cx.notify();
+        }
+    }
+}
+
+pub(super) async fn flush_drafts(cx: &mut AsyncWindowContext) -> bool {
+    loop {
+        match cx.update(crate::document_editor::flush_for_navigation) {
+            Ok(crate::document_editor::FlushState::Ready) => return true,
+            Ok(crate::document_editor::FlushState::Waiting) => {
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
+            }
+            _ => return false,
         }
     }
 }

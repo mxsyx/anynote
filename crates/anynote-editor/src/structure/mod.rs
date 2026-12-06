@@ -350,6 +350,38 @@ impl<'a> Structure<'a> {
         )
     }
 
+    /// Replace text in this structure as a single transaction, including code and table cells.
+    pub fn replace_all(
+        &self,
+        query: &str,
+        replacement: &str,
+        millis: u64,
+    ) -> StructureResult<Option<Transaction>> {
+        fn visit(node: &mut StructureNode, query: &str, replacement: &str) -> usize {
+            let mut count = 0;
+            if node.is_inline() {
+                let (runs, replaced) = crate::inline::replace_all(&node.runs, query, replacement);
+                node.runs = runs;
+                count += replaced;
+            } else if matches!(node.kind, NodeKind::Code { .. }) {
+                count += node.code.matches(query).count();
+                node.code = node.code.replace(query, replacement);
+            }
+            for child in &mut node.children {
+                count += visit(child, query, replacement);
+            }
+            count
+        }
+        if query.is_empty() {
+            return Ok(None);
+        }
+        let mut root = self.root.clone();
+        if visit(&mut root, query, replacement) == 0 {
+            return Ok(None);
+        }
+        self.finish(root, None, millis).map(Some)
+    }
+
     pub fn replace_code(
         &self,
         path: &[usize],

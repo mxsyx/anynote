@@ -1,7 +1,13 @@
-use gpui_kit::{AssetSource, Result, SharedString};
+use gpui_kit::{
+    AssetSource, Result, SharedString, Styled, assets::IconName, component::Icon, rems,
+};
 use std::borrow::Cow;
 
 mod symbols;
+
+pub(crate) fn toolbar_icon(icon: IconName) -> Icon {
+    Icon::new(icon).size(rems(17. / 16.))
+}
 
 pub struct AppAssets;
 

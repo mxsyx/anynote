@@ -37,6 +37,8 @@ impl Backend {
     }
     fn book(&self, title: &str) -> Uuid {
         let WorkspaceReply::Book(book) = self.call(WorkspaceCommand::CreateBook {
+            icon: String::new(),
+            color: String::new(),
             title: title.into(),
         }) else {
             panic!()

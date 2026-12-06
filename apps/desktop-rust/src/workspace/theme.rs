@@ -56,3 +56,14 @@ pub(super) fn paper(cx: &mut App) {
         theme.radius_lg = px(8.);
     });
 }
+
+/// Native symbol fonts keep Unicode notebook glyphs separate from the UI typeface.
+pub(super) fn symbol_font() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Apple Symbols"
+    } else if cfg!(target_os = "windows") {
+        "Segoe UI Symbol"
+    } else {
+        "Symbola"
+    }
+}

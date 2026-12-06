@@ -1,5 +1,5 @@
 use super::{StructureError, StructureResult};
-use crate::inline::{Marks, Run, encode_fragment, flatten, normalize};
+use crate::inline::{Marks, Run, encode_fragment, flatten_children, normalize};
 use anynote_core::protocol::rich::MarkdownNode as Ast;
 use std::ops::Range;
 
@@ -133,9 +133,11 @@ impl StructureNode {
             result.code = n.value.replace("\r\n", "\n").replace('\r', "\n");
         }
         if result.is_inline() {
-            for child in ast.children().into_iter().flatten() {
-                flatten(child, &Marks::default(), &mut result.runs)?;
-            }
+            flatten_children(
+                ast.children().map(Vec::as_slice).unwrap_or_default(),
+                &Marks::default(),
+                &mut result.runs,
+            )?;
             result.runs = normalize(result.runs);
         } else {
             for child in ast.children().into_iter().flatten() {

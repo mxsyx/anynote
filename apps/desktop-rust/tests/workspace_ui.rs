@@ -22,6 +22,8 @@ fn notebook_toolbar_recent_search_and_trash_restore(cx: &mut TestAppContext) {
     let WorkspaceReply::Book(book) = workspace_reply(
         &backend,
         WorkspaceCommand::CreateBook {
+            icon: String::new(),
+            color: String::new(),
             title: "MyBook".into(),
         },
     ) else {
@@ -182,6 +184,8 @@ fn notebook_delete_confirmation_switches_books_and_clears_last_book(cx: &mut Tes
     let WorkspaceReply::Book(deleted) = workspace_reply(
         &backend,
         WorkspaceCommand::CreateBook {
+            icon: String::new(),
+            color: String::new(),
             title: "待删除".into(),
         },
     ) else {
@@ -190,6 +194,8 @@ fn notebook_delete_confirmation_switches_books_and_clears_last_book(cx: &mut Tes
     let WorkspaceReply::Book(retained) = workspace_reply(
         &backend,
         WorkspaceCommand::CreateBook {
+            icon: String::new(),
+            color: String::new(),
             title: "保留".into(),
         },
     ) else {
@@ -337,6 +343,10 @@ fn notebook_create_read_search_history_theme_and_dialog_focus(cx: &mut TestAppCo
     cx.update_window(window, |_, w, cx| {
         w.click("workspace-create-book", cx);
         w.render_frame(cx);
+        assert_eq!(w.find("notebook-create-submit").disabled(), Some(true));
+        w.click("notebook-create-name", cx);
+        w.input("未命名笔记", cx);
+        w.press("enter", cx);
     })
     .unwrap();
     spin(cx, window, |w, _| {
@@ -610,6 +620,8 @@ fn switching_notebook_saves_draft_and_restores_selection(cx: &mut TestAppContext
     let WorkspaceReply::Book(book) = workspace_reply(
         &backend,
         WorkspaceCommand::CreateBook {
+            icon: String::new(),
+            color: String::new(),
             title: "保存测试".into(),
         },
     ) else {
@@ -629,6 +641,8 @@ fn switching_notebook_saves_draft_and_restores_selection(cx: &mut TestAppContext
     let WorkspaceReply::Book(target) = workspace_reply(
         &backend,
         WorkspaceCommand::CreateBook {
+            icon: String::new(),
+            color: String::new(),
             title: "另一个笔记本".into(),
         },
     ) else {
@@ -749,6 +763,8 @@ fn inline_navigation_saves_notes_and_keeps_conflicted_draft_open(cx: &mut TestAp
     let WorkspaceReply::Book(book) = workspace_reply(
         &backend,
         WorkspaceCommand::CreateBook {
+            icon: String::new(),
+            color: String::new(),
             title: "内嵌编辑".into(),
         },
     ) else {
@@ -915,6 +931,8 @@ fn directory_drag_updates_real_parent_and_keyboard_remains_operable(cx: &mut Tes
     let WorkspaceReply::Book(book) = workspace_reply(
         &backend,
         WorkspaceCommand::CreateBook {
+            icon: String::new(),
+            color: String::new(),
             title: "目录".into(),
         },
     ) else {
@@ -1102,6 +1120,8 @@ fn search_modal_keyboard_filters_clear_and_focus(cx: &mut TestAppContext) {
     let Reply::Workspace(WorkspaceReply::Book(book)) = reply(
         &backend.client,
         Command::Workspace(WorkspaceCommand::CreateBook {
+            icon: String::new(),
+            color: String::new(),
             title: "旅行资料".into(),
         }),
     ) else {
@@ -1248,4 +1268,227 @@ fn search_modal_keyboard_filters_clear_and_focus(cx: &mut TestAppContext) {
     spin(cx, window, |w, _| {
         w.try_find("workspace-query").is_none() && w.try_find("workspace-edit").is_some()
     });
+}
+
+#[gpui_kit::test]
+fn new_notebook_dialog_selection_validation_cancel_and_create(cx: &mut TestAppContext) {
+    cx.background_executor.allow_parking();
+    let backend = Backend::new();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        anynote_desktop::shell::install_actions(cx);
+        BackendSession::install(backend.client.clone(), cx);
+    });
+    let (window, _) = cx.update(|cx| {
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(1200.), px(800.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            |w, cx| cx.new(|cx| Workspace::new(w, cx)),
+        )
+        .unwrap()
+    });
+    spin(cx, window, |w, _| {
+        w.try_find("workspace-create-book")
+            .is_some_and(|b| b.disabled() != Some(true))
+    });
+    cx.update_window(window, |_, w, cx| {
+        w.click("workspace-create-book", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find("notebook-create-name").focused(), Some(true));
+        assert_eq!(w.find("notebook-create-submit").disabled(), Some(true));
+        w.input("  ", cx);
+        w.click("notebook-create-submit", cx);
+        w.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(
+        matches!(workspace_reply(&backend, WorkspaceCommand::Books), WorkspaceReply::Books(books) if books.is_empty())
+    );
+    cx.update_window(window, |_, w, cx| {
+        w.press("escape", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| {
+        w.try_find("notebook-create-form").is_none()
+    });
+    cx.update_window(window, |_, w, cx| {
+        w.click("workspace-create-book", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find("notebook-create-name").value(), Some(""));
+        w.input("旅行手记", cx);
+        click_label(w, "颜色：靛蓝", cx);
+        w.press("right", cx);
+        assert_eq!(w.find_by_label("颜色：天蓝").focused(), Some(true));
+        click_label(w, "符号：✈", cx);
+        assert_eq!(w.find("notebook-create-symbol").value(), Some("✈"));
+        w.click("notebook-create-symbol", cx);
+        w.press("secondary-a", cx);
+        w.input("两个", cx);
+        assert_eq!(w.find("notebook-create-submit").disabled(), Some(true));
+        w.press("secondary-a", cx);
+        w.input("👩🏽‍💻", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for (width, height, dark) in [(720., 560., false), (480., 520., true)] {
+        cx.simulate_window_resize(window, size(px(width), px(height)));
+        cx.update_window(window, |_, w, cx| {
+            gpui_kit::component::Theme::change(
+                if dark {
+                    gpui_kit::component::ThemeMode::Dark
+                } else {
+                    gpui_kit::component::ThemeMode::Light
+                },
+                Some(w),
+                cx,
+            );
+            w.render_frame(cx);
+            let panel = w.find("surface").bounds();
+            let name = w.find("notebook-create-name").bounds();
+            let symbol = w.find("notebook-create-symbol").bounds();
+            let submit = w.find("notebook-create-submit").bounds();
+            assert!(panel.left() >= px(0.) && panel.right() <= w.viewport_size().width);
+            assert!(panel.top() >= px(0.) && panel.bottom() <= w.viewport_size().height);
+            assert_eq!(name.left(), symbol.left());
+            assert_eq!(name.right(), symbol.right());
+            assert!(submit.bottom() <= panel.bottom());
+            assert_eq!(w.find("notebook-create-symbol").value(), Some("👩🏽‍💻"));
+        })
+        .unwrap();
+    }
+    cx.update_window(window, |_, w, cx| {
+        w.click("notebook-create-submit", cx);
+        w.click("notebook-create-submit", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| {
+        w.try_find("notebook-create-form").is_none()
+            && w.find("workspace-notebooks").label() == Some("切换笔记本：旅行手记")
+    });
+    let WorkspaceReply::Books(books) = workspace_reply(&backend, WorkspaceCommand::Books) else {
+        panic!()
+    };
+    assert_eq!(books.len(), 1);
+    assert_eq!(books[0].icon, "👩🏽‍💻");
+    assert_eq!(books[0].color, "#0284c7");
+    cx.update_window(window, |_, w, cx| {
+        w.click("workspace-notebooks", cx);
+        click_label(w, "新建笔记本…", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| {
+        w.try_find("notebook-create-name").is_some()
+    });
+    cx.update_window(window, |_, w, cx| {
+        w.click("notebook-create-name", cx);
+        w.input("默认笔记本", cx);
+        click_label(w, "颜色：默认", cx);
+        click_label(w, "符号：无", cx);
+        w.click("notebook-create-name", cx);
+        w.press("enter", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| {
+        w.try_find("notebook-create-form").is_none()
+            && w.find("workspace-notebooks").label() == Some("切换笔记本：默认笔记本")
+    });
+    let WorkspaceReply::Books(books) = workspace_reply(&backend, WorkspaceCommand::Books) else {
+        panic!()
+    };
+    assert_eq!(books.len(), 2);
+    let plain = books
+        .iter()
+        .find(|book| book.title == "默认笔记本")
+        .unwrap();
+    assert!(plain.icon.is_empty() && plain.color.is_empty());
+}
+
+#[gpui_kit::test]
+fn new_notebook_ime_and_failed_create_preserve_draft_for_retry(cx: &mut TestAppContext) {
+    use gpui_kit::{ElementInputHandler, component::WindowExt, test::TestInput};
+    cx.background_executor.allow_parking();
+    let backend = Backend::new();
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        anynote_desktop::shell::install_actions(cx);
+        BackendSession::install(backend.client.clone(), cx);
+    });
+    let (window, _) = cx.update(|cx| {
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(1000.), px(700.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            |w, cx| cx.new(|cx| Workspace::new(w, cx)),
+        )
+        .unwrap()
+    });
+    spin(cx, window, |w, _| {
+        w.try_find("workspace-create-book")
+            .is_some_and(|b| b.disabled() != Some(true))
+    });
+    let input = cx
+        .update_window(window, |_, w, cx| {
+            w.click("workspace-create-book", cx);
+            w.render_frame(cx);
+            let input = w.focused_input(cx).unwrap().as_input().unwrap().clone();
+            let handler =
+                ElementInputHandler::new(w.find("notebook-create-name").bounds(), input.clone());
+            TestInput::new(handler, w).compose_text(None, "旅行手记", Some(4..4), cx);
+            w.press("enter", cx);
+            input
+        })
+        .unwrap();
+    cx.run_until_parked();
+    assert!(
+        matches!(workspace_reply(&backend, WorkspaceCommand::Books), WorkspaceReply::Books(books) if books.is_empty())
+    );
+    cx.update_window(window, |_, w, cx| {
+        assert!(w.try_find("notebook-create-form").is_some());
+        let handler =
+            ElementInputHandler::new(w.find("notebook-create-name").bounds(), input.clone());
+        TestInput::new(handler, w).commit_text("旅行手记", cx);
+        click_label(w, "颜色：玫瑰", cx);
+        click_label(w, "符号：✈", cx);
+    })
+    .unwrap();
+    let workspace = backend.root.join("workspace");
+    let unavailable = backend.root.join("workspace-unavailable");
+    std::fs::rename(&workspace, &unavailable).unwrap();
+    cx.update_window(window, |_, w, cx| w.click("notebook-create-submit", cx))
+        .unwrap();
+    spin(cx, window, |w, _| {
+        w.try_find("notebook-create-error").is_some()
+    });
+    cx.update_window(window, |_, w, _| {
+        assert_eq!(w.find("notebook-create-name").value(), Some("旅行手记"));
+        assert_eq!(w.find("notebook-create-symbol").value(), Some("✈"));
+        assert_ne!(w.find("notebook-create-submit").disabled(), Some(true));
+    })
+    .unwrap();
+    std::fs::rename(&unavailable, &workspace).unwrap();
+    cx.update_window(window, |_, w, cx| w.click("notebook-create-submit", cx))
+        .unwrap();
+    spin(cx, window, |w, _| {
+        w.try_find("notebook-create-form").is_none()
+            && w.find("workspace-notebooks").label() == Some("切换笔记本：旅行手记")
+    });
+    let WorkspaceReply::Books(books) = workspace_reply(&backend, WorkspaceCommand::Books) else {
+        panic!()
+    };
+    assert_eq!(books.len(), 1);
+    assert_eq!(books[0].title, "旅行手记");
+    assert_eq!(books[0].icon, "✈");
+    assert_eq!(books[0].color, "#e11d48");
 }

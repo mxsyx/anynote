@@ -14,6 +14,8 @@ pub enum WorkspaceCommand {
     Books,
     CreateBook {
         title: String,
+        icon: String,
+        color: String,
     },
     RenameBook {
         book: Uuid,
@@ -309,4 +311,13 @@ fn finite_number<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<f3
     value
         .filter(|v| v.is_finite())
         .ok_or_else(|| serde::de::Error::custom("invalid preference number"))
+}
+
+/// An optional visible Unicode grapheme, including joined emoji and combining marks.
+pub fn valid_notebook_symbol(value: &str) -> bool {
+    use unicode_segmentation::UnicodeSegmentation;
+    value.is_empty()
+        || (value.len() <= 256
+            && value.graphemes(true).count() == 1
+            && !value.chars().any(|c| c.is_control() || c.is_whitespace()))
 }

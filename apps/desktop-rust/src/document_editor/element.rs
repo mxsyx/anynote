@@ -246,14 +246,7 @@ impl DocumentEditor {
         let (ix, byte) = self.state.display_at(self.state.display_head());
         let frame = self.geometry.borrow();
         let geometry = frame.leaves.get(&self.keys[ix])?;
-        let mut point = geometry.position_for_index(byte);
-        let height = geometry.caret_height();
-        // Text painting centers the font ascent/descent within the line box.
-        point.y += (geometry.line_height() - height) / 2.;
-        Some(Bounds::new(
-            point,
-            size(px(1. / window.scale_factor()), height),
-        ))
+        Some(geometry.caret_bounds_at(byte, px(1. / window.scale_factor())))
     }
     pub(super) fn hit(&self, point: Point<Pixels>, window: &Window) -> Option<usize> {
         if !self.geometry_valid(window) {
@@ -462,6 +455,11 @@ impl DocumentEditor {
                 return;
             }
         }
+        if key == "escape" && self.show_search {
+            self.toggle_search(window, cx);
+            cx.stop_propagation();
+            return;
+        }
         let primary = if cfg!(target_os = "macos") {
             modifiers.platform
         } else {
@@ -479,11 +477,6 @@ impl DocumentEditor {
                     if let Some(item) = cx.read_from_clipboard() {
                         self.paste_item(item, window, cx);
                     }
-                }
-                "f" => {
-                    self.show_search = true;
-                    self.search.update(cx, |s, cx| s.focus(window, cx));
-                    cx.notify();
                 }
                 _ => return,
             }

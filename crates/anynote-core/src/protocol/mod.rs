@@ -2,3 +2,4 @@
 pub mod import;
 pub mod markdown;
 pub mod rich;
+pub mod text_style;

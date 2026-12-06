@@ -9,7 +9,8 @@ impl Workspace {
         };
         let editor = self.editor.as_ref().map(|editor| editor.read(cx));
         let active_heading = editor.and_then(|editor| {
-            (!self.reading && self.revision.is_none())
+            self.revision
+                .is_none()
                 .then(|| editor.active_heading())
                 .flatten()
         });
@@ -46,13 +47,7 @@ impl Workspace {
                         button.child(div().size_1p5().rounded_full().bg(cx.theme().primary))
                     })
                     .on_click(cx.listener(|this, _, window, cx| {
-                        if this.reading {
-                            this.reader.read(cx).list_state().scroll_to(ListOffset {
-                                item_ix: 0,
-                                offset_in_item: Pixels::ZERO,
-                            });
-                            cx.notify();
-                        } else if let Some(editor) = &this.editor {
+                        if let Some(editor) = &this.editor {
                             editor.update(cx, |editor, cx| editor.focus_start(window, cx));
                         }
                     })),
@@ -64,7 +59,6 @@ impl Workspace {
                     .min()
                     .unwrap_or(1);
                 for (key, level, title) in editor.headings() {
-                    let target = title.to_owned();
                     let active = active_heading == Some(key);
                     outline = outline.child(
                         Button::new(("outline-heading", key))
@@ -103,9 +97,7 @@ impl Workspace {
                                 button.child(div().size_1p5().rounded_full().bg(cx.theme().primary))
                             })
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                if this.reading {
-                                    this.follow_link(&format!("#{target}"), window, cx);
-                                } else if let Some(editor) = &this.editor {
+                                if let Some(editor) = &this.editor {
                                     editor.update(cx, |editor, cx| {
                                         editor.focus_heading(key, window, cx)
                                     });
@@ -139,7 +131,7 @@ impl Workspace {
                     .gap_2()
                     .child(
                         gpui_kit::component::Icon::new(IconName::ListTree)
-                            .small()
+                            .size(rems(15. / 16.))
                             .text_color(cx.theme().primary),
                     )
                     .child(
@@ -152,9 +144,11 @@ impl Workspace {
                     .child(
                         Button::new("workspace-document-properties")
                             .focus_ring(false)
-                            .xsmall()
+                            .small()
+                            .size_8()
+                            .p_0()
                             .ghost()
-                            .icon(IconName::Settings2)
+                            .child(gpui_kit::component::Icon::new(IconName::Settings2).size_3p5())
                             .accessibility_label("文档属性与统计…")
                             .tooltip("文档属性与统计…")
                             .on_click(cx.listener(|this, _, window, cx| {

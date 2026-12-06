@@ -1,4 +1,5 @@
 use super::projection::{Leaf, LeafId, Projection};
+use anynote_core::protocol::text_style::StyleProperty;
 use anynote_editor::{
     history::HistoryBudget,
     inline::{Format, InlineContent, Mark, Marks},
@@ -40,7 +41,7 @@ impl DocumentSession {
     pub fn new(source: String) -> Self {
         let editor = Editor::new(Document::new(source), HistoryBudget::default());
         let projection = Projection::new(editor.document(), 0, 0);
-        Self {
+        let mut session = Self {
             save: None,
             editor,
             projection,
@@ -51,7 +52,9 @@ impl DocumentSession {
             pending_task: None,
             pending_after: None,
             started: Instant::now(),
-        }
+        };
+        session.sync_marks();
+        session
     }
     pub fn millis(&self) -> u64 {
         self.started.elapsed().as_millis() as u64
@@ -559,7 +562,33 @@ impl DocumentSession {
             self.refresh();
             return Ok(());
         }
+        if let Some(style) = name.strip_prefix("style:") {
+            let (property, value) = style.split_once(':').ok_or("无效格式")?;
+            let value = if value == "default" {
+                None
+            } else {
+                Some(StyleProperty::parse(property, value).ok_or("无效格式")?)
+            };
+            return self.set_style(property, value);
+        }
         match name {
+            "underline" => {
+                let enabled = self.marks.style().get("text-decoration").is_none();
+                return self.set_style(
+                    "text-decoration",
+                    enabled.then_some(StyleProperty::Underline),
+                );
+            }
+            "clearFormat" => {
+                self.editor
+                    .set_selection(self.editor.selection())
+                    .map_err(error)?;
+                if !self.range().is_empty() {
+                    self.format(Format::Clear)?;
+                }
+                self.marks = self.marks.cleared();
+                return Ok(());
+            }
             "undo" => {
                 self.editor.undo().map_err(error)?;
                 self.refresh();
@@ -594,7 +623,26 @@ impl DocumentSession {
             "indent" | "outdent" => {
                 let leaf = &self.projection.leaves[self.projection.at(self.head).0];
                 if leaf.marker.is_none() {
-                    return Err("请先选择列表项".into());
+                    let indent = match leaf
+                        .runs
+                        .first()
+                        .map(|r| r.marks())
+                        .unwrap_or(&self.marks)
+                        .style()
+                        .get("margin-left")
+                    {
+                        Some(StyleProperty::Indent(value)) => *value,
+                        _ => 0,
+                    };
+                    let next = if name == "outdent" {
+                        indent.saturating_sub(1)
+                    } else {
+                        (indent + 1).min(8)
+                    };
+                    return self.set_style(
+                        "margin-left",
+                        (next > 0).then_some(StyleProperty::Indent(next)),
+                    );
                 }
                 return self.tab(name == "outdent");
             }
@@ -692,8 +740,108 @@ impl DocumentSession {
         Ok(())
     }
 
+    pub fn set_style(&mut self, name: &str, property: Option<StyleProperty>) -> Result<()> {
+        let leaf = &self.projection.leaves[self.projection.at(self.head).0];
+        if self.range().is_empty() {
+            if !matches!(
+                leaf.kind,
+                NodeKind::Paragraph | NodeKind::Heading(_) | NodeKind::Cell
+            ) {
+                return Err("请选择可编辑文字".into());
+            }
+            self.editor
+                .set_selection(self.editor.selection())
+                .map_err(error)?;
+        }
+        let paragraph = matches!(name, "text-align" | "line-height" | "margin-left");
+        if paragraph {
+            let selection = self.range();
+            let first = self.projection.at(selection.start).0;
+            let last = self
+                .projection
+                .at(if selection.is_empty() {
+                    selection.end
+                } else {
+                    self.projection.text[..selection.end]
+                        .char_indices()
+                        .next_back()
+                        .map_or(selection.end, |(at, _)| at)
+                })
+                .0;
+            let range = self.projection.leaves[first].logical.start
+                ..self.projection.leaves[last].logical.end;
+            if !range.is_empty() {
+                self.format_range(Format::Style(name.into(), property.clone()), range)?;
+            }
+        } else if !self.range().is_empty() {
+            self.format(Format::Style(name.into(), property.clone()))?;
+        }
+        self.marks = self.marks.clone().with_style(name, property);
+        Ok(())
+    }
+
+    pub fn replace_matches(&mut self, query: &str, replacement: &str, all: bool) -> Result<usize> {
+        if query.is_empty() || self.composition.is_some() {
+            return Ok(0);
+        }
+        if !all {
+            let range = self.range();
+            if &self.projection.text[range] != query {
+                return Ok(0);
+            }
+            self.replace(replacement)?;
+            return Ok(1);
+        }
+        let mut transactions = Vec::new();
+        let mut count = 0;
+        let mut first = None;
+        let mut blocks = Vec::new();
+        for leaf in &self.projection.leaves {
+            if matches!(leaf.kind, NodeKind::Atom | NodeKind::Rule) {
+                continue;
+            }
+            let matches: Vec<_> = leaf.text.match_indices(query).collect();
+            if matches.is_empty() {
+                continue;
+            }
+            count += matches.len();
+            first.get_or_insert(leaf.logical.start + matches[0].0);
+            if let Some(id) = leaf.id.block
+                && blocks.last() != Some(&id)
+            {
+                blocks.push(id);
+            }
+        }
+        for id in blocks {
+            if let Some(tx) = Structure::for_block(self.editor.document(), id)
+                .map_err(error)?
+                .replace_all(query, replacement, self.millis())
+                .map_err(error)?
+            {
+                transactions.push(tx);
+            }
+        }
+        let Some(first) = first else {
+            return Ok(0);
+        };
+        let generation = self.editor.document().generation();
+        let tx = Transaction::combine(generation, transactions, EditKind::Source, self.millis())
+            .map_err(error)?;
+        let preview = Document::new(tx.source_after(self.editor.document()).map_err(error)?);
+        let projection = Projection::new(&preview, 0, 0);
+        self.apply(tx.with_selection(Selection::caret(
+            generation,
+            projection.source_at(first + replacement.len()),
+        )))?;
+        self.sync_marks();
+        Ok(count)
+    }
+
     pub fn format(&mut self, format: Format) -> Result<()> {
-        let range = self.range();
+        self.format_range(format, self.range())
+    }
+
+    fn format_range(&mut self, format: Format, range: Range<usize>) -> Result<()> {
         let mut transactions = Vec::new();
         let mut block = None;
         let mut contents = Vec::new();

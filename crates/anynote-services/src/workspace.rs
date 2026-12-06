@@ -51,7 +51,9 @@ pub fn execute(
                 })
                 .collect::<ReadResult<_>>()?,
         ),
-        C::CreateBook { title } => WorkspaceReply::Book(book(catalog.create_notebook(&title)?)?),
+        C::CreateBook { title, icon, color } => WorkspaceReply::Book(book(
+            catalog.create_notebook_with_appearance(&title, &icon, &color)?,
+        )?),
         C::RenameBook {
             book: id,
             title,

@@ -33,6 +33,27 @@ pub(crate) fn text_limit(text: &str, min: usize, max: usize) -> ReadResult<()> {
         "文本长度无效",
     )
 }
+pub(crate) fn validate_notebook_appearance(
+    icon: Option<&str>,
+    color: Option<&str>,
+) -> ReadResult<()> {
+    if let Some(icon) = icon {
+        input(
+            anynote_core::workspace::valid_notebook_symbol(icon),
+            "请输入一个符号",
+        )?;
+    }
+    if let Some(color) = color {
+        input(
+            color.is_empty()
+                || (color.len() == 7
+                    && color.starts_with('#')
+                    && color[1..].bytes().all(|b| b.is_ascii_hexdigit())),
+            "笔记本颜色无效",
+        )?;
+    }
+    Ok(())
+}
 pub(crate) fn now() -> ReadResult<i64> {
     let time = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -499,17 +520,7 @@ impl WritableNotebook {
     ) -> ReadResult<NotebookMeta> {
         let title = title.trim();
         text_limit(title, 1, 240)?;
-        if let Some(icon) = icon {
-            text_limit(icon.trim(), 1, 16)?;
-        }
-        if let Some(color) = color {
-            input(
-                color.len() == 7
-                    && color.starts_with('#')
-                    && color[1..].bytes().all(|b| b.is_ascii_hexdigit()),
-                "封面颜色无效",
-            )?;
-        }
+        validate_notebook_appearance(icon, color)?;
         let id = self.view.meta.id.clone();
         self.transaction(&id,"rename",|book| {
             book.view.db.execute("UPDATE notebook_meta SET name=?,icon=COALESCE(?,icon),cover_color=COALESCE(?,cover_color)",params![title,icon.map(str::trim),color])?;

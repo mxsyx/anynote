@@ -87,6 +87,16 @@
     "Trash": "delete",
     "Undo2": "undo",
     "Video": "movie",
-    "X": "close"
+    "X": "close",
+    "Underline": "format_underlined",
+    "Eraser": "format_clear",
+    "Baseline": "format_color_text",
+    "Highlighter": "format_ink_highlighter",
+    "ArrowDownUp": "format_line_spacing",
+    "TextAlignStart": "format_align_left",
+    "TextAlignCenter": "format_align_center",
+    "TextAlignEnd": "format_align_right",
+    "Replace": "find_replace",
+    "Minimize": "fullscreen_exit"
   }
 }

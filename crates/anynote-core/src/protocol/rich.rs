@@ -145,7 +145,13 @@ fn inspect(root: &Node, source: &str) -> Option<OpaqueReason> {
             Node::Code(code) if code.meta.as_ref().is_some_and(|s| !s.is_empty()) => {
                 return Some(OpaqueReason::CodeMeta);
             }
-            Node::Html(_) => return Some(OpaqueReason::Html),
+            Node::Html(html)
+                if html.value != "</span>"
+                    && super::text_style::TextStyle::from_opening_tag(&html.value).is_none() =>
+            {
+                return Some(OpaqueReason::Html);
+            }
+            Node::Html(_) => {}
             Node::Definition(_) | Node::LinkReference(_) | Node::ImageReference(_) => {
                 return Some(OpaqueReason::Reference);
             }
@@ -178,7 +184,28 @@ fn inspect(root: &Node, source: &str) -> Option<OpaqueReason> {
             _ => return Some(OpaqueReason::Unsupported),
         }
         if let Some(children) = node.children() {
+            let mut depth = 0usize;
+            for child in children {
+                if let Node::Html(html) = child {
+                    if html.value == "</span>" {
+                        let Some(next) = depth.checked_sub(1) else {
+                            return Some(OpaqueReason::Html);
+                        };
+                        depth = next;
+                    } else if super::text_style::TextStyle::from_opening_tag(&html.value).is_some()
+                    {
+                        depth += 1;
+                    } else {
+                        return Some(OpaqueReason::Html);
+                    }
+                }
+            }
+            if depth != 0 {
+                return Some(OpaqueReason::Html);
+            }
             stack.extend(children);
+        } else if matches!(node, Node::Html(_)) && std::ptr::eq(node, root) {
+            return Some(OpaqueReason::Html);
         }
     }
     None

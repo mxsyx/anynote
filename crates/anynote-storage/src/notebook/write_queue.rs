@@ -334,7 +334,25 @@ impl WriteCatalog {
         title: &str,
         parent: Option<&Path>,
     ) -> ReadResult<NotebookMeta> {
+        self.create_notebook_with_metadata(title, parent, None, None)
+    }
+    pub fn create_notebook_with_appearance(
+        &mut self,
+        title: &str,
+        icon: &str,
+        color: &str,
+    ) -> ReadResult<NotebookMeta> {
+        self.create_notebook_with_metadata(title, None, Some(icon), Some(color))
+    }
+    fn create_notebook_with_metadata(
+        &mut self,
+        title: &str,
+        parent: Option<&Path>,
+        icon: Option<&str>,
+        color: Option<&str>,
+    ) -> ReadResult<NotebookMeta> {
         text_limit(title.trim(), 1, 240)?;
+        super::write::validate_notebook_appearance(icon, color)?;
         let parent = parent.unwrap_or(&self.root).to_path_buf();
         path::local_path(&parent, "notebook.sqlite")?;
         input(parent.is_dir(), "创建位置不是目录")?;
@@ -350,6 +368,10 @@ impl WriteCatalog {
             tx.execute(
                 "INSERT INTO notebook_meta(id,name,created_at) VALUES(?,?,?)",
                 params![id, title.trim(), now()?],
+            )?;
+            tx.execute(
+                "UPDATE notebook_meta SET icon=COALESCE(?,icon),cover_color=COALESCE(?,cover_color)",
+                params![icon, color],
             )?;
             tx.commit()?;
             drop(db);
