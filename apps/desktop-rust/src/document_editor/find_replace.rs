@@ -56,7 +56,11 @@ impl DocumentEditor {
         }
     }
 
-    pub(super) fn render_find_replace(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn is_search_visible(&self) -> bool {
+        self.show_search
+    }
+
+    pub(crate) fn render_find_replace(&self, cx: &mut Context<Self>) -> AnyElement {
         let query = self.search.read(cx).value();
         let matches = if query.is_empty() {
             0
@@ -69,11 +73,15 @@ impl DocumentEditor {
             .test_support()
             .flex()
             .flex_col()
+            .w_full()
+            .flex_shrink_0()
             .gap_2()
-            .px_4()
-            .py_3()
-            .border_b_1()
+            .p_3()
+            .border_1()
             .border_color(cx.theme().border)
+            .rounded(cx.theme().radius_lg)
+            .bg(cx.theme().background)
+            .shadow_sm()
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.key == "escape" {
                     this.toggle_search(window, cx);
@@ -101,20 +109,13 @@ impl DocumentEditor {
                     .items_center()
                     .gap_2()
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Input::new(&self.search).aria_label("查找正文")),
+                        div().flex_1().min_w_0().child(
+                            Input::new(&self.search)
+                                .id("find-query")
+                                .small()
+                                .aria_label("查找正文"),
+                        ),
                     )
-                    .when(!query.is_empty(), |row| {
-                        row.child(
-                            div()
-                                .flex_shrink_0()
-                                .text_xs()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(format!("{matches} 处匹配")),
-                        )
-                    })
                     .child(
                         icon_button("find-previous", IconName::ChevronUp, "查找上一个")
                             .disabled(disabled)
@@ -123,7 +124,7 @@ impl DocumentEditor {
                             ),
                     )
                     .child(
-                        icon_button("find-next", IconName::ArrowDown, "查找下一个")
+                        icon_button("find-next", IconName::ChevronDown, "查找下一个")
                             .disabled(disabled)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let query = this.search.read(cx).value().to_string();
@@ -142,32 +143,36 @@ impl DocumentEditor {
                     .items_center()
                     .gap_2()
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Input::new(&self.replacement).aria_label("替换为")),
+                        div().flex_1().min_w_0().child(
+                            Input::new(&self.replacement)
+                                .id("replace-value")
+                                .small()
+                                .aria_label("替换为"),
+                        ),
                     )
                     .child(
-                        Button::new("replace-next")
-                            .small()
-                            .ghost()
-                            .label("替换")
+                        icon_button("replace-next", IconName::Replace, "替换")
                             .disabled(disabled)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.replace_found(false, window, cx)
                             })),
                     )
                     .child(
-                        Button::new("replace-all")
-                            .small()
-                            .ghost()
-                            .label("全部替换")
+                        icon_button("replace-all", IconName::ReplaceAll, "全部替换")
                             .disabled(disabled)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.replace_found(true, window, cx)
                             })),
                     ),
             )
+            .when(!query.is_empty(), |card| {
+                card.child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(format!("{matches} 处匹配")),
+                )
+            })
             .into_any_element()
     }
 }

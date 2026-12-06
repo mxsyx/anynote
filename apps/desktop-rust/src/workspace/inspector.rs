@@ -98,6 +98,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .w_full()
+            .min_h_0()
             .max_h_full()
             .border_1()
             .border_color(cx.theme().border)

@@ -209,7 +209,7 @@ fn app_settings_updates_preferences_switches_sections_and_restores_focus(cx: &mu
         w.render_frame(cx);
         assert!(view.read(cx).preferences.reduce_motion);
         assert!(cx.reduce_motion());
-        for page in ["general", "shortcuts", "backup", "about", "appearance"] {
+        for page in ["general", "shortcuts", "about", "appearance"] {
             w.click(format!("settings-nav-{page}"), cx);
             w.render_frame(cx);
             assert!(w.try_find("settings-done").is_some());
@@ -487,6 +487,134 @@ fn heading_links_focus_the_editable_document(cx: &mut TestAppContext) {
             assert_eq!(editor.read(cx).active_heading(), Some(target));
             assert_eq!(view.status, "未找到此锚点");
         });
+        window.remove_window();
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn find_replace_card_keeps_editor_actions_and_responsive_placement(cx: &mut TestAppContext) {
+    let (handle, workspace) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::shell::install_actions(cx);
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(1600.), px(900.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            |window, cx| cx.new(|cx| Workspace::new(window, cx)),
+        )
+        .unwrap()
+    });
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |view, cx| {
+            let snapshot = anynote_core::document_session::DocumentSnapshot::new(
+                DocumentId::new(Uuid::new_v4(), Uuid::new_v4()),
+                1,
+                Uuid::new_v4(),
+                anynote_core::document_session::DocumentContent::new(
+                    "查找替换".into(),
+                    "# Heading\n\nalpha alpha".into(),
+                ),
+            );
+            view.book = Some(snapshot.id().notebook());
+            view.sidebar_visible = false;
+            let editor = cx.new(|cx| {
+                crate::document_editor::DocumentEditor::embedded(snapshot.clone(), window, cx)
+            });
+            view.editor_subscription = Some(cx.observe(&editor, |_, _, cx| cx.notify()));
+            view.editor = Some(editor);
+            view.snapshot = Some(snapshot);
+            cx.notify();
+        });
+        window.render_frame(cx);
+        let document_top = window.find("document-content").bounds().top();
+        window.click("find-text", cx);
+        window.render_frame(cx);
+        let find = window.find("find-replace").bounds();
+        let inspector = window.find("workspace-inspector").bounds();
+        assert_eq!(find.left(), inspector.left());
+        assert_eq!(find.right(), inspector.right());
+        assert!(find.bottom() < inspector.top());
+        assert_eq!(window.find("document-content").bounds().top(), document_top);
+        window.input("alpha", cx);
+        window.click("find-next", cx);
+        window.click("replace-value", cx);
+        window.input("beta", cx);
+        window.click("replace-all", cx);
+        assert_eq!(
+            workspace.read(cx).editor.as_ref().unwrap().read(cx).text(),
+            "Heading\nbeta beta"
+        );
+        assert_eq!(window.find("replace-all").disabled(), Some(true));
+        window.click("workspace-inspector-toggle", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("workspace-inspector").is_none());
+        assert!(window.try_find("find-replace").is_some());
+        window.click("close-find", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("find-replace").is_none());
+        assert_eq!(window.find("document-content").focused(), Some(true));
+        window.click("workspace-inspector-toggle", cx);
+        window.click("find-text", cx);
+    })
+    .unwrap();
+    for width in [720., 1600.] {
+        cx.simulate_window_resize(handle, size(px(width), px(700.)));
+        cx.update_window(handle, |_, window, cx| {
+            gpui_kit::component::Theme::change(
+                if width < 1000. {
+                    gpui_kit::component::ThemeMode::Dark
+                } else {
+                    gpui_kit::component::ThemeMode::Light
+                },
+                Some(window),
+                cx,
+            );
+            window.render_frame(cx);
+            let find = window.find("find-replace").bounds();
+            assert!(find.left() >= px(0.) && find.right() <= window.viewport_size().width);
+            for id in [
+                "find-query",
+                "find-previous",
+                "find-next",
+                "close-find",
+                "replace-value",
+                "replace-next",
+                "replace-all",
+            ] {
+                let control = window.find(id).bounds();
+                assert!(
+                    control.left() >= find.left() && control.right() <= find.right(),
+                    "{id}"
+                );
+            }
+            if width < 1000. {
+                assert!(window.try_find("workspace-inspector").is_none());
+                assert!(find.bottom() <= window.find("document-content").bounds().top());
+            } else {
+                assert!(find.bottom() < window.find("workspace-inspector").bounds().top());
+            }
+        })
+        .unwrap();
+    }
+    cx.update_window(handle, |_, window, cx| {
+        window.click("workspace-focus-mode", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("workspace-inspector").is_none());
+        assert!(
+            window.find("find-replace").bounds().bottom()
+                <= window.find("document-content").bounds().top()
+        );
+        window.click("find-query", cx);
+        window.press("escape", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("find-replace").is_none());
+        assert_eq!(window.find("document-content").focused(), Some(true));
         window.remove_window();
     })
     .unwrap();

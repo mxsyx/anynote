@@ -461,7 +461,7 @@ fn cleanup_requires_review_and_keeps_cancel_inside_main_dialog(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
-fn workspace_and_settings_open_management_in_the_current_window(cx: &mut TestAppContext) {
+fn workspace_opens_management_in_the_current_window(cx: &mut TestAppContext) {
     cx.background_executor.allow_parking();
     let backend = Backend::new();
     reply(&backend.client, Command::CreateDocument);
@@ -493,26 +493,8 @@ fn workspace_and_settings_open_management_in_the_current_window(cx: &mut TestApp
     })
     .unwrap();
     spin(cx, window, |w, _| w.try_find("management-close").is_none());
-    cx.update_window(window, |_, w, cx| {
+    cx.update_window(window, |_, w, _| {
         assert_eq!(w.find("workspace-backup").focused(), Some(true));
-        w.click("workspace-settings", cx);
     })
     .unwrap();
-    spin(cx, window, |w, cx| {
-        if w.try_find("settings-nav-backup").is_some() {
-            return true;
-        }
-        w.click("workspace-settings", cx);
-        false
-    });
-    cx.update_window(window, |_, w, cx| {
-        w.click("settings-nav-backup", cx);
-        w.click("settings-open-cloud", cx);
-    })
-    .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find("management-add-connection").is_some() && w.try_find("settings-close").is_none()
-    });
-    cx.update_window(window, |_, _, cx| assert_eq!(cx.windows().len(), 1))
-        .unwrap();
 }

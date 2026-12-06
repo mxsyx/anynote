@@ -140,6 +140,46 @@ impl Drop for Raw {
 }
 
 #[test]
+fn unreadable_management_history_is_preserved_without_blocking_notebooks() {
+    use anynote_core::management::{ManagementCommand, ManagementReply};
+    use anynote_storage::runtime_state::RuntimeState;
+
+    let directory = Directory::new();
+    let client = directory.client();
+    let Reply::Document(document) = reply(&client, Command::CreateDocument) else {
+        panic!("document expected");
+    };
+    close(&client);
+
+    for damaged in [b"[".as_slice(), b"[{}]".as_slice()] {
+        {
+            let store = RuntimeState::open(&directory.0).unwrap();
+            store.write("management.jobs.v1", damaged).unwrap();
+        }
+        let client = directory.client();
+        assert!(matches!(reply(&client, Command::Ping), Reply::Pong));
+        let Reply::Document(reopened) = reply(&client, Command::OpenLastDocument) else {
+            panic!("document expected");
+        };
+        assert_eq!(reopened.id(), document.id());
+        assert!(matches!(
+            reply(&client, Command::Management(ManagementCommand::Jobs)),
+            Reply::Management(ManagementReply::Jobs(jobs)) if jobs.is_empty()
+        ));
+        close(&client);
+        let store = RuntimeState::open(&directory.0).unwrap();
+        assert_eq!(store.read("management.jobs.v1").unwrap().unwrap(), b"[]");
+        assert_eq!(
+            store.read("management.jobs.damaged.v1").unwrap().unwrap(),
+            b"["
+        );
+    }
+    let client = directory.client();
+    assert!(matches!(reply(&client, Command::Ping), Reply::Pong));
+    close(&client);
+}
+
+#[test]
 fn concurrent_requests_cancel_timeout_and_exit_drain() {
     let directory = Directory::new();
     let client = directory.client();

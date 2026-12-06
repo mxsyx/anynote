@@ -236,7 +236,7 @@ impl BackendClient {
             .env("ANYNOTE_RUST_STATE_DIR", directory)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::inherit())
             .spawn()
             .map_err(|_| ServiceError::new(ErrorCode::Disconnected))?;
         let pid = child.id();

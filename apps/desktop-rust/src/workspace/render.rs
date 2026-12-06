@@ -1,8 +1,106 @@
 use super::tree_edit::Placement;
 use super::*;
 use gpui_kit::assets::IconName;
+use gpui_kit::base::ElementExt;
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{FocusableExt, Icon};
+use std::{cell::Cell, rc::Rc};
+
+#[derive(Clone, Copy)]
+struct NoteRowAppearance {
+    selected: bool,
+    expanded: bool,
+    depth: usize,
+}
+
+impl NoteRowAppearance {
+    fn render(&self, node: &Entry, title: AnyElement, cx: &App) -> Div {
+        div()
+            .w_full()
+            .h_7()
+            .min_w_0()
+            .rounded(cx.theme().radius)
+            .border_1()
+            .border_color(gpui_kit::transparent_black())
+            .bg(cx.theme().sidebar)
+            .text_color(cx.theme().sidebar_foreground)
+            .font_family(cx.theme().font_family.clone())
+            .font_weight(FontWeight::NORMAL)
+            .text_xs()
+            .gap_2()
+            .flex()
+            .items_center()
+            .px_2()
+            .pl(rems(0.5 + self.depth as f32 * 0.75))
+            .when(self.selected, |view| {
+                view.bg(cx.theme().accent)
+                    .text_color(cx.theme().accent_foreground)
+                    .font_weight(FontWeight::MEDIUM)
+                    .when(cx.theme().is_dark(), |view| {
+                        view.border_color(cx.theme().border)
+                    })
+            })
+            .child(div().w_3().flex_shrink_0().when(node.folder, |view| {
+                view.child(
+                    Icon::new(if self.expanded {
+                        IconName::ChevronDown
+                    } else {
+                        IconName::ChevronRight
+                    })
+                    .size_3p5(),
+                )
+            }))
+            .child(
+                Icon::new(if node.folder {
+                    if self.expanded {
+                        IconName::FolderOpen
+                    } else {
+                        IconName::Folder
+                    }
+                } else {
+                    IconName::FileText
+                })
+                .size(rems(if node.folder { 1. } else { 14. / 16. })),
+            )
+            .child(title)
+            .when(self.selected && !node.folder, |view| {
+                view.child(
+                    div()
+                        .size_1p5()
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .bg(cx.theme().accent_foreground),
+                )
+            })
+    }
+}
+
+#[derive(Clone)]
+struct DragNode {
+    entry: Entry,
+    appearance: NoteRowAppearance,
+    width: Pixels,
+}
+
+impl Render for DragNode {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.appearance
+            .render(
+                &self.entry,
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(self.entry.title.clone())
+                    .into_any_element(),
+                cx,
+            )
+            .w(self.width)
+            .when(!self.appearance.selected, |view| {
+                view.bg(cx.theme().list_hover)
+            })
+    }
+}
 
 impl Workspace {
     fn notebook_switcher(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -461,7 +559,18 @@ impl Workspace {
                             };
                             let menu_node = node.clone();
                             let menu_key = key.clone();
-                            let drag = node.clone();
+                            let appearance = NoteRowAppearance {
+                                selected: row_state.is_selected(),
+                                expanded: entry.is_expanded(),
+                                depth: entry.depth(),
+                            };
+                            let drag = DragNode {
+                                entry: node.clone(),
+                                appearance,
+                                width: px(0.),
+                            };
+                            let row_width = Rc::new(Cell::new(px(0.)));
+                            let drag_width = row_width.clone();
                             let target = node.clone();
                             let hover_target = node.clone();
                             let can_drop_target = node.clone();
@@ -523,8 +632,11 @@ impl Workspace {
                                 .id(SharedString::from(format!("node-{}", id.note())))
                                 .test_support()
                                 .when(!editing, |view| {
-                                    view.on_drag(DragNode(drag), |drag, _, _, cx| {
-                                        cx.new(|_| drag.clone())
+                                    view.on_drag(drag, move |drag, _, _, cx| {
+                                        cx.new(|_| DragNode {
+                                            width: drag_width.get(),
+                                            ..drag.clone()
+                                        })
                                     })
                                 })
                                 .on_drag_move(move |event: &DragMoveEvent<DragNode>, _, cx| {
@@ -537,7 +649,7 @@ impl Workspace {
                                         let next = (event.bounds.contains(&event.event.position)
                                             && this
                                                 .drop_location(
-                                                    &event.drag(cx).0,
+                                                    &event.drag(cx).entry,
                                                     &hover_target,
                                                     placement,
                                                 )
@@ -564,7 +676,7 @@ impl Workspace {
                                             id == can_drop_target.id.note()
                                                 && this
                                                     .drop_location(
-                                                        &drag.0,
+                                                        &drag.entry,
                                                         &can_drop_target,
                                                         placement,
                                                     )
@@ -574,32 +686,17 @@ impl Workspace {
                                 })
                                 .on_drop(move |drag: &DragNode, window, cx| {
                                     let _ = owner_drop.update(cx, |this, cx| {
-                                        this.drop_node(&drag.0, &target, window, cx)
+                                        this.drop_node(&drag.entry, &target, window, cx)
                                     });
                                 })
                                 .child(
-                                    div()
+                                    appearance
+                                        .render(&node, title, cx)
                                         .id(SharedString::from(format!("open-{}", id.note())))
                                         .test_support()
-                                        .w_full()
-                                        .h_7()
-                                        .min_w_0()
-                                        .rounded(cx.theme().radius)
-                                        .border_1()
-                                        .border_color(gpui_kit::transparent_black())
-                                        .text_xs()
-                                        .gap_2()
                                         .hover(|style| style.bg(cx.theme().list_hover))
-                                        .flex()
-                                        .items_center()
-                                        .px_2()
-                                        .when(row_state.is_selected(), |view| {
-                                            view.bg(cx.theme().accent)
-                                                .text_color(cx.theme().accent_foreground)
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .when(cx.theme().is_dark(), |view| {
-                                                    view.border_color(cx.theme().border)
-                                                })
+                                        .on_prepaint(move |bounds, _, _| {
+                                            row_width.set(bounds.size.width);
                                         })
                                         .relative()
                                         .child(
@@ -627,44 +724,6 @@ impl Workspace {
                                                 }
                                             }),
                                         )
-                                        .pl(rems(0.5 + entry.depth() as f32 * 0.75))
-                                        .child(div().w_3().flex_shrink_0().when(
-                                            node.folder,
-                                            |view| {
-                                                view.child(
-                                                    gpui_kit::component::Icon::new(
-                                                        if entry.is_expanded() {
-                                                            IconName::ChevronDown
-                                                        } else {
-                                                            IconName::ChevronRight
-                                                        },
-                                                    )
-                                                    .size_3p5(),
-                                                )
-                                            },
-                                        ))
-                                        .child(
-                                            gpui_kit::component::Icon::new(if node.folder {
-                                                if entry.is_expanded() {
-                                                    IconName::FolderOpen
-                                                } else {
-                                                    IconName::Folder
-                                                }
-                                            } else {
-                                                IconName::FileText
-                                            })
-                                            .size(rems(if node.folder { 1. } else { 14. / 16. })),
-                                        )
-                                        .child(title)
-                                        .when(row_state.is_selected() && !node.folder, |view| {
-                                            view.child(
-                                                div()
-                                                    .size_1p5()
-                                                    .flex_shrink_0()
-                                                    .rounded_full()
-                                                    .bg(cx.theme().accent_foreground),
-                                            )
-                                        })
                                         .on_click(move |_, window, cx| {
                                             if editing {
                                                 return;
@@ -798,6 +857,15 @@ impl Workspace {
     }
     fn reading(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let content = self.document_pane(cx);
+        let side_panel =
+            !self.focus_mode && window.viewport_size().width >= window.rem_size() * 70.;
+        let mut search = self.editor.as_ref().and_then(|editor| {
+            editor.update(cx, |editor, cx| {
+                editor
+                    .is_search_visible()
+                    .then(|| editor.render_find_replace(cx))
+            })
+        });
         let controls = self
             .editor
             .as_ref()
@@ -879,6 +947,17 @@ impl Workspace {
                         .pr_3(),
                 )
             })
+            .when(!side_panel, |view| {
+                view.when_some(search.take(), |view, search| {
+                    view.child(
+                        div()
+                            .px_3()
+                            .pt_4()
+                            .bg(crate::document_editor::canvas_color(cx))
+                            .child(search),
+                    )
+                })
+            })
             .child(
                 div()
                     .flex()
@@ -890,18 +969,23 @@ impl Workspace {
                     .child(div().flex_1().min_w_0().min_h_0().child(content))
                     .when(
                         self.snapshot.is_some()
-                            && self.inspector_visible
-                            && !self.focus_mode
-                            && window.viewport_size().width >= window.rem_size() * 70.,
+                            && side_panel
+                            && (self.inspector_visible || search.is_some()),
                         |view| {
                             view.child(
                                 div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_3()
                                     .w(rems(22.))
                                     .flex_shrink_0()
                                     .py_5()
                                     .pr_8()
                                     .min_h_0()
-                                    .child(self.document_inspector(cx)),
+                                    .when_some(search, |view, search| view.child(search))
+                                    .when(self.inspector_visible, |view| {
+                                        view.child(self.document_inspector(cx))
+                                    }),
                             )
                         },
                     ),

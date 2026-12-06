@@ -12,16 +12,14 @@ pub(super) enum Page {
     General,
     Appearance,
     Shortcuts,
-    Backup,
     About,
 }
 
 impl Page {
-    const ALL: [(Self, &'static str, &'static str, IconName); 5] = [
+    const ALL: [(Self, &'static str, &'static str, IconName); 4] = [
         (Self::General, "general", "通用", IconName::Settings2),
         (Self::Appearance, "appearance", "外观", IconName::Sun),
         (Self::Shortcuts, "shortcuts", "快捷键", IconName::Keyboard),
-        (Self::Backup, "backup", "备份与恢复", IconName::Cloud),
         (Self::About, "about", "关于", IconName::Info),
     ];
     fn title(self) -> &'static str {
@@ -40,7 +38,7 @@ enum Choice {
 struct SettingsView {
     owner: WeakEntity<Workspace>,
     page: Page,
-    nav_focus: [FocusHandle; 5],
+    nav_focus: [FocusHandle; Page::ALL.len()],
     zoom: Entity<SelectState<Vec<String>>>,
     ui_font: Entity<SelectState<Vec<String>>>,
     body_font: Entity<SelectState<Vec<String>>>,
@@ -48,7 +46,6 @@ struct SettingsView {
     shortcut_focus: [FocusHandle; shortcuts::ALL.len()],
     recording: Option<usize>,
     shortcut_error: Option<String>,
-    navigation_error: Option<String>,
     subscriptions: Vec<Subscription>,
 }
 
@@ -154,7 +151,6 @@ impl SettingsView {
             shortcut_focus: std::array::from_fn(|_| cx.focus_handle()),
             recording: None,
             shortcut_error: None,
-            navigation_error: None,
             subscriptions: vec![],
         };
         for (state, choice) in [
@@ -298,9 +294,7 @@ impl SettingsView {
             Select::new(state)
                 .focus_ring(false)
                 .id(id)
-                .small()
-                .accessibility_label(label)
-                .menu_width(rems(18.)),
+                .accessibility_label(label),
         )
     }
 
@@ -581,39 +575,6 @@ impl SettingsView {
                         })
                 }))
                 .into_any_element(),
-            Page::Backup => {
-                let mut content = div().flex().flex_col().gap_4();
-                for (id, label, page) in [
-                    ("local", "本地备份", crate::management::Page::Local),
-                    ("cloud", "云端备份", crate::management::Page::Cloud),
-                    ("restore", "恢复笔记本", crate::management::Page::Restore),
-                ] {
-                    content = content.child(Self::row(
-                        label,
-                        Button::new(SharedString::from(format!("settings-open-{id}")))
-                            .focus_ring(false)
-                            .small()
-                            .outline()
-                            .label("打开…")
-                            .accessibility_label(format!("打开{label}"))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.close(window, cx);
-                                window.defer(cx, move |window, cx| crate::management::open_page(page, window, cx));
-                            })),
-                    ));
-                }
-                content
-                    .when_some(self.navigation_error.clone(), |view, error| {
-                        view.child(div().text_xs().text_color(cx.theme().danger).child(error))
-                    })
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child("备份不等于多设备同步"),
-                    )
-                    .into_any_element()
-            }
             Page::About => div()
                 .flex()
                 .flex_col()

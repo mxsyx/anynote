@@ -1161,7 +1161,7 @@ impl Render for DocumentEditor {
                 }
             }))
             .when(!self.embedded, |view| view.child(self.render_toolbar(cx)))
-            .when(self.show_search, |view| {
+            .when(self.show_search && !self.embedded, |view| {
                 view.child(self.render_find_replace(cx))
             })
             .child(

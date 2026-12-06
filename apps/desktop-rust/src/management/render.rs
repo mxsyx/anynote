@@ -113,12 +113,7 @@ impl ManagementView {
             }
             view = view.child(row);
         }
-        view.child(self.pagination(tasks.len(), 10, cx)).child(
-            div()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child("关闭弹窗后，任务仍会在后台继续。"),
-        )
+        view.child(self.pagination(tasks.len(), 10, cx))
     }
     fn pagination(&self, count: usize, size: usize, cx: &mut Context<Self>) -> gpui_kit::Div {
         if count <= size {

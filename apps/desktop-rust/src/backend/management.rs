@@ -12,11 +12,22 @@ impl ActiveJob {
     }
 }
 pub(super) fn load(store: &RuntimeState, tasks: &TaskHistory) -> ServiceResult<Vec<JobDetails>> {
-    let mut jobs: Vec<JobDetails> = store
-        .read(KEY)?
-        .map(|b| serde_json::from_slice(&b).map_err(|_| ServiceError::new(ErrorCode::Storage)))
-        .transpose()?
-        .unwrap_or_default();
+    let mut jobs: Vec<JobDetails> = match store.read(KEY)? {
+        Some(bytes) => match serde_json::from_slice(&bytes) {
+            Ok(jobs) => jobs,
+            Err(_) => {
+                // Unreadable presentation history must not block access to notebooks.
+                // Preserve it for diagnosis without replaying any recorded operation.
+                if store.read("management.jobs.damaged.v1")?.is_none() {
+                    store.write("management.jobs.damaged.v1", &bytes)?;
+                }
+                store.write(KEY, b"[]")?;
+                eprintln!("backend: unreadable management history preserved; task reports reset");
+                Vec::new()
+            }
+        },
+        None => Vec::new(),
+    };
     let history = tasks.list();
     jobs.retain(|job| history.iter().any(|t| t.id() == job.task().id()));
     for job in &mut jobs {

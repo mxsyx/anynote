@@ -142,17 +142,6 @@ pub fn install_actions(cx: &mut App) {
     ]);
 }
 
-#[derive(Clone)]
-struct DragNode(Entry);
-impl Render for DragNode {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .p_2()
-            .bg(cx.theme().popover)
-            .text_color(cx.theme().popover_foreground)
-            .child(self.0.title.clone())
-    }
-}
 pub struct Workspace {
     focus: FocusHandle,
     notebook_focus: FocusHandle,
