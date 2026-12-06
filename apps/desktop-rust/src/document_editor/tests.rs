@@ -653,7 +653,6 @@ mod ui {
             let mut preferences = anynote_core::workspace::Preferences::default();
             preferences.body_font_size = 22.;
             preferences.wide_body = true;
-            preferences.show_word_count = false;
             editor.update(cx, |editor, cx| editor.apply_preferences(&preferences, cx));
             window.render_frame(cx);
             let view = editor.read(cx);
@@ -661,8 +660,6 @@ mod ui {
             assert_eq!(view.body_width(), rems(64.));
             assert_eq!(view.source(), source);
             assert_eq!(view.undo_steps(), 0);
-            assert_eq!(view.word_count, 10);
-            assert!(!view.appearance.show_word_count);
             assert!(!view.geometry.borrow().leaves.is_empty());
             assert!(view.caret_bounds(window).is_some());
             window.remove_window();
@@ -839,13 +836,6 @@ mod ui {
                 window.press(primary("cmd-z"), cx);
                 assert_eq!(editor.read(cx).source(), "alpha");
             }
-            window.click("source-mode", cx);
-            window.render_frame(cx);
-            for id in ["bullet", "ordered", "task"] {
-                assert_eq!(window.find(id).disabled(), Some(true));
-                window.click(id, cx);
-                assert_eq!(editor.read(cx).source(), "alpha");
-            }
         })
         .unwrap();
     }
@@ -904,29 +894,6 @@ mod ui {
                 1
             );
             assert!(editor.read(cx).text().ends_with("first\nsecond"));
-        })
-        .unwrap();
-    }
-
-    #[gpui_kit::test]
-    fn inline_code_icon_edits_source_with_shared_undo(cx: &mut TestAppContext) {
-        let (handle, editor) = open(cx, "alpha");
-        cx.update_window(handle, |_, window, cx| {
-            window.render_frame(cx);
-            window.click("source-mode", cx);
-            editor.update(cx, |view, cx| {
-                view.source.as_ref().unwrap().update(cx, |source, cx| {
-                    source.set_selected_range_with_direction(0..5, false, cx);
-                });
-            });
-            window.render_frame(cx);
-            assert_eq!(window.find("insert-content").disabled(), Some(true));
-            window.click("inlineCode", cx);
-            assert_eq!(editor.read(cx).source(), "`alpha`");
-            window.click("undo", cx);
-            assert_eq!(editor.read(cx).source(), "alpha");
-            window.click("source-mode", cx);
-            assert_eq!(editor.read(cx).text(), "alpha");
         })
         .unwrap();
     }
@@ -1131,47 +1098,6 @@ mod ui {
     }
 
     #[gpui_kit::test]
-    fn native_partial_preedit_and_source_switch_guard(cx: &mut TestAppContext) {
-        let (window, editor) = open(cx, "ab");
-        cx.update_window(window, |_, window, cx| {
-            editor.update(cx, |view, cx| {
-                view.state.select(1, 1).unwrap();
-                view.replace_and_mark_text_in_range(None, "中文", Some(2..2), window, cx);
-                view.replace_and_mark_text_in_range(Some(1..2), "国", Some(1..1), window, cx);
-                assert_eq!(view.state.display_text(), "a国文b");
-                view.set_selected_text_range(1..2, window, cx);
-                assert_eq!(view.state.display_selection(), 1..4);
-                assert_eq!(view.source(), "ab");
-                view.replace_text_in_range(Some(2..3), "语", window, cx);
-                assert_eq!(view.text(), "a国语b");
-                assert_eq!(view.undo_steps(), 1);
-                view.toggle_source(window, cx);
-                let source = view.source.clone().unwrap();
-                source.update(cx, |source, cx| {
-                    source.replace_and_mark_text_in_range(None, "预编辑", None, window, cx)
-                });
-                view.toggle_source(window, cx);
-                assert!(view.source.is_some());
-                view.run(&RunCommand::new("undo"), window, cx);
-                assert_eq!(view.undo_steps(), 1);
-                source.update(cx, |source, cx| {
-                    source.replace_text_in_range(None, "提交", window, cx)
-                });
-            });
-        })
-        .unwrap();
-        cx.update_window(window, |_, window, cx| {
-            editor.update(cx, |view, cx| {
-                assert!(view.source().contains("提交"));
-                view.toggle_source(window, cx);
-                assert!(view.source.is_none());
-                assert!(view.text().contains("提交"));
-            });
-        })
-        .unwrap();
-    }
-
-    #[gpui_kit::test]
     fn native_input_rich_geometry_clipboard_unicode_and_undo(cx: &mut TestAppContext) {
         let (window, editor) = open(cx, "");
         cx.update_window(window, |_, window, cx| {
@@ -1319,37 +1245,6 @@ mod ui {
         .unwrap();
     }
     #[gpui_kit::test]
-    fn source_events_and_programmatic_echo_share_history(cx: &mut TestAppContext) {
-        let (window, editor) = open(cx, "initial");
-        cx.update_window(window, |_, window, cx| {
-            window.render_frame(cx);
-            window.click("source-mode", cx);
-            window.render_frame(cx);
-            window.press(primary("cmd-a"), cx);
-            window.input("# source 🦀", cx);
-        })
-        .unwrap();
-        cx.update_window(window, |_, window, cx| {
-            assert_eq!(editor.read(cx).source(), "# source 🦀");
-            let steps = editor.read(cx).undo_steps();
-            for _ in 0..steps {
-                window.press(primary("cmd-z"), cx);
-            }
-            assert_eq!(editor.read(cx).source(), "initial");
-            assert_eq!(editor.read(cx).undo_steps(), 0);
-            for _ in 0..steps {
-                window.press(primary("cmd-shift-z"), cx);
-            }
-            assert_eq!(editor.read(cx).source(), "# source 🦀");
-            window.click("source-mode", cx);
-            window.render_frame(cx);
-            window.press("end", cx);
-            window.input(" appended", cx);
-            assert!(editor.read(cx).text().ends_with(" appended"));
-        })
-        .unwrap();
-    }
-    #[gpui_kit::test]
     fn native_document_replay_slash_task_table_and_search_virtualization(cx: &mut TestAppContext) {
         let (window, editor) = open(cx, "");
         cx.update_window(window, |_, window, cx| {
@@ -1417,41 +1312,6 @@ mod ui {
                 assert_eq!(editor.read(cx).geometry.borrow().rem, px(size));
                 assert!(editor.read(cx).caret_bounds(window).is_some());
             }
-        })
-        .unwrap();
-    }
-    #[gpui_kit::test]
-    fn source_replace_all_is_atomic_and_mode_switch_keeps_reverse_selection(
-        cx: &mut TestAppContext,
-    ) {
-        let (window, editor) = open(cx, "# Title\n\nalpha 🦀 alpha\n");
-        cx.update_window(window, |_, window, cx| {
-            editor.update(cx, |e, cx| e.toggle_source(window, cx));
-            window.render_frame(cx);
-            let source = editor.read(cx).source.as_ref().unwrap().clone();
-            source.update(cx, |s, cx| {
-                s.set_search_query("alpha", false, cx);
-                s.replace_all_search_matches("beta", window, cx);
-            });
-        })
-        .unwrap();
-        cx.update_window(window, |_, window, cx| {
-            assert_eq!(editor.read(cx).source(), "# Title\n\nbeta 🦀 beta\n");
-            assert_eq!(editor.read(cx).undo_steps(), 1);
-            editor.update(cx, |e, cx| e.run(&RunCommand::new("undo"), window, cx));
-            assert_eq!(editor.read(cx).source(), "# Title\n\nalpha 🦀 alpha\n");
-            let source = editor.read(cx).source.as_ref().unwrap().clone();
-            source.update(cx, |s, cx| {
-                s.set_selected_range_with_direction(9..14, true, cx)
-            });
-            editor.update(cx, |e, cx| e.toggle_source(window, cx));
-            assert!(editor.read(cx).state.anchor > editor.read(cx).state.head);
-            editor.update(cx, |e, cx| e.toggle_source(window, cx));
-            let source = editor.read(cx).source.as_ref().unwrap().read(cx);
-            assert_eq!(source.selected_range(), 9..14);
-            assert!(source.is_selection_reversed());
-            editor.update(cx, |e, cx| e.source_format("bold", window, cx));
-            assert!(editor.read(cx).source().contains("**alpha**"));
         })
         .unwrap();
     }
@@ -1531,59 +1391,6 @@ mod ui {
         })
         .unwrap();
         assert!(cx.update_window(window, |_, _, _| ()).is_ok());
-    }
-    #[gpui_kit::test]
-    fn source_editor_fills_viewport_and_restores_scroll(cx: &mut TestAppContext) {
-        let text = format!(
-            "# Heading\n\n```rust\nfn main() {{\n    let value = 1;\n}}\n```\n\n{}",
-            "paragraph\n\n".repeat(80)
-        );
-        let (window, editor) = open(cx, &text);
-        cx.update_window(window, |_, window, cx| {
-            editor.update(cx, |e, cx| e.toggle_source(window, cx));
-            window.render_frame(cx);
-            let source = editor.read(cx).source.as_ref().unwrap().clone();
-            assert!(source.read(cx).input_bounds().size.height > px(300.));
-            assert_eq!(source.read(cx).language_name().as_ref(), "markdown");
-            assert!((0..8).any(|line| source.read(cx).display_map().is_fold_candidate(line)));
-            source.update(cx, |s, cx| {
-                s.set_scroll_offset(point(px(0.), px(-300.)), cx)
-            });
-            window.render_frame(cx);
-            editor.update(cx, |e, cx| {
-                e.toggle_source(window, cx);
-                e.toggle_source(window, cx);
-            });
-            window.render_frame(cx);
-            let source = editor.read(cx).source.as_ref().unwrap().read(cx);
-            assert_eq!(source.scroll_offset().y, px(-300.));
-        })
-        .unwrap();
-    }
-    #[gpui_kit::test]
-    fn switching_source_drains_queued_input_and_ignores_retired_widget(cx: &mut TestAppContext) {
-        let (window, editor) = open(cx, "before");
-        cx.update_window(window, |_, window, cx| {
-            editor.update(cx, |e, cx| e.toggle_source(window, cx));
-            let old_source = editor.read(cx).source.as_ref().unwrap().clone();
-            old_source.update(cx, |s, cx| {
-                s.replace_text_in_range(None, "pending", window, cx)
-            });
-            editor.update(cx, |e, cx| {
-                e.toggle_source(window, cx);
-                assert_eq!(e.source(), "pendingbefore");
-                e.toggle_source(window, cx);
-            });
-            old_source.update(cx, |s, cx| {
-                s.replace_text_in_range(None, "late", window, cx)
-            });
-        })
-        .unwrap();
-        cx.update_window(window, |_, _, cx| {
-            assert_eq!(editor.read(cx).source(), "pendingbefore");
-            assert_eq!(editor.read(cx).undo_steps(), 1);
-        })
-        .unwrap();
     }
 }
 

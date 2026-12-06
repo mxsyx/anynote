@@ -2,7 +2,7 @@ use anynote_editor::{builtin::*, history::HistoryBudget, model::Document, transa
 
 #[test]
 fn known_fields_keep_fences_versions_unknown_json_and_single_history() {
-    let source = "before\r\n\r\n:::anynote{type=\"garden.reading.card\" version=\"1\" id=\"stable\" extra=\"keep\"}\r\n {\"quote\":\"old\",\"thought\":\"思考\",\"future\":{\"n\":900719925474099312345,\"resourceId\":\"keep\"}} \r\n:::\r\nafter";
+    let source = "before\r\n\r\n:::anynote{type=\"core.callout\" version=\"1\" id=\"stable\" extra=\"keep\"}\r\n {\"title\":\"old\",\"body\":\"思考\",\"future\":{\"n\":900719925474099312345,\"resourceId\":\"keep\"}} \r\n:::\r\nafter";
     let document = Document::new(source.into());
     let id = document
         .blocks()
@@ -14,18 +14,18 @@ fn known_fields_keep_fences_versions_unknown_json_and_single_history() {
         editor.document(),
         id,
         0,
-        &[("quote", "新📚\n摘录".into()), ("thought", "更新".into())],
+        &[("title", "新📚\n摘录".into()), ("body", "更新".into())],
         1,
     )
     .unwrap();
     editor.apply(tx).unwrap();
     assert_eq!(editor.undo_steps(), 1);
     let output = editor.document().source();
-    assert!(output.starts_with("before\r\n\r\n:::anynote{type=\"garden.reading.card\" version=\"1\" id=\"stable\" extra=\"keep\"}\r\n"));
+    assert!(output.starts_with("before\r\n\r\n:::anynote{type=\"core.callout\" version=\"1\" id=\"stable\" extra=\"keep\"}\r\n"));
     assert!(output.ends_with(" \r\n:::\r\nafter"));
     assert!(output.contains("900719925474099312345"));
     assert!(output.contains("resourceId"));
-    assert!(edit_fields(editor.document(), id, 0, &[("quote", "stale".into())], 2).is_err());
+    assert!(edit_fields(editor.document(), id, 0, &[("title", "stale".into())], 2).is_err());
     editor.undo().unwrap();
     assert_eq!(editor.document().source(), source);
     editor.redo().unwrap();
@@ -38,9 +38,9 @@ fn known_fields_keep_fences_versions_unknown_json_and_single_history() {
 fn unknown_malformed_future_version_and_fields_remain_source_only() {
     for source in [
         ":::anynote{type=\"unknown.card\" version=\"1\"}\n{}\n:::\n",
-        ":::anynote{type=\"garden.reading.card\" version=\"2\"}\n{}\n:::\n",
-        ":::anynote{type=\"garden.reading.card\" version=\"1\"}\n{bad}\n:::\n",
-        ":::anynote{type=\"garden.reading.card\" version=\"1\"}\n{\"quote\":42}\n:::\n",
+        ":::anynote{type=\"core.callout\" version=\"2\"}\n{}\n:::\n",
+        ":::anynote{type=\"core.callout\" version=\"1\"}\n{bad}\n:::\n",
+        ":::anynote{type=\"core.callout\" version=\"1\"}\n{\"title\":42}\n:::\n",
     ] {
         let document = Document::new(source.into());
         assert!(BuiltinBlock::read(&document, document.blocks()[0].id()).is_none());

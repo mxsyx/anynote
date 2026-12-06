@@ -1,5 +1,5 @@
 //! Runs the shipped downloader and business services without replacing transport.
-use anynote_core::{builtin::*, document_session::*, video::VideoCard};
+use anynote_core::video::VideoCard;
 use anynote_services::{
     builtin,
     importer::*,
@@ -14,7 +14,6 @@ use std::{
     sync::{Arc, Mutex},
     time::Instant,
 };
-use uuid::Uuid;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -120,27 +119,7 @@ async fn run(request: &Request, cancel: &CancellationToken) -> Value {
         .unwrap()
         .wait()
         .unwrap();
-    let snapshot = DocumentSnapshot::new(
-        DocumentId::new(
-            Uuid::parse_str(&book).unwrap(),
-            Uuid::parse_str(&note.node.id).unwrap(),
-        ),
-        note.node.revision,
-        Uuid::parse_str(note.head_revision_id.as_ref().unwrap()).unwrap(),
-        DocumentContent::new(note.node.title.clone(), note.body.clone()),
-    );
-    let result = builtin::execute(
-        &queue,
-        ReadingRequest::new(
-            Uuid::new_v4(),
-            snapshot,
-            ReadingCommand::PublicText {
-                url: request.url.clone(),
-            },
-        ),
-        cancel,
-    )
-    .await;
+    let result = builtin::public_text(&request.url, cancel).await;
     let id = note.node.id.clone();
     let after = queue
         .submit(move |c| c.notebook(&book)?.read().note(&id))

@@ -54,11 +54,6 @@ impl BuiltinBlock {
         }
         let (title, presentation, keys): (_, _, &[(&str, &str)]) =
             match d.attrs().get("type")?.as_str() {
-                "garden.reading.card" => (
-                    "阅读卡片",
-                    Presentation::Callout,
-                    &[("quote", "摘录"), ("thought", "思考")],
-                ),
                 "core.callout" => (
                     "提示块",
                     Presentation::Callout,
@@ -132,7 +127,6 @@ pub fn edit_fields(
 
 pub fn insert(kind: &str, id: &str) -> Option<String> {
     let data = match kind {
-        "garden.reading.card" => json!({"quote":"记录值得留下的文字","thought":"我的理解"}),
         "core.callout" | "core.details" => json!({"title":"标题","body":"内容"}),
         _ => return None,
     };

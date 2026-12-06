@@ -3,7 +3,6 @@ use anynote_editor::inline::Mark;
 use gpui_kit::component::FocusableExt;
 
 pub(super) const COMMANDS: &[(&str, &str, IconName)] = &[
-    ("reading-card", "阅读卡片", IconName::BookOpenText),
     ("callout", "提示块", IconName::MessageSquare),
     ("details", "折叠块", IconName::PanelTopOpen),
     ("paragraph", "正文", IconName::Pilcrow),
@@ -64,7 +63,7 @@ impl DocumentEditor {
             "inlineCode" => Some(Mark::Code),
             _ => None,
         };
-        let selected = self.source.is_none() && mark.is_some_and(|mark| self.state.marks.has(mark));
+        let selected = mark.is_some_and(|mark| self.state.marks.has(mark));
         icon_button(id, icon, label.to_owned())
             .tooltip_with_action(
                 label.to_owned(),
@@ -72,15 +71,8 @@ impl DocumentEditor {
                 Some("AnyNoteDocument"),
             )
             .selected(selected)
-            .when(self.source.is_none() && mark.is_some(), |button| {
-                button.toggled(selected)
-            })
-            .disabled(
-                self.is_composing()
-                    || (command == "link"
-                        && self.source.is_none()
-                        && self.state.range().is_empty()),
-            )
+            .when(mark.is_some(), |button| button.toggled(selected))
+            .disabled(self.is_composing() || (command == "link" && self.state.range().is_empty()))
     }
 
     pub(super) fn block_style(&self, id: &'static str) -> AnyElement {
@@ -104,7 +96,7 @@ impl DocumentEditor {
             .label(label)
             .dropdown_caret(true)
             .accessibility_label("段落样式")
-            .disabled(self.is_composing() || self.source.is_some())
+            .disabled(self.is_composing())
             .dropdown_menu(move |menu, _, _| {
                 COMMANDS
                     .iter()
@@ -201,8 +193,8 @@ impl DocumentEditor {
         {
             lists = lists.child(
                 icon_button(id, icon, label)
-                    .selected(self.source.is_none() && list_style == Some(id))
-                    .disabled(self.is_composing() || self.source.is_some())
+                    .selected(list_style == Some(id))
+                    .disabled(self.is_composing())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.run(&RunCommand::new(id), window, cx)
                     })),
@@ -223,7 +215,7 @@ impl DocumentEditor {
             )
             .child(
                 icon_button("insert-content", IconName::Plus, "插入内容")
-                    .disabled(self.is_composing() || self.source.is_some())
+                    .disabled(self.is_composing())
                     .dropdown_menu(move |menu, _, _| {
                         COMMANDS.iter().fold(
                             menu.action_context(focus.clone()),
@@ -232,10 +224,9 @@ impl DocumentEditor {
                             },
                         )
                     }),
-            )
-            .child(self.reading_menu(cx));
+            );
         toolbar = toolbar.child(insert);
-        if self.source.is_none() && leaf.marker.is_some() {
+        if leaf.marker.is_some() {
             let first_item = leaf.id.path.iter().rev().nth(1) == Some(&0);
             for (id, label, icon) in [
                 ("outdent", "减少列表缩进", IconName::ListIndentDecrease),
@@ -250,7 +241,7 @@ impl DocumentEditor {
                 );
             }
         }
-        if self.source.is_none() && leaf.kind == NodeKind::Cell {
+        if leaf.kind == NodeKind::Cell {
             for (id, label, icon) in [
                 ("row", "增加表格行", IconName::TableRowsSplit),
                 ("column", "增加表格列", IconName::TableColumnsSplit),
@@ -271,39 +262,14 @@ impl DocumentEditor {
             .child(
                 icon_button("find-text", IconName::Search, "查找正文")
                     .selected(self.show_search)
-                    .when(self.source.is_none(), |button| {
-                        button.toggled(self.show_search)
-                    })
+                    .toggled(self.show_search)
                     .on_click(cx.listener(|this, _, window, cx| {
-                        if let Some(source) = &this.source {
-                            source.update(cx, |s, cx| s.open_search(true, cx));
-                            return;
-                        }
                         this.show_search = !this.show_search;
                         if this.show_search {
                             this.search.update(cx, |s, cx| s.focus(window, cx));
                         }
                         cx.notify();
                     })),
-            )
-            .child(
-                icon_button(
-                    "source-mode",
-                    if self.source.is_some() {
-                        IconName::FileText
-                    } else {
-                        IconName::FileCode
-                    },
-                    if self.source.is_some() {
-                        "返回正文"
-                    } else {
-                        "编辑 Markdown 原文"
-                    },
-                )
-                .selected(self.source.is_some())
-                .toggled(self.source.is_some())
-                .disabled(self.is_composing())
-                .on_click(cx.listener(|this, _, window, cx| this.toggle_source(window, cx))),
             )
             .into_any_element()
     }

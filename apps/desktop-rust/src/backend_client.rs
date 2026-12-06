@@ -117,7 +117,6 @@ fn matches_reply(command: &Command, reply: &Reply) -> bool {
             )
             | (Command::SaveDocument(_), Reply::DocumentSaved(_))
             | (Command::Image(_), Reply::Image(_))
-            | (Command::RunReading(_), Reply::Reading(_))
             | (
                 Command::GetNotebookPreferences { .. } | Command::SetNotebookPreferences { .. },
                 Reply::NotebookPreferences { .. }

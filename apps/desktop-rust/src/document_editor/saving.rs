@@ -60,16 +60,12 @@ fn flush_documents(cx: &mut App, close: bool, mut current: Option<&mut Window>) 
                     .as_ref()
                     .is_some_and(|b| b.read(cx).is_failed())
                     || editor.state.save.as_ref().is_some_and(|s| s.retry_needed())
-                    || (editor.builtin_request.is_some() && !editor.builtin_running)
                 {
                     FlushState::Failed
                 } else if editor.board.is_some()
                     || editor.is_composing()
                     || editor.images.importing
-                    || editor.source_composing(window, cx)
                     || editor.state.save.as_ref().is_some_and(|s| s.dirty())
-                    || editor.builtin_running
-                    || editor.builtin_pending.is_some()
                 {
                     FlushState::Waiting
                 } else {
@@ -225,10 +221,7 @@ impl DocumentEditor {
         })
     }
     fn save_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.builtin_running || self.builtin_request.is_some() {
-            return;
-        }
-        if self.saving || self.is_composing() || self.source_composing(window, cx) {
+        if self.saving || self.is_composing() {
             return;
         }
         let Some(client) = cx
@@ -303,7 +296,6 @@ impl DocumentEditor {
                             this.state = DocumentSession::new(body);
                             this.layout.reset(this.state.projection.rows.len());
                             this.rekey();
-                            this.sync_source(window, cx);
                         }
                         this.state.save = Some(save);
                         this.closing = false;
@@ -367,9 +359,7 @@ impl DocumentEditor {
         self.pump_save(true, window, cx);
     }
     fn finish_pending_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if (self.is_composing() || self.source_composing(window, cx))
-            && !window.finish_composition()
-        {
+        if self.is_composing() && !window.finish_composition() {
             self.error = Some("请先完成当前输入，再关闭笔记".into());
             cx.notify();
         }
@@ -405,12 +395,8 @@ impl DocumentEditor {
         self.flush(window, cx);
     }
     fn complete_flush(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.builtin_running || self.builtin_request.is_some() {
-            return;
-        }
         if self.is_composing()
             || self.images.importing
-            || self.source_composing(window, cx)
             || self.state.save.as_ref().is_some_and(|s| s.dirty())
         {
             return;
@@ -424,21 +410,12 @@ impl DocumentEditor {
             self.start_board(window, cx);
             return;
         }
-        if self.builtin_pending.is_some() {
-            self.start_reading(window, cx);
-            return;
-        }
         if self.closing {
             window.remove_window();
             return;
         }
         if let Some(snapshot) = self.switching.take() {
             self.reset_images(window, cx);
-            self.source = None;
-            self.source_subscription = None;
-            self.source_blur = None;
-            self.source_scroll = None;
-            self.rich_scroll = None;
             self.expanded_blocks.clear();
             self.state = DocumentSession::new(snapshot.content().body().to_owned());
             self.state.save = Some(session::SaveController::new(snapshot));
@@ -455,11 +432,7 @@ impl DocumentEditor {
         if self.board.is_some() {
             return;
         }
-        if self.builtin_running || self.builtin_request.is_some() {
-            return;
-        }
-        let composing =
-            self.is_composing() || self.source_composing(window, cx) || self.images.importing;
+        let composing = self.is_composing() || self.images.importing;
         let force = force || self.flush_requested;
         if composing {
             if let Some(save) = &mut self.state.save {
@@ -475,19 +448,6 @@ impl DocumentEditor {
             }
             cx.notify();
             return;
-        }
-        // Native unmark and a queued source edit can precede the subscription callback.
-        // Drain the widget snapshot at the save barrier, after composition ended.
-        if let Some(source) = &self.source {
-            let text = source.read(cx).value().to_string();
-            if let Err(error) = self.state.source_snapshot(&text) {
-                self.error = Some(error);
-                if let Some(save) = &mut self.state.save {
-                    save.status = session::SaveStatus::Failed(ErrorCode::InvalidRequest);
-                }
-                cx.notify();
-                return;
-            }
         }
         if self.saving {
             return;
@@ -626,10 +586,6 @@ impl DocumentEditor {
         }));
     }
     pub(super) fn retry_save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.builtin_request.is_some() {
-            self.start_reading(window, cx);
-            return;
-        }
         let Some(client) = cx
             .try_global::<BackendSession>()
             .map(|s| s.client().clone())
@@ -660,10 +616,13 @@ impl DocumentEditor {
             self.flush(window, cx);
         }
     }
-    pub(super) fn render_save_status(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_save_recovery(&self, cx: &mut Context<Self>) -> AnyElement {
         let Some(save) = &self.state.save else {
             return div().into_any_element();
         };
+        if !save.retry_needed() && save.remote.is_none() {
+            return div().into_any_element();
+        }
         div()
             .flex()
             .flex_wrap()
@@ -673,13 +632,6 @@ impl DocumentEditor {
             .py_1()
             .border_t_1()
             .border_color(cx.theme().border)
-            .when(!self.embedded, |bar| {
-                bar.child(
-                    div()
-                        .text_xs()
-                        .child(save.base().content().title().to_owned()),
-                )
-            })
             .child(
                 div()
                     .id("document-save-status")
@@ -693,16 +645,6 @@ impl DocumentEditor {
                     .disabled(self.saving)
                     .on_click(cx.listener(|this, _, window, cx| this.retry_save(window, cx))),
             )
-            .when(self.appearance.show_word_count, |bar| {
-                bar.child(
-                    div()
-                        .id("document-word-count")
-                        .test_support()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child(format!("{} 字", self.word_count)),
-                )
-            })
             .when(save.dirty(), |bar| {
                 bar.child(
                     icon_button("copy-draft", IconName::Copy, "复制草稿").on_click(cx.listener(

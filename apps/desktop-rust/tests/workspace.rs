@@ -243,7 +243,6 @@ fn external_detach_retains_files_and_preferences_survive_reconnect() {
     prefs.body_font_size = 19.;
     prefs.wide_body = true;
     prefs.reduce_motion = true;
-    prefs.show_word_count = false;
     prefs.restore_last_book = false;
     b.call(WorkspaceCommand::SetPreferences(prefs));
     b.request(Command::Shutdown).unwrap();
@@ -271,7 +270,7 @@ fn external_detach_retains_files_and_preferences_survive_reconnect() {
     assert_eq!(prefs.body_font, "Test Reading Font");
     assert_eq!(prefs.body_font_size, 19.);
     assert!(prefs.wide_body && prefs.reduce_motion);
-    assert!(!prefs.show_word_count && !prefs.restore_last_book);
+    assert!(!prefs.restore_last_book);
     client
         .submit(Command::Shutdown, WAIT)
         .unwrap()

@@ -3,15 +3,43 @@ use std::borrow::Cow;
 
 pub(crate) const FONT: &[u8] = include_bytes!("../assets/fonts/NotoSans-Regular.ttf");
 
-pub fn register_fonts(cx: &gpui_kit::App) -> Result<(), Box<dyn std::error::Error>> {
-    cx.text_system()
-        .add_fonts(vec![Cow::Borrowed(FONT)])
-        .map_err(Into::into)
+const DESIGN_FONTS: &[&[u8]] = &[
+    include_bytes!("../assets/fonts/Inter-Bold.ttf"),
+    include_bytes!("../assets/fonts/Inter-BoldItalic.ttf"),
+    include_bytes!("../assets/fonts/Inter-Italic.ttf"),
+    include_bytes!("../assets/fonts/Inter-Medium.ttf"),
+    include_bytes!("../assets/fonts/Inter-MediumItalic.ttf"),
+    include_bytes!("../assets/fonts/Inter-Regular.ttf"),
+    include_bytes!("../assets/fonts/Inter-SemiBold.ttf"),
+    include_bytes!("../assets/fonts/Inter-SemiBoldItalic.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-Bold.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-BoldItalic.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-Italic.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
+];
+
+pub fn register_fonts(cx: &mut gpui_kit::App) -> Result<(), Box<dyn std::error::Error>> {
+    let fonts = std::iter::once(FONT)
+        .chain(DESIGN_FONTS.iter().copied())
+        .map(Cow::Borrowed)
+        .collect();
+    cx.text_system().add_fonts(fonts)?;
+    gpui_kit::component::Theme::update(cx, |theme| {
+        theme.font_family = "Inter".into();
+        theme.mono_font_family = "JetBrains Mono".into();
+    });
+    Ok(())
 }
 
 pub fn check() -> Result<serde_json::Value, Box<dyn std::error::Error>> {
     let mut fonts = resvg::usvg::fontdb::Database::new();
-    fonts.load_font_data(FONT.to_vec());
+    for font in std::iter::once(FONT).chain(DESIGN_FONTS.iter().copied()) {
+        let before = fonts.faces().count();
+        fonts.load_font_data(font.to_vec());
+        if fonts.faces().count() != before + 1 {
+            return Err("bundled font is invalid".into());
+        }
+    }
     if fonts.faces().next().is_none() {
         return Err("bundled font is invalid".into());
     }

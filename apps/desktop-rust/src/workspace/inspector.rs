@@ -22,44 +22,41 @@ impl Workspace {
                     .child("返回当前版本后可查看大纲"),
             );
         } else {
-            outline =
-                outline.child(
-                    Button::new("workspace-outline-title")
-                        .focus_ring(false)
-                        .small()
-                        .ghost()
-                        .w_full()
-                        .justify_start()
-                        .selected(active_heading.is_none())
-                        .accessibility_label("定位文档开头")
-                        .disabled(editor.is_some_and(|editor| {
-                            editor.is_composing() || editor.has_source_editor()
-                        }))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_left()
-                                .text_xs()
-                                .truncate()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(snapshot.content().title().to_owned()),
-                        )
-                        .when(active_heading.is_none(), |button| {
-                            button.child(div().size_1p5().rounded_full().bg(cx.theme().primary))
-                        })
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            if this.reading {
-                                this.reader.read(cx).list_state().scroll_to(ListOffset {
-                                    item_ix: 0,
-                                    offset_in_item: Pixels::ZERO,
-                                });
-                                cx.notify();
-                            } else if let Some(editor) = &this.editor {
-                                editor.update(cx, |editor, cx| editor.focus_start(window, cx));
-                            }
-                        })),
-                );
+            outline = outline.child(
+                Button::new("workspace-outline-title")
+                    .focus_ring(false)
+                    .small()
+                    .ghost()
+                    .w_full()
+                    .justify_start()
+                    .selected(active_heading.is_none())
+                    .accessibility_label("定位文档开头")
+                    .disabled(editor.is_some_and(|editor| editor.is_composing()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_left()
+                            .text_xs()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(snapshot.content().title().to_owned()),
+                    )
+                    .when(active_heading.is_none(), |button| {
+                        button.child(div().size_1p5().rounded_full().bg(cx.theme().primary))
+                    })
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        if this.reading {
+                            this.reader.read(cx).list_state().scroll_to(ListOffset {
+                                item_ix: 0,
+                                offset_in_item: Pixels::ZERO,
+                            });
+                            cx.notify();
+                        } else if let Some(editor) = &this.editor {
+                            editor.update(cx, |editor, cx| editor.focus_start(window, cx));
+                        }
+                    })),
+            );
             if let Some(editor) = editor {
                 let base_level = editor
                     .headings()
@@ -77,7 +74,7 @@ impl Workspace {
                             .w_full()
                             .justify_start()
                             .selected(active)
-                            .disabled(editor.is_composing() || editor.has_source_editor())
+                            .disabled(editor.is_composing())
                             .accessibility_label(format!("定位标题：{title}"))
                             .tooltip(title.to_owned())
                             .child(

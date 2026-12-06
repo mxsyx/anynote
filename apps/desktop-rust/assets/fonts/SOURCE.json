@@ -1,5 +1,31 @@
 {
-  "source": "cosmic-text 0.19.0 crate, fonts/NotoSans-Regular.ttf",
-  "license": "OFL-1.1",
-  "sha256": "2ec33f84606cbaa0a1a944488e14f97faf2f6a25ecdd8354f5358f06da13c7d9"
+  "fallback": {
+    "source": "cosmic-text 0.19.0 crate, fonts/NotoSans-Regular.ttf",
+    "license": "OFL-1.1",
+    "sha256": "2ec33f84606cbaa0a1a944488e14f97faf2f6a25ecdd8354f5358f06da13c7d9"
+  },
+  "Inter": {
+    "source": "https://github.com/google/fonts/tree/main/ofl/inter",
+    "license": "OFL-1.1",
+    "transform": "Static instances at optical size 14, weights 400/500/600/700, regular and italic. Family Inter."
+  },
+  "JetBrains Mono": {
+    "source": "https://github.com/JetBrains/JetBrainsMono/tree/master/fonts/ttf",
+    "license": "OFL-1.1"
+  },
+  "sha256": {
+    "Inter-Bold.ttf": "8b08d1472481c370169470c68d86f4cf5d30a29a44d388a7c983f179dee077d2",
+    "Inter-BoldItalic.ttf": "944bf606c567f7a8ec98a9c555b11c8a43a1db168283a8c5727b16e5b4f561dd",
+    "Inter-Italic.ttf": "16e0685be8721f7d9fbd5fde2b7e6193cf1ced517c6dd9ea48fed88937e14ca2",
+    "Inter-Medium.ttf": "48472ce6ecd35247da169821d0a28eb31ca96e929a2da56ada92af2ed835e8de",
+    "Inter-MediumItalic.ttf": "108d8f7093fb0bd01cd8e384c7b118a5d54d703fda5418870853337d07ad66ec",
+    "Inter-Regular.ttf": "a6709a8b235df2ffb19f0b004667883d07e8ef96874d35b89b28a393cbfd4628",
+    "Inter-SemiBold.ttf": "1ae1f06deea01c6c295ba08743623bc11d4bb46d67fdaa718a4c4499bc03adfd",
+    "Inter-SemiBoldItalic.ttf": "aab0d8e89768179c8e0a3fdf85ba7ce59a72f0bdcb28fa13aa5c2fd7fb3b94c2",
+    "JetBrainsMono-Bold.ttf": "d22c4f3821d725eb01210d278d95dfcfcaadc34699a06658d47c8a5cc5830ada",
+    "JetBrainsMono-BoldItalic.ttf": "cec9b489af5c98a94cb8d8d8708ef1640cca0f296b207de1f50b2dd95e967bdf",
+    "JetBrainsMono-Italic.ttf": "6dc8e1322d4b2013b64e277bf66abc6748207c46a590471d4296876c2c235d0c",
+    "JetBrainsMono-Regular.ttf": "e6fd0d7e91550b3ed2b735d4312474362c4716edc4fc0577a0f61ed782d5aed1",
+    "NotoSans-Regular.ttf": "2ec33f84606cbaa0a1a944488e14f97faf2f6a25ecdd8354f5358f06da13c7d9"
+  }
 }

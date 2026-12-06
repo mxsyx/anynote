@@ -127,11 +127,7 @@ impl DocumentEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.images.importing
-            || self.saving
-            || self.is_composing()
-            || self.source_composing(window, cx)
-        {
+        if self.images.importing || self.saving || self.is_composing() {
             self.error = Some("请等待当前输入或保存完成后插入图片".into());
             cx.notify();
             return;
@@ -270,7 +266,6 @@ impl DocumentEditor {
                                 this.images.staged.insert(resource, (name, bytes));
                             }
                             this.changed(Ok(()), window, cx);
-                            this.sync_source(window, cx);
                             this.flush(window, cx);
                             true
                         }

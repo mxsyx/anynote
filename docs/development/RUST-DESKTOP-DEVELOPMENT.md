@@ -16,6 +16,14 @@ cargo run -p anynote-desktop --locked
 
 首次下载依赖需要网络。构建桌面需要 Node.js 24/npm：Cargo 自动按 `apps/desktop-rust/whiteboard/package-lock.json` 构建并内嵌 Excalidraw 资源。桌面运行不需要 Node、pnpm 或 Python；Python 用于仓库验证和发行脚本，pnpm 用于其他保留的 TS 工程。白板职责与验证见[系统白板接入](EXCALIDRAW-WEBVIEW-INTEGRATION.md)。
 
+## 工作区界面与设计资产
+
+工作区使用原生工具栏，不渲染应用菜单和常驻底部状态栏。编辑器保留自动保存与快捷键；保存失败、冲突的恢复入口在文档顶部按需显示。阅读记录、阅读模板等命令及 Markdown 原文编辑模式已移除；阅读视图、Markdown 文件导入导出、正文查找仍保留。
+
+界面与正文默认使用随应用内嵌的 Inter，代码使用 JetBrains Mono；中文由系统字体回退。Material Symbols Outlined SVG 通过应用资产源替换 Kit 图标形状，保留组件既有的操作和无障碍名称。字体与图标来源、许可证分别保存在 `apps/desktop-rust/assets/fonts/` 和 `apps/desktop-rust/assets/material-symbols/`；运行时无需下载。Inter 使用固定字重实例，避免平台对可变字体实例选择的差异。
+
+搜索和笔记本切换使用标准尺寸按钮；搜索弹窗默认 58rem × 40rem，随窗口大小收缩并保留边距。
+
 ## 平台依赖与隔离目录
 
 Linux 需要图形会话、可用 Vulkan 驱动及窗口系统开发包。Fedora 安装入口：

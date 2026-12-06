@@ -969,35 +969,7 @@ impl DocumentSession {
             .copy_markdown(start..end, TextUnit::Utf8)
             .ok()
     }
-    pub fn source_snapshot(&mut self, next: &str) -> Result<()> {
-        let old = self.editor.document().source();
-        if old == next {
-            return Ok(());
-        }
-        let mut prefix = old
-            .bytes()
-            .zip(next.bytes())
-            .take_while(|(a, b)| a == b)
-            .count();
-        while !old.is_char_boundary(prefix) || !next.is_char_boundary(prefix) {
-            prefix -= 1;
-        }
-        let mut suffix = old[prefix..]
-            .bytes()
-            .rev()
-            .zip(next[prefix..].bytes().rev())
-            .take_while(|(a, b)| a == b)
-            .count();
-        while !old.is_char_boundary(old.len() - suffix)
-            || !next.is_char_boundary(next.len() - suffix)
-        {
-            suffix -= 1;
-        }
-        self.source_edit(
-            prefix..old.len() - suffix,
-            &next[prefix..next.len() - suffix],
-        )
-    }
+
     pub fn source_edit(&mut self, range: Range<usize>, replacement: &str) -> Result<()> {
         self.pending_task = None;
         self.pending_after = None;

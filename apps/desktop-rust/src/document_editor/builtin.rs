@@ -1,6 +1,4 @@
 use super::*;
-use crate::backend_session::BackendSession;
-use anynote_core::{backend::*, builtin::*};
 use anynote_editor::{
     builtin::{BuiltinBlock, Presentation},
     model::BlockId,
@@ -12,49 +10,7 @@ use gpui_kit::component::{
 };
 use uuid::Uuid;
 
-const READING: &[(&str, &str, IconName)] = &[
-    ("reading-create", "创建阅读记录", IconName::NotebookPen),
-    ("reading-template", "追加阅读模板", IconName::FilePlus),
-    ("reading-count", "追加字数统计", IconName::Hash),
-    ("reading-related", "追加相关阅读索引", IconName::Network),
-    ("reading-async", "追加异步相关阅读索引", IconName::Network),
-    ("reading-goal", "追加阅读目标", IconName::Target),
-    ("reading-session", "记录一次整理", IconName::ClipboardCheck),
-    ("reading-public", "追加公开文本", IconName::Download),
-    ("reading-preferences", "笔记本偏好", IconName::Settings),
-];
-
 impl DocumentEditor {
-    pub(super) fn reading_menu(&self, cx: &mut Context<Self>) -> AnyElement {
-        let focus = self.focus.clone();
-        if self.builtin_request.is_some() && !self.builtin_running {
-            return icon_button("reading-retry", IconName::RefreshCw, "重试阅读命令")
-                .on_click(cx.listener(|this, _, window, cx| this.start_reading(window, cx)))
-                .into_any_element();
-        }
-        icon_button(
-            "reading-menu",
-            IconName::BookOpen,
-            if self.builtin_running {
-                "正在处理阅读命令"
-            } else {
-                "阅读"
-            },
-        )
-        .loading(self.builtin_running)
-        .disabled(
-            self.state.save.is_none() || self.builtin_running || self.builtin_pending.is_some(),
-        )
-        .dropdown_menu(move |menu, _, _| {
-            READING.iter().fold(
-                menu.action_context(focus.clone()),
-                |menu, (id, label, icon)| {
-                    menu.menu_with_icon(*label, *icon, Box::new(RunCommand::new(*id)))
-                },
-            )
-        })
-        .into_any_element()
-    }
     pub(super) fn run_builtin(
         &mut self,
         name: &str,
@@ -62,7 +18,6 @@ impl DocumentEditor {
         cx: &mut Context<Self>,
     ) -> bool {
         let kind = match name {
-            "reading-card" => Some("garden.reading.card"),
             "callout" => Some("core.callout"),
             "details" => Some("core.details"),
             _ => None,
@@ -70,7 +25,7 @@ impl DocumentEditor {
         if let Some(kind) = kind {
             let source =
                 anynote_editor::builtin::insert(kind, &Uuid::new_v4().to_string()).unwrap();
-            let result = if self.is_composing() || self.source_composing(window, cx) {
+            let result = if self.is_composing() {
                 Err("请先完成当前输入".into())
             } else {
                 let range = if let Some(start) = self.slash_start.take() {
@@ -90,196 +45,9 @@ impl DocumentEditor {
                 self.state.source_edit(range, &format!("\n\n{source}\n"))
             };
             self.changed(result, window, cx);
-            self.sync_source(window, cx);
             return true;
         }
-        if name == "reading-preferences" {
-            self.load_preferences(window, cx);
-            return true;
-        }
-        if name == "reading-public" {
-            self.public_text_dialog(window, cx);
-            return true;
-        }
-        let command = match name {
-            "reading-create" => ReadingCommand::CreateRecord,
-            "reading-template" => ReadingCommand::AppendTemplate,
-            "reading-count" => ReadingCommand::Count,
-            "reading-related" => ReadingCommand::Related,
-            "reading-async" => ReadingCommand::AsyncRelated,
-            "reading-goal" => ReadingCommand::AppendGoal,
-            "reading-session" => ReadingCommand::RecordSession,
-            _ => return false,
-        };
-        self.queue_reading(command, window, cx);
-        true
-    }
-    fn queue_reading(
-        &mut self,
-        command: ReadingCommand,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.builtin_running || self.builtin_request.is_some() || self.builtin_pending.is_some()
-        {
-            return;
-        }
-        if self.state.save.is_none() {
-            self.error = Some("请先打开持久笔记".into());
-            cx.notify();
-            return;
-        }
-        self.builtin_pending = Some(command);
-        self.flush(window, cx);
-    }
-    pub(super) fn start_reading(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.builtin_running {
-            return;
-        }
-        let Some(client) = cx
-            .try_global::<BackendSession>()
-            .map(|s| s.client().clone())
-        else {
-            return;
-        };
-        if self.builtin_request.is_none() {
-            let Some(save) = &self.state.save else {
-                return;
-            };
-            let Some(command) = self.builtin_pending.take() else {
-                return;
-            };
-            self.builtin_request = Some((
-                ReadingRequest::new(Uuid::new_v4(), save.base().clone(), command),
-                self.state.editor.document().generation(),
-                save.epoch(),
-            ));
-        }
-        let (request, generation, epoch) = self.builtin_request.clone().unwrap();
-        self.builtin_running = true;
-        self.error = None;
-        self.builtin_task = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = saving::request(&client, Command::RunReading(request.clone())).await;
-            let remote = if result
-                .as_ref()
-                .is_err_and(|e| e.code() == ErrorCode::Conflict)
-            {
-                saving::request(
-                    &client,
-                    Command::OpenDocument {
-                        id: request.base().id().clone(),
-                    },
-                )
-                .await
-                .ok()
-            } else {
-                None
-            };
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.builtin_running = false;
-                if this
-                    .state
-                    .save
-                    .as_ref()
-                    .is_none_or(|s| s.epoch() != epoch || s.base().id() != request.base().id())
-                {
-                    this.builtin_request = None;
-                    cx.notify();
-                    return;
-                }
-                match result {
-                    Ok(Reply::Reading(snapshot)) => {
-                        this.builtin_request = None;
-                        if matches!(request.command(), ReadingCommand::CreateRecord) {
-                            if open_document(snapshot, cx).is_err() {
-                                this.error = Some("阅读记录已创建，窗口打开失败".into());
-                            }
-                            this.flush(window, cx);
-                        } else if this.state.editor.document().generation() != generation
-                            || this.is_composing()
-                            || this.source_composing(window, cx)
-                        {
-                            let save = this.state.save.as_mut().unwrap();
-                            save.remote = Some(snapshot);
-                            save.status = session::SaveStatus::Conflict;
-                            this.error =
-                                Some("阅读命令已保存；期间的新编辑已保留，请核对两个版本".into());
-                        } else {
-                            let end = this.source().len();
-                            let result = this.state.source_edit(0..end, snapshot.content().body());
-                            if result.is_ok() {
-                                this.state.save.as_mut().unwrap().accept_builtin(
-                                    snapshot,
-                                    this.state.editor.document().generation(),
-                                );
-                            }
-                            this.changed(result, window, cx);
-                            this.sync_source(window, cx);
-                            this.flush(window, cx);
-                        }
-                    }
-                    Err(error)
-                        if matches!(error.code(), ErrorCode::Timeout | ErrorCode::Disconnected) =>
-                    {
-                        this.error = Some("阅读命令尚未确认；重试会核对同一回执".into());
-                    }
-                    _ => {
-                        this.builtin_request = None;
-                        if let Some(Reply::Document(snapshot)) = remote {
-                            let save = this.state.save.as_mut().unwrap();
-                            save.remote = Some(snapshot);
-                            save.status = session::SaveStatus::Conflict;
-                        }
-                        this.error = Some(
-                            "阅读命令未完成，当前草稿已保留；请核对笔记或公开文本地址后重试".into(),
-                        );
-                        this.closing = false;
-                    }
-                }
-                cx.notify();
-            });
-        }));
-        cx.notify();
-    }
-    fn public_text_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let url = cx.new(|cx| InputState::new(window, cx).placeholder("https://"));
-        let owner = cx.weak_entity();
-        window.open_dialog(cx, move |dialog, _, _| {
-            let url = url.clone();
-            let owner = owner.clone();
-            dialog
-                .title("追加公开文本")
-                .child(div().child("公开文本地址"))
-                .child(
-                    Input::new(&url)
-                        .focus_ring(false)
-                        .aria_label("公开文本地址"),
-                )
-                .footer(
-                    DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
-                        .child(
-                            DialogAction::new().child(
-                                Button::new("append-public")
-                                    .focus_ring(false)
-                                    .primary()
-                                    .label("下载并追加"),
-                            ),
-                        ),
-                )
-                .on_ok(move |_, window, cx| {
-                    let value = url.read(cx).value().to_string();
-                    owner
-                        .update(cx, |this, cx| {
-                            this.queue_reading(
-                                ReadingCommand::PublicText { url: value },
-                                window,
-                                cx,
-                            )
-                        })
-                        .is_ok()
-                })
-        });
+        false
     }
     pub(super) fn render_builtin(
         &mut self,
@@ -477,7 +245,6 @@ impl DocumentEditor {
                             *feedback.borrow_mut() = result.as_ref().err().map(|_| "字段未应用：请检查长度（最多 2000 个 UTF-16 单元）；正文变化后请重新打开字段编辑。".into());
                             cx.refresh_windows();
                             this.changed(result, window, cx);
-                            this.sync_source(window, cx);
                             ok
                         })
                         .unwrap_or(true)
@@ -514,168 +281,6 @@ impl DocumentEditor {
             }
         })
         .detach();
-    }
-    fn load_preferences(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(notebook) = self.state.save.as_ref().map(|s| s.base().id().notebook()) else {
-            return;
-        };
-        let Some(client) = cx
-            .try_global::<BackendSession>()
-            .map(|s| s.client().clone())
-        else {
-            return;
-        };
-        self.preferences_task = Some(cx.spawn_in(window, async move |this, cx| {
-            let reply =
-                saving::request(&client, Command::GetNotebookPreferences { notebook }).await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                if this
-                    .state
-                    .save
-                    .as_ref()
-                    .is_none_or(|s| s.base().id().notebook() != notebook)
-                {
-                    return;
-                }
-                match reply {
-                    Ok(Reply::NotebookPreferences {
-                        revision,
-                        preferences,
-                    }) => this.preferences_dialog(notebook, revision, preferences, window, cx),
-                    _ => {
-                        this.error = Some("无法读取笔记本偏好".into());
-                        cx.notify();
-                    }
-                }
-            });
-        }));
-    }
-    fn preferences_dialog(
-        &mut self,
-        notebook: Uuid,
-        revision: i64,
-        preferences: NotebookPreferences,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let heading = cx.new(|cx| {
-            let mut input = InputState::new(window, cx);
-            input.set_value(preferences.heading.clone(), window, cx);
-            input
-        });
-        let goal = cx.new(|cx| {
-            let mut input = InputState::new(window, cx);
-            input.set_value(preferences.goal.to_string(), window, cx);
-            input
-        });
-        let values = Rc::new(RefCell::new(preferences));
-        let owner = cx.weak_entity();
-        let feedback = Rc::new(RefCell::new(None::<String>));
-        let pending = Rc::new(std::cell::Cell::new(false));
-        let active = Rc::new(std::cell::Cell::new(true));
-        window.open_dialog(cx, move |dialog, _, _| {
-            let heading = heading.clone();
-            let goal = goal.clone();
-            let values = values.clone();
-            let owner = owner.clone();
-            let feedback = feedback.clone();
-            let pending = pending.clone();
-            let active = active.clone();
-            let closed = active.clone();
-            let mut dialog = dialog
-                .title("笔记本偏好")
-                .child(div().child("阅读目标标题"))
-                .child(Input::new(&heading).focus_ring(false).aria_label("阅读目标标题"))
-                .child(div().child("每周目标篇数（1–100）"))
-                .child(Input::new(&goal).focus_ring(false).aria_label("每周目标篇数"));
-            for (key, label, checked) in [
-                ("enabled", "追加阅读目标", values.borrow().enabled),
-                ("whiteboard", "启用白板", values.borrow().whiteboard),
-                ("video", "启用视频", values.borrow().video),
-                ("html", "启用 HTML 导入", values.borrow().html),
-                (
-                    "remote",
-                    "允许加载远程嵌入（会连接内容提供方）",
-                    values.borrow().remote_embed,
-                ),
-            ] {
-                let values = values.clone();
-                dialog = dialog.child(Checkbox::new(key).focus_ring(false).label(label).checked(checked).on_click(
-                    move |next, _, cx| {
-                        let mut p = values.borrow_mut();
-                        match key {
-                            "enabled" => p.enabled = *next,
-                            "whiteboard" => p.whiteboard = *next,
-                            "video" => p.video = *next,
-                            "html" => p.html = *next,
-                            _ => p.remote_embed = *next,
-                        }
-                        cx.refresh_windows();
-                    },
-                ));
-            }
-            if let Some(error) = feedback.borrow().clone() { dialog = dialog.child(div().child(error)); }
-            dialog
-                .on_close(move |_, _, _| closed.set(false))
-                .footer(
-                    DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
-                        .child(
-                            DialogAction::new()
-                                .child(Button::new("save-preferences").focus_ring(false).primary().disabled(pending.get()).label(if pending.get() { "正在保存" } else { "保存" })),
-                        ),
-                )
-                .on_ok(move |_, window, cx| {
-                    if pending.get() { return false; }
-                    let feedback = feedback.clone();
-                    let pending = pending.clone();
-                    let active = active.clone();
-                    let mut p = values.borrow().clone();
-                    p.heading = heading.read(cx).value().to_string();
-                    p.goal = goal.read(cx).value().parse().unwrap_or(0);
-                    owner
-                        .update(cx, |this, cx| {
-                            if !p.is_valid() {
-                                *feedback.borrow_mut() = Some("目标应为 1–100，标题不能超过 80 个 UTF-16 单元".into());
-                                cx.refresh_windows();
-                                return false;
-                            }
-                            let Some(client) = cx
-                                .try_global::<BackendSession>()
-                                .map(|s| s.client().clone())
-                            else {
-                                return false;
-                            };
-                            pending.set(true);
-                            *feedback.borrow_mut() = None;
-                            cx.refresh_windows();
-                            this.preferences_task =
-                                Some(cx.spawn_in(window, async move |this, cx| {
-                                    let result = saving::request(
-                                        &client,
-                                        Command::SetNotebookPreferences {
-                                            notebook,
-                                            expected: revision,
-                                            preferences: p,
-                                        },
-                                    )
-                                    .await;
-                                    let _ = this.update_in(cx, |this, window, cx| {
-                                        pending.set(false);
-                                        if result.is_ok() {
-                                            this.error = Some("笔记本偏好已保存".into());
-                                            if active.get() { window.close_dialog(cx); }
-                                        } else {
-                                            *feedback.borrow_mut() = Some("偏好未保存，输入已保留；若设置已在别处修改，请重新打开偏好并核对。".into());
-                                        }
-                                        cx.refresh_windows();
-                                    });
-                                }));
-                            false
-                        })
-                        .unwrap_or(true)
-                })
-        });
     }
 }
 
@@ -827,7 +432,7 @@ mod tests {
     }
     #[gpui_kit::test]
     fn builtin_fields_use_native_dialog_and_shared_undo(cx: &mut TestAppContext) {
-        let original = anynote_editor::builtin::insert("garden.reading.card", "test-card").unwrap();
+        let original = anynote_editor::builtin::insert("core.callout", "test-card").unwrap();
         let (window, editor) = open(cx, original.clone());
         cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
@@ -841,7 +446,7 @@ mod tests {
                 .unwrap();
             let key = view.keys[ix];
             window.click(("edit-fields", key), cx);
-            let point = window.find_by_label("摘录").bounds().center();
+            let point = window.find_by_label("标题").bounds().center();
             window.pointer_down(point, MouseButton::Left, cx);
             window.pointer_up(point, MouseButton::Left, cx);
             window.press(

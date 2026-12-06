@@ -53,7 +53,7 @@ impl DocumentEditor {
         }));
     }
     fn video_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.state.save.is_none() || self.is_composing() || self.source_composing(window, cx) {
+        if self.state.save.is_none() || self.is_composing() {
             return;
         }
         self.stop_video(cx);
@@ -113,7 +113,6 @@ impl DocumentEditor {
                                 &format!("\n\n{}\n", anynote_editor::video::insert(&card)),
                             );
                             this.changed(result, window, cx);
-                            this.sync_source(window, cx);
                             this.flush(window, cx);
                             true
                         })
@@ -134,11 +133,7 @@ impl DocumentEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.state.save.is_none()
-            || self.videos.busy
-            || self.is_composing()
-            || self.source_composing(window, cx)
-        {
+        if self.state.save.is_none() || self.videos.busy || self.is_composing() {
             return;
         }
         self.stop_video(cx);
@@ -249,7 +244,6 @@ impl DocumentEditor {
                                 .insert(id, ("video-thumbnail".into(), bytes));
                         }
                         this.changed(result, window, cx);
-                        this.sync_source(window, cx);
                         this.flush(window, cx);
                     }
                     Err(error) => {

@@ -1,5 +1,5 @@
-//! Continuous and source editing share one document session, history and save
-//! controller; projection and native input never own a second body.
+//! The document session owns editing, history and saving; projection and native
+//! input never own a second body.
 use gpui_kit::component::FocusableExt;
 mod accessibility;
 mod boards;
@@ -18,7 +18,6 @@ pub use saving::{FlushState, flush_all, flush_for_navigation, open_document};
 #[cfg(all(test, feature = "ui-tests"))]
 mod lifecycle_tests;
 pub(crate) use saving::{cancel_quit, has_notebook_window};
-mod source_mode;
 #[cfg(test)]
 mod tests;
 mod theme;
@@ -35,11 +34,8 @@ use gpui_kit::{
         button::{Button, ButtonVariants},
         checkbox::Checkbox,
         dialog::{DialogAction, DialogClose, DialogFooter},
-        input::{
-            self as kit_input, Editor as SourceEditor, EditorState, Input, InputEditsEvent,
-            InputState,
-        },
-        menu::{AppMenuBar, DropdownMenu, PopupMenu},
+        input::{self as kit_input, Editor as SourceEditor, EditorState, Input, InputState},
+        menu::{DropdownMenu, PopupMenu},
     },
     prelude::FluentBuilder,
     *,
@@ -58,16 +54,6 @@ impl RunCommand {
     pub fn new(name: impl Into<String>) -> Self {
         Self { name: name.into() }
     }
-}
-
-pub fn insert_menu() -> Menu {
-    Menu::new("插入").items(
-        COMMANDS
-            .iter()
-            .copied()
-            .chain(FORMATTING.iter().copied())
-            .map(|(id, label, _)| MenuItem::action(label, RunCommand::new(id))),
-    )
 }
 
 pub fn install_actions(cx: &mut App) {
@@ -91,11 +77,10 @@ pub fn install_actions(cx: &mut App) {
     }
 }
 
-/// Continuous and source views share one document, history and save controller.
+/// One document, history and save controller back the native editor.
 pub struct DocumentEditor {
     embedded: bool,
     appearance: anynote_core::workspace::Preferences,
-    word_count: usize,
     state: DocumentSession,
     focus: FocusHandle,
     layout: ListState,
@@ -118,10 +103,7 @@ pub struct DocumentEditor {
     slash: Option<Entity<PopupMenu>>,
     slash_first: Option<String>,
     slash_start: Option<usize>,
-    source: Option<Entity<EditorState>>,
-    source_subscription: Option<Subscription>,
     search: Entity<InputState>,
-    menu: Option<Entity<AppMenuBar>>,
     show_search: bool,
     error: Option<String>,
     save_task: Option<Task<()>>,
@@ -131,20 +113,12 @@ pub struct DocumentEditor {
     closing: bool,
     switching: Option<anynote_core::document_session::DocumentSnapshot>,
     lifecycle: Vec<Subscription>,
-    source_blur: Option<Subscription>,
-    rich_scroll: Option<(ListOffset, u64)>,
-    source_scroll: Option<(Point<Pixels>, u64)>,
     images: images::Images,
     pdf: Option<Entity<crate::pdf::PdfView>>,
     board: Option<Entity<crate::board::BoardSession>>,
     videos: videos::Videos,
     board_pending: Option<anynote_editor::model::BlockId>,
     board_subscription: Option<Subscription>,
-    builtin_pending: Option<anynote_core::builtin::ReadingCommand>,
-    builtin_request: Option<(anynote_core::builtin::ReadingRequest, u64, uuid::Uuid)>,
-    builtin_running: bool,
-    builtin_task: Option<Task<()>>,
-    preferences_task: Option<Task<()>>,
     expanded_blocks: std::collections::HashSet<anynote_editor::model::BlockId>,
     capture_cards: HashMap<anynote_editor::model::BlockId, anynote_editor::capture_card::CardNode>,
 }
@@ -166,16 +140,9 @@ impl DocumentEditor {
         );
         let focus = cx.focus_handle().tab_stop(true);
         focus.focus(window, cx);
-        let word_count = state
-            .projection
-            .text
-            .chars()
-            .filter(|c| !c.is_whitespace())
-            .count();
         let mut this = Self {
             embedded,
             appearance: Default::default(),
-            word_count,
             state,
             focus,
             layout,
@@ -198,10 +165,7 @@ impl DocumentEditor {
             slash: None,
             slash_first: None,
             slash_start: None,
-            source: None,
-            source_subscription: None,
             search: cx.new(|cx| InputState::new(window, cx).placeholder("查找正文")),
-            menu: (!embedded && !cfg!(target_os = "macos")).then(|| AppMenuBar::new(cx)),
             show_search: false,
             error: None,
             save_task: None,
@@ -211,20 +175,12 @@ impl DocumentEditor {
             closing: false,
             switching: None,
             lifecycle: vec![],
-            source_blur: None,
-            rich_scroll: None,
-            source_scroll: None,
             images: Default::default(),
             pdf: None,
             board: None,
             videos: Default::default(),
             board_pending: None,
             board_subscription: None,
-            builtin_pending: None,
-            builtin_request: None,
-            builtin_running: false,
-            builtin_task: None,
-            preferences_task: None,
             expanded_blocks: Default::default(),
             capture_cards: Default::default(),
         };
@@ -337,7 +293,6 @@ impl DocumentEditor {
         });
         let previous_rows = std::mem::replace(&mut self.composition_rows, composition_rows.clone());
         if generation != self.projected_generation {
-            self.word_count = self.text().chars().filter(|c| !c.is_whitespace()).count();
             self.stop_video(cx);
         }
         if generation != self.projected_generation
@@ -377,7 +332,7 @@ impl DocumentEditor {
         self.slash = None;
         self.slash_first = None;
         self.slash_start = None;
-        if self.is_composing() || !self.state.range().is_empty() || self.source.is_some() {
+        if self.is_composing() || !self.state.range().is_empty() {
             return;
         }
         let (ix, at) = self.state.projection.at(self.state.head);
@@ -457,13 +412,6 @@ impl DocumentEditor {
         }));
     }
 
-    fn source_composing(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        self.source.as_ref().is_some_and(|source| {
-            source.update(cx, |source, cx| {
-                source.marked_text_range(window, cx).is_some()
-            })
-        })
-    }
     fn run(&mut self, action: &RunCommand, window: &mut Window, cx: &mut Context<Self>) {
         if self.board.is_some() {
             return;
@@ -488,15 +436,6 @@ impl DocumentEditor {
             self.choose_images(window, cx);
             return;
         }
-        if self.source.is_some() && !matches!(action.name.as_str(), "undo" | "redo") {
-            self.source_format(&action.name, window, cx);
-            return;
-        }
-        if self.source_composing(window, cx) {
-            self.error = Some("请先完成当前输入".into());
-            cx.notify();
-            return;
-        }
         if let Some(start) = self.slash_start.take() {
             let end = self.state.head;
             let result = self
@@ -515,10 +454,7 @@ impl DocumentEditor {
         }
         let result = self.state.command(&action.name);
         self.changed(result, window, cx);
-        self.sync_source(window, cx);
-        if self.source.is_none() {
-            self.focus.focus(window, cx);
-        }
+        self.focus.focus(window, cx);
     }
     fn edit_link(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_composing() || self.state.range().is_empty() {
@@ -950,47 +886,29 @@ impl DocumentEditor {
                     .child(self.render_leaf(first, window, cx)),
             );
         }
-        if matches!(leaf.kind, NodeKind::Atom | NodeKind::Rule) {
-            if let Some(block) = leaf.id.block {
-                content = content.child(
-                    icon_button(("copy-source-block", key), IconName::Copy, "复制原文").on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            if let Some(block) = this.state.editor.document().block(block) {
-                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                    this.source()[block.span()].to_owned(),
-                                ));
-                            }
-                        }),
-                    ),
-                );
-                content =
-                    content.child(
-                        icon_button(
-                            ("export-source-block", key),
-                            IconName::Download,
-                            "导出原文…",
-                        )
-                        .on_click(cx.listener(
-                            move |this, _, window, cx| this.export_block(block, window, cx),
-                        )),
-                    );
-            }
-            let label = if leaf.kind == NodeKind::Rule {
-                "分隔线"
-            } else {
-                "原文块"
-            };
+        if matches!(leaf.kind, NodeKind::Atom | NodeKind::Rule)
+            && let Some(block) = leaf.id.block
+        {
+            content = content.child(
+                icon_button(("copy-source-block", key), IconName::Copy, "复制原文").on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        if let Some(block) = this.state.editor.document().block(block) {
+                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                this.source()[block.span()].to_owned(),
+                            ));
+                        }
+                    }),
+                ),
+            );
             content = content.child(
                 icon_button(
-                    ("source-block", key),
-                    IconName::FilePen,
-                    format!("编辑{label}…"),
+                    ("export-source-block", key),
+                    IconName::Download,
+                    "导出原文…",
                 )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    let range = this.state.projection.leaves[first].logical.clone();
-                    let _ = this.state.select(range.start, range.end);
-                    this.toggle_source(window, cx);
-                })),
+                .on_click(
+                    cx.listener(move |this, _, window, cx| this.export_block(block, window, cx)),
+                ),
             );
         }
         if leaf.task.is_some() {
@@ -1104,7 +1022,6 @@ impl Render for DocumentEditor {
             self.last_scale = window.scale_factor();
         }
         let entity = cx.entity();
-        let source = self.source.clone();
         let content = if let Some(image) = &self.images.active {
             let image = image.clone();
             div()
@@ -1117,17 +1034,6 @@ impl Render for DocumentEditor {
                         .on_click(cx.listener(|this, _, window, cx| this.close_image(window, cx))),
                 )
                 .child(image)
-                .into_any_element()
-        } else if let Some(source) = source {
-            div()
-                .id("source-editor")
-                .flex_1()
-                .min_h_0()
-                .child(
-                    SourceEditor::new(&source)
-                        .h(relative(1.))
-                        .aria_label("Markdown 原文"),
-                )
                 .into_any_element()
         } else {
             let owner = entity.clone();
@@ -1156,7 +1062,8 @@ impl Render for DocumentEditor {
             )
             .into_any_element()
         };
-        let accessible = (window.is_a11y_active() && self.source.is_none())
+        let accessible = window
+            .is_a11y_active()
             .then(|| accessibility::Snapshot::new(&self.state, &self.keys));
         let accessible_positions = self.accessible_positions.clone();
         div()
@@ -1168,6 +1075,7 @@ impl Render for DocumentEditor {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .on_action(cx.listener(Self::run))
+            .child(self.render_save_recovery(cx))
             .child(self.render_image_status(cx))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.import_images(
@@ -1192,12 +1100,7 @@ impl Render for DocumentEditor {
                 }),
             )
             .capture_action(cx.listener(|this, _: &kit_input::Undo, window, cx| {
-                if this.focus.is_focused(window)
-                    || this
-                        .source
-                        .as_ref()
-                        .is_some_and(|s| s.focus_handle(cx).is_focused(window))
-                {
+                if this.focus.is_focused(window) {
                     cx.stop_propagation();
                     this.run(&RunCommand::new("undo"), window, cx);
                 } else {
@@ -1205,21 +1108,13 @@ impl Render for DocumentEditor {
                 }
             }))
             .capture_action(cx.listener(|this, _: &kit_input::Redo, window, cx| {
-                if this.focus.is_focused(window)
-                    || this
-                        .source
-                        .as_ref()
-                        .is_some_and(|s| s.focus_handle(cx).is_focused(window))
-                {
+                if this.focus.is_focused(window) {
                     cx.stop_propagation();
                     this.run(&RunCommand::new("redo"), window, cx);
                 } else {
                     cx.propagate();
                 }
             }))
-            .when_some(self.menu.clone(), |view, menu| {
-                view.child(gpui_kit::div().h_8().flex_shrink_0().child(menu))
-            })
             .when(!self.embedded, |view| view.child(self.render_toolbar(cx)))
             .when(self.show_search, |div| {
                 div.child(
@@ -1256,45 +1151,42 @@ impl Render for DocumentEditor {
                         |view| view.px_3().py_4(),
                     )
                     .bg(theme::canvas(cx))
-                    .when(
-                        self.source.is_none() && self.images.active.is_none(),
-                        |view| {
-                            view.when_some(self.state.save.as_ref(), |view, save| {
-                                view.child(
-                                    div()
-                                        .w_full()
-                                        .max_w(self.body_width())
-                                        .mx_auto()
-                                        .bg(cx.theme().background)
-                                        .border_t_1()
-                                        .border_x_1()
-                                        .border_color(cx.theme().border)
-                                        .rounded_t(cx.theme().radius_2xl())
-                                        .id("document-title")
-                                        .test_support()
-                                        .px_10()
-                                        .pt_10()
-                                        .pb_4()
-                                        .when(
-                                            window.viewport_size().width < window.rem_size() * 70.,
-                                            |view| view.px_6().pt_4(),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_size(rems(1.875))
-                                                .when(
-                                                    window.viewport_size().width
-                                                        >= window.rem_size() * 90.,
-                                                    |title| title.text_size(rems(2.125)),
-                                                )
-                                                .line_height(relative(1.25))
-                                                .font_weight(FontWeight::BOLD)
-                                                .child(save.base().content().title().to_owned()),
-                                        ),
-                                )
-                            })
-                        },
-                    )
+                    .when(self.images.active.is_none(), |view| {
+                        view.when_some(self.state.save.as_ref(), |view, save| {
+                            view.child(
+                                div()
+                                    .w_full()
+                                    .max_w(self.body_width())
+                                    .mx_auto()
+                                    .bg(cx.theme().background)
+                                    .border_t_1()
+                                    .border_x_1()
+                                    .border_color(cx.theme().border)
+                                    .rounded_t(cx.theme().radius_2xl())
+                                    .id("document-title")
+                                    .test_support()
+                                    .px_10()
+                                    .pt_10()
+                                    .pb_4()
+                                    .when(
+                                        window.viewport_size().width < window.rem_size() * 70.,
+                                        |view| view.px_6().pt_4(),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(rems(1.875))
+                                            .when(
+                                                window.viewport_size().width
+                                                    >= window.rem_size() * 90.,
+                                                |title| title.text_size(rems(2.125)),
+                                            )
+                                            .line_height(relative(1.25))
+                                            .font_weight(FontWeight::BOLD)
+                                            .child(save.base().content().title().to_owned()),
+                                    ),
+                            )
+                        })
+                    })
                     .child(
                         div()
                             .id("document-content")
@@ -1308,9 +1200,7 @@ impl Render for DocumentEditor {
                             .rounded_b(cx.theme().radius_2xl())
                             .shadow_sm()
                             .when(
-                                self.source.is_some()
-                                    || self.images.active.is_some()
-                                    || self.state.save.is_none(),
+                                self.images.active.is_some() || self.state.save.is_none(),
                                 |view| view.border_t_1().rounded_t(cx.theme().radius_2xl()),
                             )
                             .flex()
@@ -1399,35 +1289,19 @@ impl Render for DocumentEditor {
                                 cx.listener(|this, _, _, _| this.stop_selection_drag()),
                             )
                             .on_action(cx.listener(|this, _: &kit_input::Copy, window, cx| {
-                                if this.source.is_none() {
-                                    this.copy(false, window, cx);
-                                } else {
-                                    cx.propagate();
-                                }
+                                this.copy(false, window, cx);
                             }))
                             .on_action(cx.listener(|this, _: &kit_input::Cut, window, cx| {
-                                if this.source.is_none() {
-                                    this.copy(true, window, cx);
-                                } else {
-                                    cx.propagate();
-                                }
+                                this.copy(true, window, cx);
                             }))
                             .on_action(cx.listener(|this, _: &kit_input::Paste, window, cx| {
-                                if this.source.is_none() {
-                                    if let Some(item) = cx.read_from_clipboard() {
-                                        this.paste_item(item, window, cx);
-                                    }
-                                } else {
-                                    cx.propagate();
+                                if let Some(item) = cx.read_from_clipboard() {
+                                    this.paste_item(item, window, cx);
                                 }
                             }))
                             .on_action(cx.listener(|this, _: &kit_input::SelectAll, window, cx| {
-                                if this.source.is_none() {
-                                    let result = this.state.select(0, this.text().len());
-                                    this.changed(result, window, cx);
-                                } else {
-                                    cx.propagate();
-                                }
+                                let result = this.state.select(0, this.text().len());
+                                this.changed(result, window, cx);
                             }))
                             .font_family(self.body_font(cx))
                             .text_size(rems(self.appearance.body_font_size / 16.))
@@ -1439,9 +1313,7 @@ impl Render for DocumentEditor {
                                 )
                             })
                             .when(
-                                !self.state.range().is_empty()
-                                    && self.source.is_none()
-                                    && self.slash.is_none(),
+                                !self.state.range().is_empty() && self.slash.is_none(),
                                 |div| {
                                     let mut toolbar = gpui_kit::div()
                                         .flex()
@@ -1487,7 +1359,6 @@ impl Render for DocumentEditor {
                             ),
                     ),
             )
-            .child(self.render_save_status(cx))
             .when_some(self.error.clone(), |div, error| {
                 div.child(
                     gpui_kit::div()

@@ -2,7 +2,7 @@ use super::*;
 
 impl DocumentEditor {
     pub(crate) fn focus_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_composing() || self.source.is_some() {
+        if self.is_composing() {
             return;
         }
         let result = self.state.select(0, 0);
@@ -26,7 +26,7 @@ impl DocumentEditor {
     }
 
     pub(crate) fn focus_heading(&mut self, key: u64, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_composing() || self.source.is_some() {
+        if self.is_composing() {
             return;
         }
         let Some(ix) = self.keys.iter().position(|candidate| *candidate == key) else {
@@ -48,9 +48,5 @@ impl DocumentEditor {
             .filter(|(leaf, _)| matches!(leaf.kind, NodeKind::Heading(_)))
             .map(|(_, key)| *key)
             .last()
-    }
-
-    pub(crate) fn has_source_editor(&self) -> bool {
-        self.source.is_some()
     }
 }

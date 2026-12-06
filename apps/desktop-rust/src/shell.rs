@@ -2,20 +2,17 @@ use crate::probe::Probe;
 use gpui_kit::component::FocusableExt;
 use gpui_kit::{
     App, AppContext, Bounds, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
-    KeyBinding, Menu, MenuItem, ParentElement, Render, SharedString, StatefulInteractiveElement,
-    Styled, Subscription, Task, TestSupportExt, TitlebarOptions, Window, WindowBounds,
-    WindowOptions, actions,
+    KeyBinding, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, Task, TestSupportExt, TitlebarOptions, Window, WindowBounds, WindowOptions,
+    actions,
     component::{
         ActiveTheme, Theme, ThemeMode, WindowExt,
         button::{Button, ButtonVariants},
         dialog::{DialogAction, DialogClose, DialogFooter},
-        input::{self, Input, InputEvent, InputState},
-        menu::AppMenuBar,
+        input::{Input, InputEvent, InputState},
         scroll::ScrollableElement,
     },
-    div,
-    prelude::FluentBuilder,
-    px, size,
+    div, px, size,
 };
 
 actions!(
@@ -68,45 +65,6 @@ pub fn install_actions(cx: &mut App) {
         KeyBinding::new(key("cmd--", "ctrl--"), ZoomOut, None),
         KeyBinding::new(key("cmd-0", "ctrl-0"), ResetZoom, None),
     ]);
-    let menus = vec![
-        Menu::new("Anynote").items([
-            MenuItem::action("备份与管理", crate::management::OpenManagement),
-            MenuItem::action("关于 Anynote", About),
-            MenuItem::action("设置", crate::workspace::Settings),
-            MenuItem::os_submenu("服务", gpui_kit::SystemMenuType::Services),
-            MenuItem::action("隐藏 Anynote", Hide),
-            MenuItem::action("隐藏其他应用", HideOthers),
-            MenuItem::action("显示全部", ShowAll),
-            MenuItem::separator(),
-            MenuItem::action("关闭窗口", CloseWindow),
-            MenuItem::action("退出 Anynote", Quit),
-        ]),
-        crate::workspace::menu(),
-        Menu::new("编辑").items([
-            MenuItem::action("撤销", input::Undo),
-            MenuItem::action("重做", input::Redo),
-            MenuItem::separator(),
-            MenuItem::action("剪切", input::Cut),
-            MenuItem::action("复制", input::Copy),
-            MenuItem::action("粘贴", input::Paste),
-            MenuItem::action("全选", input::SelectAll),
-        ]),
-        crate::document_editor::insert_menu(),
-        Menu::new("显示").items([
-            MenuItem::action("切换深色 / 浅色", ToggleTheme),
-            MenuItem::action("跟随系统主题", FollowSystemTheme),
-            MenuItem::separator(),
-            MenuItem::action("放大", ZoomIn),
-            MenuItem::action("缩小", ZoomOut),
-            MenuItem::action("实际大小", ResetZoom),
-        ]),
-    ];
-    if cfg!(target_os = "macos") {
-        cx.set_menus(menus);
-    } else {
-        gpui_kit::base::GlobalState::global_mut(cx)
-            .set_app_menus(menus.into_iter().map(Menu::owned).collect());
-    }
     cx.on_action(|_: &Hide, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
@@ -170,7 +128,6 @@ pub struct Shell {
     input: Entity<InputState>,
     migration: Entity<crate::migration::MigrationView>,
     focus: FocusHandle,
-    menu: Entity<AppMenuBar>,
     selected: SharedString,
     picking: bool,
     follow_system: bool,
@@ -201,7 +158,6 @@ impl Shell {
             input,
             migration: cx.new(|_| crate::migration::MigrationView::new()),
             focus: cx.focus_handle(),
-            menu: AppMenuBar::new(cx),
             selected: "尚未选择文件".into(),
             picking: false,
             follow_system: true,
@@ -385,9 +341,6 @@ impl Render for Shell {
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .when(!cfg!(target_os = "macos"), |view| {
-                view.child(div().h_8().flex_shrink_0().child(self.menu.clone()))
-            })
             .child(
                 div()
                     .flex()

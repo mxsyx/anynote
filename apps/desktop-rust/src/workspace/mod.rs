@@ -24,7 +24,6 @@ use gpui_kit::{
         button::{Button, ButtonVariants},
         dialog::{DialogAction, DialogClose, DialogFooter},
         input::{Input, InputEvent, InputState},
-        menu::AppMenuBar,
         resizable::ResizableState,
         scroll::ScrollableElement,
         text::{TextView, TextViewState},
@@ -139,21 +138,7 @@ pub fn install_actions(cx: &mut App) {
         KeyBinding::new("enter", OpenSelected, Some("Tree")),
     ]);
 }
-pub fn menu() -> Menu {
-    Menu::new("工作区").items([
-        MenuItem::action("新建笔记本", NewBook),
-        MenuItem::action("打开笔记本", OpenBook),
-        MenuItem::action("新建笔记", NewNote),
-        MenuItem::action("新建目录", NewFolder),
-        MenuItem::action("导入文件", ImportFiles),
-        MenuItem::separator(),
-        MenuItem::action("搜索笔记", SearchNotes),
-        MenuItem::action("回收站…", OpenTrash),
-        MenuItem::action("刷新", Refresh),
-        MenuItem::action("关闭当前笔记", CloseNote),
-        MenuItem::action("设置", Settings),
-    ])
-}
+
 #[derive(Clone)]
 struct DragNode(Entry);
 impl Render for DragNode {
@@ -169,7 +154,6 @@ pub struct Workspace {
     focus: FocusHandle,
     notebook_focus: FocusHandle,
     sidebar_focus: FocusHandle,
-    menu: Entity<AppMenuBar>,
     books: Vec<Book>,
     book: Option<Uuid>,
     nodes: Vec<Entry>,
@@ -243,7 +227,6 @@ impl Workspace {
             focus,
             notebook_focus: cx.focus_handle().tab_stop(true),
             sidebar_focus: cx.focus_handle().tab_stop(true),
-            menu: AppMenuBar::new(cx),
             books: vec![],
             book: None,
             nodes: vec![],
@@ -589,8 +572,9 @@ impl Workspace {
         // Base font anchors the rem scale; content and virtualized rows follow it.
         Theme::update(cx, |theme| {
             theme.font_size = px(self.preferences.font_size);
+            theme.mono_font_family = "JetBrains Mono".into();
             theme.font_family = if self.preferences.ui_font.is_empty() {
-                ".SystemUIFont".into()
+                "Inter".into()
             } else {
                 self.preferences.ui_font.clone().into()
             };

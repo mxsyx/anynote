@@ -295,7 +295,7 @@ impl DocumentEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.source.is_some() || self.is_composing() {
+        if self.is_composing() {
             return;
         }
         let Some(at) = self.hit(event.position, window) else {
@@ -359,7 +359,7 @@ impl DocumentEditor {
     fn drag_scroll_distance(&self, window: &Window) -> Pixels {
         let Some(position) = self
             .drag_position
-            .filter(|_| self.dragging_selection && self.source.is_none() && !self.is_composing())
+            .filter(|_| self.dragging_selection && !self.is_composing())
         else {
             return Pixels::ZERO;
         };
@@ -428,9 +428,6 @@ impl DocumentEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.source.is_some() {
-            return;
-        }
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
         if self.is_composing() {

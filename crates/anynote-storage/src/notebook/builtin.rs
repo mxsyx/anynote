@@ -1,5 +1,5 @@
 use super::{
-    write::{SAFE_INTEGER, conflict, input, text_limit},
+    write::{SAFE_INTEGER, conflict, input},
     *,
 };
 use anynote_core::builtin::NotebookPreferences;
@@ -85,14 +85,6 @@ impl ReadonlyNotebook {
             }
         }
     }
-    pub fn builtin_receipt(&self, operation: &str, fingerprint: &str) -> ReadResult<Option<Note>> {
-        uuid(operation)?;
-        let Some(row) = self.builtin_value(&format!("reading.receipt.{operation}"))? else {
-            return Ok(None);
-        };
-        conflict(row.value["fingerprint"] == fingerprint)?;
-        Ok(Some(serde_json::from_value(row.value["note"].clone())?))
-    }
 }
 
 impl WritableNotebook {
@@ -124,62 +116,6 @@ impl WritableNotebook {
         self.view.db.execute("INSERT INTO extension_data(extension_id,key,value_json) VALUES(?,?,?) ON CONFLICT(extension_id,key) DO UPDATE SET value_json=excluded.value_json,revision=revision+1",params![NAMESPACE,key,raw])?;
         Ok(expected + 1)
     }
-    /// The receipt, body and optional notebook counter publish in the same transaction.
-    pub fn commit_reading(
-        &mut self,
-        request: &anynote_core::builtin::ReadingRequest,
-        fingerprint: &str,
-        body: &str,
-        state: Option<(i64, Value)>,
-    ) -> ReadResult<Note> {
-        let operation = request.operation().to_string();
-        if let Some(note) = self.view.builtin_receipt(&operation, fingerprint)? {
-            return Ok(note);
-        }
-        text_limit(body, 0, 2_000_000)?;
-        self.transaction(&operation, "builtin-reading", |book| {
-            let base = request.base();
-            input(
-                base.id().notebook().to_string() == book.read().metadata().id,
-                "阅读命令的笔记本不匹配",
-            )?;
-            let note = book.active(&base.id().note().to_string(), Some(base.revision()))?;
-            conflict(note.head_revision_id.as_deref() == Some(&base.head().to_string()))?;
-            input(
-                note.node.note_type == Some(NoteType::Markdown),
-                "仅支持 Markdown 笔记",
-            )?;
-            let saved = if matches!(
-                request.command(),
-                anynote_core::builtin::ReadingCommand::CreateRecord
-            ) {
-                let input = CreateNode::note("阅读记录", body);
-                book.validate_create(&input, &[])?;
-                book.create_inside(&uuid::Uuid::new_v4().to_string(), &input, &[])?
-            } else if body == note.body {
-                note
-            } else {
-                book.save_inside(
-                    &note,
-                    &NotePatch {
-                        body: Some(body.into()),
-                        ..Default::default()
-                    },
-                    &[],
-                    "builtin-reading",
-                )?
-            };
-            if let Some((revision, value)) = &state {
-                book.put_builtin("reading.session", *revision, value)?;
-            }
-            book.put_builtin(
-                &format!("reading.receipt.{operation}"),
-                0,
-                &serde_json::json!({"fingerprint":fingerprint,"note":saved}),
-            )?;
-            Ok(saved)
-        })
-    }
     pub fn import_builtin_state(&mut self, key: &str, value: &Value) -> ReadResult<()> {
         input(
             matches!(key, "reading.session" | "notebook.preferences"),
@@ -195,8 +131,6 @@ impl WritableNotebook {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use anynote_core::{builtin::*, document_session::*};
-    use uuid::Uuid;
     #[test]
     fn unconverted_legacy_state_cannot_be_replaced_by_defaults() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/rm20");
@@ -246,32 +180,5 @@ mod tests {
             .unwrap()
             .wait()
             .unwrap();
-    }
-    #[test]
-    fn receipt_failure_rolls_back_body_counter_history_and_sequence() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/rm20");
-        std::fs::create_dir_all(&root).unwrap();
-        let dir = tempfile::tempdir_in(root.canonicalize().unwrap()).unwrap();
-        let queue = WriteQueue::open(dir.path(), 1).unwrap();
-        queue.submit(|catalog| {
-            let id = catalog.create_notebook("Atomic")?.id;
-            let book = catalog.notebook(&id)?;
-            let note = book.create_node(&CreateNode::note("Note", "before"), &[])?;
-            let snapshot = DocumentSnapshot::new(DocumentId::new(Uuid::parse_str(&id).unwrap(), Uuid::parse_str(&note.node.id).unwrap()), note.node.revision, Uuid::parse_str(note.head_revision_id.as_ref().unwrap()).unwrap(), DocumentContent::new("Note".into(), "before".into()));
-            let request = ReadingRequest::new(Uuid::new_v4(), snapshot, ReadingCommand::RecordSession);
-            let seq = book.read().metadata().content_seq;
-            book.view.db.execute_batch("CREATE TEMP TRIGGER fail_receipt BEFORE INSERT ON extension_data WHEN NEW.key LIKE 'reading.receipt.%' BEGIN SELECT RAISE(ABORT,'injected'); END;")?;
-            assert!(book.commit_reading(&request, "fingerprint", "after", Some((0, serde_json::json!({"visits":1})))).is_err());
-            assert_eq!(book.read().note(&note.node.id)?.body, "before");
-            assert!(book.read().builtin_value("reading.session")?.is_none());
-            assert!(book.read().builtin_receipt(&request.operation().to_string(), "fingerprint")?.is_none());
-            assert_eq!(book.read().history(&note.node.id)?.len(), 1);
-            assert_eq!(book.read().metadata().content_seq, seq);
-            book.view.db.execute_batch("DROP TRIGGER fail_receipt;")?;
-            let saved = book.commit_reading(&request, "fingerprint", "after", Some((0, serde_json::json!({"visits":1}))))?;
-            assert_eq!(saved.body, "after");
-            assert_eq!(book.read().builtin_value("reading.session")?.unwrap().value()["visits"], 1);
-            Ok(())
-        }).unwrap().wait().unwrap();
     }
 }

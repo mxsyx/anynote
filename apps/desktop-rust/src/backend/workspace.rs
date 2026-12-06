@@ -60,7 +60,7 @@ impl Backend {
                 Some(R::Done)
             }
             command => {
-                if self.reading_workers.len() >= MAX_ACTIVE_TASKS {
+                if self.document_workers.len() >= MAX_ACTIVE_TASKS {
                     return Err(ServiceError::new(ErrorCode::Busy));
                 }
                 if self.documents.is_none() {
@@ -82,7 +82,7 @@ impl Backend {
                     self.searches
                         .insert(request, (search.token, cancel.clone()));
                 }
-                self.reading_workers.insert(
+                self.document_workers.insert(
                     request,
                     tokio::spawn(async move {
                         let result = async {
@@ -214,7 +214,7 @@ impl Backend {
                         }
                         .await
                         .map(Reply::Workspace);
-                        let _ = input.send(Input::ReadingFinished(request, result)).await;
+                        let _ = input.send(Input::DocumentFinished(request, result)).await;
                     }),
                 );
                 None

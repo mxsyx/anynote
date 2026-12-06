@@ -247,7 +247,6 @@ pub enum Command {
     },
     Asset(crate::asset::AssetCommand),
     Image(crate::image::ImageCommand),
-    RunReading(crate::builtin::ReadingRequest),
     GetNotebookPreferences {
         notebook: Uuid,
     },
@@ -343,7 +342,6 @@ pub enum Reply {
     VideoMetadata(crate::video::Metadata),
     Asset(crate::asset::AssetReply),
     Image(crate::image::ImageReply),
-    Reading(crate::document_session::DocumentSnapshot),
     NotebookPreferences {
         revision: i64,
         preferences: crate::builtin::NotebookPreferences,

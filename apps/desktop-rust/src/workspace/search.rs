@@ -220,7 +220,8 @@ impl Workspace {
             let closed = closed.clone();
             dialog
                 .centered()
-                .w(window.rem_size() * 48.75)
+                .w((window.rem_size() * 58.)
+                    .min(window.viewport_size().width - window.rem_size() * 4.))
                 .p_0()
                 .close_button(false)
                 .rounded(cx.theme().radius_lg * 2.)
@@ -299,8 +300,8 @@ impl Workspace {
         } else {
             format!("{} 个结果", self.hits.len())
         };
-        let height = (window.rem_size() * 35.625)
-            .min(window.viewport_size().height - window.rem_size() * 4.);
+        let height =
+            (window.rem_size() * 40.).min(window.viewport_size().height - window.rem_size() * 4.);
         div()
             .id("workspace-search-panel")
             .key_context("NoteSearch")

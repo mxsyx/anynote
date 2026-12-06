@@ -17,7 +17,6 @@ impl Workspace {
             .unwrap_or_else(|| "笔记本".into());
         Button::new("workspace-notebooks")
             .track_focus(&self.notebook_focus)
-            .small()
             .ghost()
             .icon(IconName::BookOpen)
             .accessibility_label(format!("切换笔记本：{title}"))
@@ -156,7 +155,7 @@ impl Workspace {
             .flex()
             .items_center()
             .flex_shrink_0()
-            .h_10()
+            .h_12()
             .px_3()
             .gap_3()
             .border_b_1()
@@ -176,7 +175,6 @@ impl Workspace {
             .child(
                 Button::new("workspace-search")
                     .focus_ring(false)
-                    .small()
                     .outline()
                     .bg(cx.theme().muted)
                     .min_w_0()
@@ -1180,10 +1178,36 @@ impl Render for Workspace {
                     );
                 }
             }))
-            .when(!cfg!(target_os = "macos"), |view| {
-                view.child(div().h_8().flex_shrink_0().child(self.menu.clone()))
-            })
             .child(self.toolbar(window, cx))
+            .when(!self.status.is_empty() && !self.busy, |view| {
+                view.child(
+                    div()
+                        .id("workspace-status")
+                        .test_support()
+                        .role(Role::Status)
+                        .aria_label(self.status.clone())
+                        .flex()
+                        .flex_shrink_0()
+                        .gap_2()
+                        .px_3()
+                        .py_1()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(self.status.clone())
+                        .when(self.operation.is_some(), |view| {
+                            view.child(
+                                Button::new("workspace-retry")
+                                    .focus_ring(false)
+                                    .label("重试操作")
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        if let Some(command) = this.operation.clone() {
+                                            this.mutate(command, window, cx);
+                                        }
+                                    })),
+                            )
+                        }),
+                )
+            })
             .child(
                 div()
                     .flex_1()
@@ -1210,36 +1234,6 @@ impl Render for Workspace {
                                     .child(self.reading(window, cx)),
                             )
                             .into_any_element()
-                    }),
-            )
-            .child(
-                div()
-                    .id("workspace-status")
-                    .test_support()
-                    .role(Role::Status)
-                    .aria_label(self.status.clone())
-                    .flex()
-                    .flex_shrink_0()
-                    .gap_2()
-                    .px_3()
-                    .py_1()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child(self.status.clone())
-                    .when(self.status.is_empty() && self.operation.is_none(), |view| {
-                        view.h_0().py_0().overflow_hidden()
-                    })
-                    .when(self.operation.is_some() && !self.busy, |view| {
-                        view.child(
-                            Button::new("workspace-retry")
-                                .focus_ring(false)
-                                .label("重试操作")
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    if let Some(command) = this.operation.clone() {
-                                        this.mutate(command, window, cx);
-                                    }
-                                })),
-                        )
                     }),
             )
     }

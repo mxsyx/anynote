@@ -4,7 +4,7 @@ use anynote_editor::model::BlockId;
 
 impl DocumentEditor {
     pub(super) fn insert_board(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.state.save.is_none() || self.is_composing() || self.source_composing(window, cx) {
+        if self.state.save.is_none() || self.is_composing() {
             self.error = Some("请先打开笔记并完成当前输入".into());
             cx.notify();
             return;
@@ -25,7 +25,6 @@ impl DocumentEditor {
         self.slash = None;
         let result = self.state.source_edit(range, &format!("\n\n{source}\n"));
         self.changed(result, window, cx);
-        self.sync_source(window, cx);
         if let Some(block) = self
             .state
             .editor
@@ -47,11 +46,7 @@ impl DocumentEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.state.save.is_none()
-            || self.board.is_some()
-            || self.builtin_running
-            || self.builtin_request.is_some()
-        {
+        if self.state.save.is_none() || self.board.is_some() {
             return;
         }
         self.board_pending = Some(block);
@@ -102,7 +97,6 @@ impl DocumentEditor {
                                 );
                             }
                             this.changed(result, window, cx);
-                            this.sync_source(window, cx);
                         } else {
                             this.error = Some("白板已保存；当前正文已变化，草稿已保留".into());
                             if let Some(save) = &mut this.state.save {

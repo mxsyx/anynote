@@ -51,9 +51,6 @@ fn app_settings_updates_preferences_switches_sections_and_restores_focus(cx: &mu
         assert!(cx.reduce_motion());
         w.click("settings-nav-editor", cx);
         w.render_frame(cx);
-        w.click("settings-word-count", cx);
-        w.render_frame(cx);
-        assert!(!view.read(cx).preferences.show_word_count);
         for page in ["general", "shortcuts", "backup", "about", "appearance"] {
             w.click(format!("settings-nav-{page}"), cx);
             w.render_frame(cx);

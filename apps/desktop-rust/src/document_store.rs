@@ -65,31 +65,6 @@ fn snapshot(book: Uuid, note: Note, reader: &ReadonlyNotebook) -> ServiceResult<
     .with_primary_pdf(primary_pdf))
 }
 impl DocumentStore {
-    pub(crate) fn reading_job(
-        &self,
-        request: anynote_core::builtin::ReadingRequest,
-    ) -> impl std::future::Future<Output = ServiceResult<Reply>> + Send + use<> {
-        let queue = self.queue.clone();
-        async move {
-            let book = request.base().id().notebook();
-            let note =
-                anynote_services::builtin::execute(&queue, request, &Default::default()).await?;
-            let ticket = queue
-                .submit(move |catalog| {
-                    Ok(snapshot(
-                        book,
-                        note,
-                        catalog.notebook(&book.to_string())?.read(),
-                    ))
-                })
-                .map_err(storage)?;
-            tokio::task::spawn_blocking(move || ticket.wait())
-                .await
-                .map_err(|_| ServiceError::new(ErrorCode::Storage))?
-                .map_err(storage)?
-                .map(Reply::Reading)
-        }
-    }
     pub(crate) fn open(directory: &Path) -> ServiceResult<Self> {
         let root = directory.join("workspace");
         std::fs::create_dir_all(&root).map_err(|_| ServiceError::new(ErrorCode::Storage))?;
@@ -117,9 +92,6 @@ impl DocumentStore {
                 .execute(command, &self.queue)
                 .await
                 .map(Reply::Image);
-        }
-        if let Command::RunReading(request) = command {
-            return self.reading_job(request).await;
         }
         let command = if matches!(command, Command::OpenLastDocument) {
             let bytes = state

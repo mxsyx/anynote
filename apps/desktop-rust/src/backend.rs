@@ -21,7 +21,7 @@ enum Input {
     ManagementTick,
     ManagementProgress(Uuid, anynote_core::management::Report),
     ManagementFinished(Uuid, anynote_services::management::Outcome),
-    ReadingFinished(u64, ServiceResult<Reply>),
+    DocumentFinished(u64, ServiceResult<Reply>),
 }
 struct Backend {
     epoch: Uuid,
@@ -36,7 +36,7 @@ struct Backend {
     diagnostics: Diagnostics,
     resources: Resources,
     workers: HashMap<Uuid, tokio::task::JoinHandle<()>>,
-    reading_workers: HashMap<u64, tokio::task::JoinHandle<()>>,
+    document_workers: HashMap<u64, tokio::task::JoinHandle<()>>,
     video_requests: std::collections::HashSet<u64>,
     waits: HashMap<u64, Uuid>,
     input: async_channel::Sender<Input>,
@@ -83,44 +83,20 @@ impl Backend {
                 return self.workspace_command(request.id(), command.clone()).await;
             }
             Command::VideoMetadata { card } => {
-                if self.reading_workers.len() >= MAX_ACTIVE_TASKS {
+                if self.document_workers.len() >= MAX_ACTIVE_TASKS {
                     return Err(ServiceError::new(ErrorCode::Busy));
                 }
                 self.video_requests.insert(request.id());
                 let card = card.clone();
                 let id = request.id();
                 let input = self.input.clone();
-                self.reading_workers.insert(
+                self.document_workers.insert(
                     id,
                     tokio::spawn(async move {
                         let result = anynote_services::video::fetch(&card, &Default::default())
                             .await
                             .map(Reply::VideoMetadata);
-                        let _ = input.send(Input::ReadingFinished(id, result)).await;
-                    }),
-                );
-                return Ok(None);
-            }
-            Command::RunReading(reading) => {
-                if self.reading_workers.len() >= MAX_ACTIVE_TASKS {
-                    return Err(ServiceError::new(ErrorCode::Busy));
-                }
-                if self.documents.is_none() {
-                    self.documents =
-                        Some(crate::document_store::DocumentStore::open(&self.directory)?);
-                }
-                let job = self
-                    .documents
-                    .as_ref()
-                    .unwrap()
-                    .reading_job(reading.clone());
-                let id = request.id();
-                let input = self.input.clone();
-                self.reading_workers.insert(
-                    id,
-                    tokio::spawn(async move {
-                        let result = job.await;
-                        let _ = input.send(Input::ReadingFinished(id, result)).await;
+                        let _ = input.send(Input::DocumentFinished(id, result)).await;
                     }),
                 );
                 return Ok(None);
@@ -196,7 +172,7 @@ impl Backend {
                     cancel.store(true, std::sync::atomic::Ordering::Release);
                 }
                 if self.video_requests.remove(request_id)
-                    && let Some(worker) = self.reading_workers.remove(request_id)
+                    && let Some(worker) = self.document_workers.remove(request_id)
                 {
                     worker.abort();
                 }
@@ -244,7 +220,7 @@ impl Backend {
                 Reply::Ack
             }
             Command::Shutdown => {
-                if !self.reading_workers.is_empty() {
+                if !self.document_workers.is_empty() {
                     return Err(ServiceError::new(ErrorCode::Busy));
                 }
                 if !self.management_active.is_empty() {
@@ -337,8 +313,8 @@ impl Backend {
                         self.publish(task).await?;
                     }
                 }
-                Input::ReadingFinished(id, result) => {
-                    self.reading_workers.remove(&id);
+                Input::DocumentFinished(id, result) => {
+                    self.document_workers.remove(&id);
                     self.searches.remove(&id);
                     self.video_requests.remove(&id);
                     self.respond(id, result).await?;
@@ -464,7 +440,7 @@ pub fn run(directory: &Path) -> ServiceResult<()> {
         diagnostics,
         resources: Resources::default(),
         workers: HashMap::new(),
-        reading_workers: HashMap::new(),
+        document_workers: HashMap::new(),
         video_requests: Default::default(),
         waits: HashMap::new(),
         input,
@@ -474,7 +450,7 @@ pub fn run(directory: &Path) -> ServiceResult<()> {
     for (_, worker) in backend.workers.drain() {
         worker.abort();
     }
-    for (_, worker) in backend.reading_workers.drain() {
+    for (_, worker) in backend.document_workers.drain() {
         worker.abort();
     }
     backend.input.close();

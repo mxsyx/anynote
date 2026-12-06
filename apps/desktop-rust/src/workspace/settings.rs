@@ -123,7 +123,7 @@ impl SettingsView {
         });
         fonts.sort();
         fonts.dedup();
-        fonts.insert(0, "系统默认".into());
+        fonts.insert(0, "默认".into());
         for font in [&prefs.ui_font, &prefs.body_font] {
             if !font.is_empty() && !fonts.contains(font) {
                 fonts.push(font.clone());
@@ -131,7 +131,7 @@ impl SettingsView {
         }
         let font_label = |font: &str| {
             if font.is_empty() {
-                "系统默认".to_owned()
+                "默认".to_owned()
             } else {
                 font.to_owned()
             }
@@ -185,14 +185,14 @@ impl SettingsView {
                             }
                         }
                         Choice::UiFont => {
-                            prefs.ui_font = if value == "系统默认" {
+                            prefs.ui_font = if value == "默认" {
                                 String::new()
                             } else {
                                 value.clone()
                             }
                         }
                         Choice::BodyFont => {
-                            prefs.body_font = if value == "系统默认" {
+                            prefs.body_font = if value == "默认" {
                                 String::new()
                             } else {
                                 value.clone()
@@ -485,16 +485,6 @@ impl SettingsView {
                         .focus_ring(false)
                         .disabled(true)
                         .accessibility_label("拼写检查（暂不支持）"),
-                ))
-                .child(Self::row(
-                    "显示字数",
-                    Switch::new("settings-word-count")
-                        .focus_ring(false)
-                        .checked(prefs.show_word_count)
-                        .accessibility_label("显示字数")
-                        .on_change(cx.listener(|this, checked, w, cx| {
-                            this.change(w, cx, |p| p.show_word_count = *checked)
-                        })),
                 ))
                 .child(Self::row(
                     "Markdown 快捷输入",
