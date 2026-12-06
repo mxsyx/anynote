@@ -1,7 +1,8 @@
 //! GPUI management views consume the backend's task history and typed reports.
-use gpui_kit::component::FocusableExt;
+mod confirmation;
 mod forms;
 mod render;
+mod targets;
 use crate::{
     backend_client::{BackendClient, Response},
     backend_session::BackendSession,
@@ -13,7 +14,6 @@ use gpui_kit::{
     component::{
         WindowExt,
         button::{Button, ButtonVariants},
-        dialog::{DialogAction, DialogClose, DialogFooter},
     },
 };
 use std::time::Duration;
@@ -34,40 +34,47 @@ pub fn install_actions(cx: &mut App) {
     });
 }
 pub fn open(cx: &mut App) -> gpui_kit::Result<()> {
-    open_page(Page::Tasks, cx)
-}
-pub(crate) fn open_page(page: Page, cx: &mut App) -> gpui_kit::Result<()> {
-    let (window, _) = gpui_kit::open_window(
-        gpui_kit::WindowOptions {
-            // Physical native window bounds; all content uses rem layout.
-            window_bounds: Some(gpui_kit::WindowBounds::Windowed(
-                gpui_kit::Bounds::centered(
-                    None,
-                    gpui_kit::size(gpui_kit::px(1000.), gpui_kit::px(760.)),
-                    cx,
-                ),
-            )),
-            window_min_size: Some(gpui_kit::size(gpui_kit::px(640.), gpui_kit::px(480.))),
-            titlebar: Some(gpui_kit::TitlebarOptions {
-                title: Some("Anynote · 备份与管理".into()),
-                ..Default::default()
-            }),
-            ..Default::default()
-        },
-        cx,
-        |window, cx| {
-            cx.new(|cx| {
-                let mut view = ManagementView::new(window, cx);
-                view.page = page;
-                view
-            })
-        },
-    )?;
-    window.update(cx, |_, window, cx| {
-        window.activate_window();
-        cx.activate(true);
-    })?;
+    if let Some(window) = cx.active_window() {
+        window.update(cx, |_, window, cx| {
+            open_dialog(window, cx);
+        })?;
+    }
     Ok(())
+}
+pub fn open_dialog(window: &mut Window, cx: &mut App) {
+    open_page(Page::Local, window, cx);
+}
+pub(crate) fn open_page(page: Page, window: &mut Window, cx: &mut App) {
+    if window.has_active_dialog(cx) {
+        return;
+    }
+    let view = cx.new(|cx| {
+        let mut view = ManagementView::new(window, cx);
+        view.page = page;
+        view
+    });
+    window.open_dialog(cx, move |dialog, window, cx| {
+        let compact = view.read(cx).form.is_some() || view.read(cx).confirmation.is_some();
+        let cancel = view.clone();
+        let submit = view.clone();
+        dialog
+            .centered()
+            .width(window.rem_size() * if compact { 35. } else { 60. })
+            .p_0()
+            .gap_0()
+            .close_button(false)
+            .overlay_closable(false)
+            .entrance(gpui_kit::component::dialog::DialogEntrance::None)
+            .on_cancel(move |_, window, cx| cancel.update(cx, |view, cx| !view.back(window, cx)))
+            .on_ok(move |_, window, cx| {
+                submit.update(cx, |view, cx| view.submit_surface(window, cx));
+                false
+            })
+            .content({
+                let view = view.clone();
+                move |content, _, _| content.p_0().gap_0().child(view.clone())
+            })
+    });
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Page {
@@ -93,6 +100,11 @@ pub struct ManagementView {
     task_page: usize,
     report_page: usize,
     action_page: usize,
+    selected_target: Option<String>,
+    restore_source: targets::RestoreSource,
+    form: Option<Entity<forms::Form>>,
+    confirmation: Option<confirmation::Confirmation>,
+    return_focus: Option<FocusHandle>,
     _poll: gpui_kit::Task<()>,
 }
 impl ManagementView {
@@ -101,7 +113,6 @@ impl ManagementView {
             .try_global::<BackendSession>()
             .map(|s| s.client().clone());
         let focus = cx.focus_handle();
-        window.focus(&focus, cx);
         let poll = cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -119,7 +130,7 @@ impl ManagementView {
             client,
             focus,
             triggers: Default::default(),
-            page: Page::Tasks,
+            page: Page::Local,
             jobs: vec![],
             tasks: vec![],
             overview: Report::default(),
@@ -131,6 +142,11 @@ impl ManagementView {
             task_page: 0,
             report_page: 0,
             action_page: 0,
+            selected_target: None,
+            restore_source: targets::RestoreSource::Local,
+            form: None,
+            confirmation: None,
+            return_focus: None,
             _poll: poll,
         };
         view.start(Operation::Overview, false, window, cx);
@@ -166,7 +182,7 @@ impl ManagementView {
             } else {
                 None
             };
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.polling = false;
                 match jobs {
                     Ok(Reply::Management(ManagementReply::Jobs(jobs))) => {
@@ -178,6 +194,11 @@ impl ManagementView {
                         }
                         let refresh_overview = jobs.iter().any(|job| {
                             !job.task().status().is_active()
+                                && (this.selected == Some(job.task().id())
+                                    || this
+                                        .jobs
+                                        .iter()
+                                        .any(|old| old.task().id() == job.task().id()))
                                 && this
                                     .jobs
                                     .iter()
@@ -187,7 +208,9 @@ impl ManagementView {
                                     || matches!(
                                         job.operation(),
                                         Some(
-                                            Operation::AddLocal { .. }
+                                            Operation::LocalBackup { .. }
+                                                | Operation::CloudBackup { .. }
+                                                | Operation::AddLocal { .. }
                                                 | Operation::ConnectLocal { .. }
                                                 | Operation::AddCloud { .. }
                                                 | Operation::SetPaused { .. }
@@ -233,6 +256,12 @@ impl ManagementView {
                 }
                 if let Some(Ok(Reply::Diagnostics(diag))) = diag {
                     this.diagnostics = Some(diag);
+                }
+                if this.selected_target.is_none()
+                    && this.page == Page::Local
+                    && let Some(choice) = this.current_target().cloned()
+                {
+                    this.browse(choice, window, cx);
                 }
                 cx.notify();
             });
@@ -301,37 +330,15 @@ impl ManagementView {
             self.pick_restore(operation, window, cx);
             return;
         }
-        if let Some(description) = operation.confirmation() {
-            let title = operation.title();
-            let owner = cx.weak_entity();
-            window.open_dialog(cx, move |dialog, _, _| {
-                let owner = owner.clone();
-                let operation = operation.clone();
-                dialog
-                    .title(title)
-                    .child(description.clone())
-                    .footer(
-                        DialogFooter::new()
-                            .child(
-                                DialogClose::new()
-                                    .trigger(|button| button.focus_ring(false).label("取消")),
-                            )
-                            .child(
-                                DialogAction::new().child(
-                                    Button::new("management-confirm")
-                                        .focus_ring(false)
-                                        .primary()
-                                        .label(title),
-                                ),
-                            ),
-                    )
-                    .on_ok(move |_, window, cx| {
-                        let _ = owner.update(cx, |this, cx| {
-                            this.start(operation.clone(), true, window, cx)
-                        });
-                        true
-                    })
-            });
+        if operation.confirmation().is_some() {
+            self.return_focus = window.focused(cx);
+            self.confirmation = Some(confirmation::Confirmation::new(
+                operation,
+                &self.jobs,
+                self.selected,
+            ));
+            self.focus.focus(window, cx);
+            cx.notify();
         } else {
             self.start(operation, false, window, cx);
         }

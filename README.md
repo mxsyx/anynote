@@ -1,8 +1,6 @@
 # Anynote
 
-本地优先的个人笔记应用，桌面使用 Rust + GPUI Kit。浏览器采集扩展与 Cloudflare Worker 保留 TypeScript/JavaScript。
-
-Rust 桌面已有笔记、编辑、媒体、搜索、备份与恢复实现，当前仍是开发候选版本。编辑器、白板、退出保存及数据接管尚有未完成项，逐项状态以 [TODO](TODO.md#p0) 为准。旧桌面运行链已移除；不要把候选包用于接管日常资料。
+本地优先的个人笔记应用，桌面使用 Rust + GPUI Kit. 浏览器采集扩展与 Cloudflare Worker 使用 TypeScript.
 
 ## 开发
 
@@ -33,7 +31,7 @@ PDF 预览使用系统 WebView，GPUI/真实窗口测试需相应平台环境；
 
 ## 数据与能力
 
-Notebook 使用 schema v5 SQLite 与不可变附件；正文、历史、回收站、批注及既有扩展业务数据按 [兼容契约](docs/design/RUST-DATA-COMPATIBILITY.md) 保全。Rust 当前使用隔离状态目录，正式接管与最新数据回退由 [F007](TODO.md#f007) 控制。
+Notebook 使用 schema v5 SQLite 与不可变附件；当前正文、回收站、批注及既有扩展业务数据按 [兼容契约](docs/design/RUST-DATA-COMPATIBILITY.md) 保全。Rust 当前使用隔离状态目录，正式接管与最新数据回退由 [F007](TODO.md#f007) 控制。
 
 已知插件业务迁为 [内置业务范围](docs/design/RUST-MIGRATION-INVENTORY.md)，新桌面不提供通用插件加载、SDK 分发或 QuickJS 宿主。保留 `extension_data` 等数据字段不等于保留插件机制，也不能因字段名称删除用户数据。旧机制的文档仅用于迁移核对。
 

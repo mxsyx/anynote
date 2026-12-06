@@ -8,103 +8,88 @@ impl Workspace {
             return div().into_any_element();
         };
         let editor = self.editor.as_ref().map(|editor| editor.read(cx));
-        let active_heading = editor.and_then(|editor| {
-            self.revision
-                .is_none()
-                .then(|| editor.active_heading())
-                .flatten()
-        });
+        let active_heading = editor.and_then(|editor| editor.active_heading());
         let mut outline = div().flex().flex_col().gap_1();
-        if self.revision.is_some() {
-            outline = outline.child(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().muted_foreground)
-                    .child("返回当前版本后可查看大纲"),
-            );
-        } else {
-            outline = outline.child(
-                Button::new("workspace-outline-title")
-                    .focus_ring(false)
-                    .small()
-                    .ghost()
-                    .w_full()
-                    .justify_start()
-                    .selected(active_heading.is_none())
-                    .accessibility_label("定位文档开头")
-                    .disabled(editor.is_some_and(|editor| editor.is_composing()))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_left()
-                            .text_xs()
-                            .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(snapshot.content().title().to_owned()),
-                    )
-                    .when(active_heading.is_none(), |button| {
-                        button.child(div().size_1p5().rounded_full().bg(cx.theme().primary))
-                    })
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        if let Some(editor) = &this.editor {
-                            editor.update(cx, |editor, cx| editor.focus_start(window, cx));
-                        }
-                    })),
-            );
-            if let Some(editor) = editor {
-                let base_level = editor
-                    .headings()
-                    .map(|(_, level, _)| level)
-                    .min()
-                    .unwrap_or(1);
-                for (key, level, title) in editor.headings() {
-                    let active = active_heading == Some(key);
-                    outline = outline.child(
-                        Button::new(("outline-heading", key))
-                            .focus_ring(false)
-                            .small()
-                            .ghost()
-                            .w_full()
-                            .justify_start()
-                            .selected(active)
-                            .disabled(editor.is_composing())
-                            .accessibility_label(format!("定位标题：{title}"))
-                            .tooltip(title.to_owned())
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_left()
-                                    .text_xs()
-                                    .truncate()
-                                    .font_weight(if active {
-                                        FontWeight::SEMIBOLD
-                                    } else {
-                                        FontWeight::NORMAL
-                                    })
-                                    .text_color(if active {
-                                        cx.theme().primary
-                                    } else {
-                                        cx.theme().muted_foreground
-                                    })
-                                    .pl(rems(
-                                        0.75 + f32::from(level.saturating_sub(base_level)) * 0.75,
-                                    ))
-                                    .child(title.to_owned()),
-                            )
-                            .when(active, |button| {
-                                button.child(div().size_1p5().rounded_full().bg(cx.theme().primary))
-                            })
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                if let Some(editor) = &this.editor {
-                                    editor.update(cx, |editor, cx| {
-                                        editor.focus_heading(key, window, cx)
-                                    });
-                                }
-                            })),
-                    );
-                }
+        outline = outline.child(
+            Button::new("workspace-outline-title")
+                .focus_ring(false)
+                .small()
+                .ghost()
+                .w_full()
+                .justify_start()
+                .selected(active_heading.is_none())
+                .accessibility_label("定位文档开头")
+                .disabled(editor.is_some_and(|editor| editor.is_composing()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_left()
+                        .text_xs()
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(snapshot.content().title().to_owned()),
+                )
+                .when(active_heading.is_none(), |button| {
+                    button.child(div().size_1p5().rounded_full().bg(cx.theme().primary))
+                })
+                .on_click(cx.listener(|this, _, window, cx| {
+                    if let Some(editor) = &this.editor {
+                        editor.update(cx, |editor, cx| editor.focus_start(window, cx));
+                    }
+                })),
+        );
+        if let Some(editor) = editor {
+            let base_level = editor
+                .headings()
+                .map(|(_, level, _)| level)
+                .min()
+                .unwrap_or(1);
+            for (key, level, title) in editor.headings() {
+                let active = active_heading == Some(key);
+                outline = outline.child(
+                    Button::new(("outline-heading", key))
+                        .focus_ring(false)
+                        .small()
+                        .ghost()
+                        .w_full()
+                        .justify_start()
+                        .selected(active)
+                        .disabled(editor.is_composing())
+                        .accessibility_label(format!("定位标题：{title}"))
+                        .tooltip(title.to_owned())
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_left()
+                                .text_xs()
+                                .truncate()
+                                .font_weight(if active {
+                                    FontWeight::SEMIBOLD
+                                } else {
+                                    FontWeight::NORMAL
+                                })
+                                .text_color(if active {
+                                    cx.theme().primary
+                                } else {
+                                    cx.theme().muted_foreground
+                                })
+                                .pl(rems(
+                                    0.75 + f32::from(level.saturating_sub(base_level)) * 0.75,
+                                ))
+                                .child(title.to_owned()),
+                        )
+                        .when(active, |button| {
+                            button.child(div().size_1p5().rounded_full().bg(cx.theme().primary))
+                        })
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if let Some(editor) = &this.editor {
+                                editor
+                                    .update(cx, |editor, cx| editor.focus_heading(key, window, cx));
+                            }
+                        })),
+                );
             }
         }
         div()

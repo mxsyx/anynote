@@ -5,7 +5,6 @@ use serde_json::json;
 use std::{
     collections::HashSet,
     path::Path,
-    sync::LazyLock,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
@@ -46,7 +45,7 @@ pub(crate) fn validate_notebook_appearance(
     if let Some(color) = color {
         input(
             color.is_empty()
-                || (color.len() == 7
+                || (matches!(color.len(), 7 | 9)
                     && color.starts_with('#')
                     && color[1..].bytes().all(|b| b.is_ascii_hexdigit())),
             "笔记本颜色无效",
@@ -307,7 +306,7 @@ impl WritableNotebook {
                 NoteType::Pdf => "pdf",
             };
             book.view.db.execute("INSERT INTO notes(node_id,note_type,primary_resource_id,source_uri) VALUES(?,?,?,?)", params![id,kind,request.primary_resource_id,request.source_uri])?;
-            book.append_revision(id, &request.body, "user", None, resources, None)?;
+            book.append_revision(id, &request.body, "user", None, resources)?;
         }
         book.view.note(id)
     }
@@ -356,7 +355,6 @@ impl WritableNotebook {
                 actor,
                 note.head_revision_id.as_deref(),
                 resources,
-                None,
             )?;
         } else {
             self.index(id)?;
@@ -370,7 +368,6 @@ impl WritableNotebook {
         actor: &str,
         previous: Option<&str>,
         resources: &[ResourceWrite],
-        restore: Option<&str>,
     ) -> ReadResult<()> {
         let revision = new_id();
         self.view.db.execute(
@@ -381,16 +378,24 @@ impl WritableNotebook {
             "UPDATE notes SET head_revision_id=? WHERE node_id=?",
             params![revision, id],
         )?;
-        if let Some(old) = restore {
-            self.view.db.execute("INSERT INTO revision_resources SELECT ?,resource_id,asset_hash FROM revision_resources WHERE revision_id=?", params![revision,old])?;
-        } else {
-            let primary: Option<String> = self.view.db.query_row(
-                "SELECT primary_resource_id FROM notes WHERE node_id=?",
-                [id],
-                |r| r.get(0),
-            )?;
-            self.capture(&revision, body, primary.as_deref(), previous, resources)?;
-        }
+        let primary: Option<String> = self.view.db.query_row(
+            "SELECT primary_resource_id FROM notes WHERE node_id=?",
+            [id],
+            |r| r.get(0),
+        )?;
+        self.capture(&revision, body, primary.as_deref(), previous, resources)?;
+        self.view.db.execute(
+            "DELETE FROM extension_data WHERE extension_id='anynote.core.revision-meta' AND key IN (SELECT id FROM note_revisions WHERE note_id=? AND id<>?)",
+            params![id, revision],
+        )?;
+        self.view.db.execute(
+            "DELETE FROM revision_resources WHERE revision_id IN (SELECT id FROM note_revisions WHERE note_id=? AND id<>?)",
+            params![id, revision],
+        )?;
+        self.view.db.execute(
+            "DELETE FROM note_revisions WHERE note_id=? AND id<>?",
+            params![id, revision],
+        )?;
         self.record_revision(&revision, id)?;
         self.index(id)
     }
@@ -398,50 +403,6 @@ impl WritableNotebook {
         let node = self.view.note(id)?.node;
         self.view.db.execute("INSERT OR REPLACE INTO extension_data(extension_id,key,value_json) VALUES('anynote.core.revision-meta',?,?)", params![revision, json!({"noteId":id,"title":node.title}).to_string()])?;
         Ok(())
-    }
-    pub fn restore_revision(
-        &mut self,
-        id: &str,
-        expected: i64,
-        revision: &str,
-    ) -> ReadResult<Note> {
-        uuid(revision)?;
-        let note = self.active(id, Some(expected))?;
-        let body: String = self
-            .view
-            .db
-            .query_row(
-                "SELECT body FROM note_revisions WHERE id=? AND note_id=?",
-                [revision, id],
-                |r| r.get(0),
-            )
-            .optional()?
-            .ok_or_else(|| ReadError::new(ReadErrorKind::NotFound, "历史版本不存在"))?;
-        let meta: Option<String> = self.view.db.query_row("SELECT value_json FROM extension_data WHERE extension_id='anynote.core.revision-meta' AND key=?", [revision], |r| r.get(0)).optional()?;
-        let meta = meta
-            .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-            .filter(|v| read::valid_revision_metadata(v, id));
-        self.transaction(id, "restore-revision", |book| {
-            if let Some(meta) = meta {
-                book.view.db.execute(
-                    "UPDATE nodes SET title=? WHERE id=?",
-                    params![meta["title"].as_str(), id],
-                )?;
-            }
-            book.view.db.execute(
-                "UPDATE nodes SET revision=revision+1,updated_at=? WHERE id=?",
-                params![now()?, id],
-            )?;
-            book.append_revision(
-                id,
-                &body,
-                "restore",
-                note.head_revision_id.as_deref(),
-                &[],
-                Some(revision),
-            )?;
-            book.view.note(id)
-        })
     }
     pub fn move_node(&mut self, id: &str, parent: Option<&str>) -> ReadResult<Note> {
         self.active(id, None)?;
@@ -531,23 +492,6 @@ impl WritableNotebook {
         let db = &self.view.db;
         db.execute("DELETE FROM note_links WHERE source_note_id=?", [id])?;
         let source: String = db.query_row("SELECT r.body FROM notes t JOIN note_revisions r ON r.id=t.head_revision_id WHERE t.node_id=?",[id],|r|r.get(0)).optional()?.unwrap_or_default();
-        static LINKS: LazyLock<regex::Regex> = LazyLock::new(|| {
-            regex::Regex::new(
-                r"(?i)anynote://notebook/([a-f0-9-]{36})/note/([a-f0-9-]{36})(?:#([^\s)]*))?",
-            )
-            .unwrap()
-        });
-        for m in LINKS.captures_iter(&source) {
-            db.execute(
-                "INSERT OR IGNORE INTO note_links VALUES(?,?,?,?)",
-                params![
-                    id,
-                    &m[1],
-                    &m[2],
-                    m.get(3).map(|m| m.as_str()).filter(|s| !s.is_empty())
-                ],
-            )?;
-        }
         db.execute("DELETE FROM fts_notes WHERE note_id=?", [id])?;
         let node = self.view.note(id)?;
         if node.node.kind == NodeKind::Note && node.node.deleted_at.is_none() {

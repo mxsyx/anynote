@@ -100,17 +100,6 @@ impl Backend {
                                         .map_err(|_| ServiceError::new(ErrorCode::Storage))?
                                         .map_err(storage)
                                 }
-                                C::Backlinks { id } => {
-                                    let ticket = queue
-                                        .submit(move |catalog| {
-                                            anynote_services::workspace::backlinks(catalog, &id)
-                                        })
-                                        .map_err(storage)?;
-                                    tokio::task::spawn_blocking(move || ticket.wait())
-                                        .await
-                                        .map_err(|_| ServiceError::new(ErrorCode::Storage))?
-                                        .map_err(storage)
-                                }
                                 C::Transfer {
                                     id,
                                     expected,

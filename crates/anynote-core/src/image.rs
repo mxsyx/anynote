@@ -51,13 +51,6 @@ pub struct ImageAnnotation {
     pub body: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ImageRevision {
-    pub revision: Uuid,
-    pub hash: String,
-    pub created_at: i64,
-}
-#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", deny_unknown_fields, rename_all = "snake_case")]
 pub enum ImageCommand {
     BeginRead {
@@ -100,9 +93,6 @@ pub enum ImageCommand {
         scope: ImageScope,
         annotation: Uuid,
     },
-    Revisions {
-        scope: ImageScope,
-    },
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", deny_unknown_fields, rename_all = "snake_case")]
@@ -120,9 +110,6 @@ pub enum ImageReply {
     },
     Annotations {
         annotations: Vec<ImageAnnotation>,
-    },
-    Revisions {
-        revisions: Vec<ImageRevision>,
     },
     Ack,
 }

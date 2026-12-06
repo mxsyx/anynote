@@ -166,7 +166,31 @@ impl Manager<'_> {
         for t in &self.settings.local {
             let status = t.target.status(&crate::local_backup::NativeVolumes);
             report = report
-                .choice(Choice::new(&t.target.id, &t.name, ChoiceKind::LocalTarget))
+                .choice(
+                    Choice::new(&t.target.id, &t.name, ChoiceKind::LocalTarget).with_target(
+                        TargetDetails::new(
+                            t.target.path.display().to_string(),
+                            &status.message,
+                            t.paused,
+                            t.interval_minutes,
+                        )
+                        .with_notebooks(
+                            t.notebooks
+                                .iter()
+                                .map(|id| {
+                                    (
+                                        id.clone(),
+                                        books
+                                            .iter()
+                                            .find(|b| &b.id == id)
+                                            .map(|b| b.name.clone())
+                                            .unwrap_or_else(|| id.clone()),
+                                    )
+                                })
+                                .collect(),
+                        ),
+                    ),
+                )
                 .line(
                     &t.name,
                     format!(
@@ -211,7 +235,18 @@ impl Manager<'_> {
         }
         for t in &self.settings.cloud {
             report = report
-                .choice(Choice::new(&t.id, &t.name, ChoiceKind::CloudTarget))
+                .choice(
+                    Choice::new(&t.id, &t.name, ChoiceKind::CloudTarget).with_target(
+                        TargetDetails::new(
+                            &t.identity.endpoint,
+                            "已配置",
+                            t.paused,
+                            t.interval_minutes,
+                        )
+                        .with_connection(&t.identity.connection_id)
+                        .with_notebooks(vec![(t.identity.notebook_id.clone(), t.name.clone())]),
+                    ),
+                )
                 .line(
                     &t.name,
                     format!(

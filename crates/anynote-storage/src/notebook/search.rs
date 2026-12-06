@@ -118,17 +118,6 @@ pub struct SearchResponse {
     pub truncated: bool,
     pub searched: usize,
 }
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[non_exhaustive]
-pub struct Backlink {
-    pub id: String,
-    pub title: String,
-    pub updated_at: i64,
-    #[serde(rename = "notebookId")]
-    pub notebook_id: String,
-    #[serde(rename = "notebookName")]
-    pub notebook_name: String,
-}
 impl ReadonlyCatalog {
     /// Matches the existing between-notebook soft budget. Cancellation clears all partial hits.
     pub fn search(
@@ -146,9 +135,6 @@ impl ReadonlyCatalog {
         elapsed: impl Fn() -> Duration,
     ) -> ReadResult<SearchResponse> {
         search_catalog(self, request, cancelled, elapsed)
-    }
-    pub fn backlinks(&mut self, notebook_id: &str, note_id: &str) -> ReadResult<Vec<Backlink>> {
-        backlinks_catalog(self, notebook_id, note_id)
     }
 }
 trait SearchCatalog {
@@ -180,10 +166,6 @@ impl WriteCatalog {
         self.refresh_catalog()?;
         let started = Instant::now();
         search_catalog(self, request, cancelled, || started.elapsed())
-    }
-    pub fn backlinks(&mut self, notebook_id: &str, note_id: &str) -> ReadResult<Vec<Backlink>> {
-        self.refresh_catalog()?;
-        backlinks_catalog(self, notebook_id, note_id)
     }
 }
 fn search_catalog(
@@ -283,39 +265,6 @@ fn search_catalog(
     }
     Ok(response)
 }
-fn backlinks_catalog(
-    catalog: &mut impl SearchCatalog,
-    notebook_id: &str,
-    note_id: &str,
-) -> ReadResult<Vec<Backlink>> {
-    let target = catalog.reader(notebook_id)?.note(note_id)?;
-    if target.node.deleted_at.is_some() {
-        return Err(ReadError::new(ReadErrorKind::NotFound, "笔记已删除"));
-    }
-    let mut result = Vec::new();
-    for id in catalog
-        .entries()
-        .iter()
-        .map(|e| e.id.clone())
-        .collect::<Vec<_>>()
-    {
-        let Ok(book) = catalog.reader(&id) else {
-            continue;
-        };
-        for mut row in model::rows(
-            &book.db,
-            "SELECT n.id,n.title,n.updated_at FROM note_links l JOIN nodes n ON n.id=l.source_note_id WHERE l.target_notebook_id=? AND l.target_note_id=? AND n.deleted_at IS NULL",
-            [notebook_id, note_id],
-        )? {
-            row["notebookId"] = id.clone().into();
-            row["notebookName"] = book.metadata().name.clone().into();
-            result.push(serde_json::from_value::<Backlink>(row)?);
-        }
-    }
-    result.sort_by_key(|a| std::cmp::Reverse(a.updated_at));
-    Ok(result)
-}
-
 fn cancel_response(mut response: SearchResponse) -> SearchResponse {
     response.cancelled = true;
     response.truncated = false;

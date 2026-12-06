@@ -159,9 +159,32 @@ impl Projection {
                 });
             }
         }
-        // Markdown has no node for a new empty paragraph. Keep its source caret as
-        // a view-only leaf, including the landing place following the final atom.
-        for caret in [head, anchor] {
+        // Markdown omits empty paragraphs. Recover them from the same two-line
+        // separators used by structural editing, independently of the selection.
+        let mut blanks = std::collections::BTreeSet::new();
+        let mut gap_start = 0;
+        for next in document.blocks().iter().map(Some).chain([None]) {
+            let gap_end = next.map_or(document.source().len(), |block| block.span().start);
+            let gap = &document.source()[gap_start..gap_end];
+            if gap.trim().is_empty() {
+                if gap_start == 0 && (gap_end > 0 || next.is_none()) {
+                    blanks.insert(0);
+                }
+                let mut breaks = 0;
+                for (offset, ch) in gap.char_indices() {
+                    if ch == '\n' || (ch == '\r' && !gap[offset..].starts_with("\r\n")) {
+                        breaks += 1;
+                        let at = gap_start + offset + ch.len_utf8();
+                        if breaks % 2 == 0 && (at < gap_end || next.is_none()) {
+                            blanks.insert(at);
+                        }
+                    }
+                }
+            }
+            gap_start = next.map_or(gap_end, |block| block.span().end);
+        }
+        blanks.extend([head, anchor]);
+        for caret in blanks {
             let needs_blank = result.leaves.is_empty()
                 || !result
                     .leaves

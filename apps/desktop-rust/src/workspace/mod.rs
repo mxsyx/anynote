@@ -2,13 +2,15 @@
 mod commands;
 mod inspector;
 mod navigation;
-mod new_notebook;
+mod notebook_dialog;
 mod reading;
 mod render;
 mod search;
 mod settings;
+mod shortcuts;
 mod theme;
 mod trash;
+mod tree_edit;
 use crate::{
     backend_client::{BackendClient, Response},
     backend_session::BackendSession,
@@ -96,7 +98,7 @@ pub fn install_actions(cx: &mut App) {
     cx.on_action(|_: &NewBook, cx| in_workspace(cx, |this, w, cx| this.create_book(w, cx)));
     cx.on_action(|_: &NewNote, cx| in_workspace(cx, |this, w, cx| this.create_note(w, cx)));
     cx.on_action(|_: &NewFolder, cx| {
-        in_workspace(cx, |this, w, cx| this.name_dialog("folder", w, cx))
+        in_workspace(cx, |this, w, cx| this.create_folder_dialog(w, cx))
     });
     cx.on_action(|_: &OpenBook, cx| in_workspace(cx, |this, w, cx| this.pick(true, w, cx)));
     cx.on_action(|_: &Settings, cx| in_workspace(cx, |this, w, cx| this.settings(w, cx)));
@@ -120,8 +122,8 @@ pub fn install_actions(cx: &mut App) {
             ImportFiles,
             Some("AnyNoteWorkspace"),
         ),
-        KeyBinding::new(key("cmd-k", "ctrl-k"), SearchNotes, None),
         KeyBinding::new(key("cmd-p", "ctrl-p"), SearchNotes, None),
+        KeyBinding::new(key("cmd-k", "ctrl-k"), SearchNotes, None),
         KeyBinding::new(key("cmd-,", "ctrl-,"), Settings, None),
         KeyBinding::new(key("cmd-shift-o", "ctrl-shift-o"), ImportFiles, None),
         KeyBinding::new(key("cmd-r", "ctrl-r"), Refresh, None),
@@ -155,10 +157,13 @@ pub struct Workspace {
     focus: FocusHandle,
     notebook_focus: FocusHandle,
     sidebar_focus: FocusHandle,
+    backup_focus: FocusHandle,
     books: Vec<Book>,
     book: Option<Uuid>,
     nodes: Vec<Entry>,
     tree: Entity<TreeState>,
+    rename: Option<tree_edit::Rename>,
+    drop_target: Option<(Uuid, tree_edit::Placement)>,
     expanded: HashSet<String>,
     snapshot: Option<DocumentSnapshot>,
     editor: Option<Entity<DocumentEditor>>,
@@ -167,10 +172,6 @@ pub struct Workspace {
     pending_anchor: Option<String>,
     pending_position: Option<ReadingPosition>,
     reading_extensions: gpui_kit::component::text::MarkdownExtensions,
-    history: Vec<HistoryEntry>,
-    history_next: Option<usize>,
-    revision: Option<Uuid>,
-    backlinks: Vec<Entry>,
     query: Entity<InputState>,
     search_kind: Option<String>,
     show_search: bool,
@@ -228,10 +229,13 @@ impl Workspace {
             focus,
             notebook_focus: cx.focus_handle().tab_stop(true),
             sidebar_focus: cx.focus_handle().tab_stop(true),
+            backup_focus: cx.focus_handle().tab_stop(true),
             books: vec![],
             book: None,
             nodes: vec![],
             tree: tree.clone(),
+            rename: None,
+            drop_target: None,
             expanded: HashSet::new(),
             snapshot: None,
             editor: None,
@@ -240,10 +244,6 @@ impl Workspace {
             reader: cx.new(|cx| TextViewState::markdown("", cx)),
             pending_anchor: None,
             pending_position: None,
-            history: vec![],
-            history_next: None,
-            revision: None,
-            backlinks: vec![],
             query: query.clone(),
             search_kind: None,
             show_search: false,
@@ -417,6 +417,7 @@ impl Workspace {
                         if load_preferences {
                             this.preferences = preferences;
                             this.preferences_loaded = true;
+                            shortcuts::apply(&this.preferences, cx);
                             this.apply_theme(window, cx);
                         }
                         if this.book != selected {

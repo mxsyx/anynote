@@ -32,9 +32,7 @@ pub use assets::{AssetInfo, MAX_RANGE_BYTES, ResourceScope, VerifiedAsset};
 pub use catalog::{CatalogEntry, ReadonlyCatalog};
 pub use model::*;
 pub use read::ReadonlyNotebook;
-pub use search::{
-    Backlink, SearchHit, SearchLocation, SearchRequest, SearchResponse, SearchWarning,
-};
+pub use search::{SearchHit, SearchLocation, SearchRequest, SearchResponse, SearchWarning};
 
 pub const SCHEMA_V5: &str = include_str!("schema.sql");
 pub const BACKUP_REVISION_SQL: &str = include_str!("backup-revision.sql");

@@ -58,22 +58,6 @@ pub enum WorkspaceCommand {
         id: DocumentId,
         restore: bool,
     },
-    History {
-        id: DocumentId,
-        offset: usize,
-    },
-    Revision {
-        id: DocumentId,
-        revision: Uuid,
-    },
-    RestoreRevision {
-        id: DocumentId,
-        expected: i64,
-        revision: Uuid,
-    },
-    Backlinks {
-        id: DocumentId,
-    },
     Search(Search),
     CancelSearch {
         token: Uuid,
@@ -146,18 +130,6 @@ impl Entry {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[non_exhaustive]
-pub struct HistoryEntry {
-    pub id: Uuid,
-    pub created: i64,
-    pub actor: String,
-}
-impl HistoryEntry {
-    pub fn new(id: Uuid, created: i64, actor: String) -> Self {
-        Self { id, created, actor }
-    }
-}
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[non_exhaustive]
 pub struct Search {
     pub token: Uuid,
     pub query: String,
@@ -222,12 +194,6 @@ pub enum WorkspaceReply {
         next: Option<usize>,
     },
     Node(Entry),
-    History {
-        entries: Vec<HistoryEntry>,
-        next: Option<usize>,
-    },
-    Revision(String),
-    Backlinks(Vec<Entry>),
     Search {
         token: Uuid,
         hits: Vec<Hit>,
@@ -265,6 +231,7 @@ pub struct Preferences {
     pub wide_body: bool,
     pub reduce_motion: bool,
     pub restore_last_book: bool,
+    pub shortcuts: std::collections::BTreeMap<String, String>,
     pub active_book: Option<Uuid>,
     pub recent: Vec<DocumentId>,
     pub positions: Vec<ReadingPosition>,
@@ -280,6 +247,7 @@ impl Default for Preferences {
             wide_body: false,
             reduce_motion: false,
             restore_last_book: true,
+            shortcuts: Default::default(),
             active_book: None,
             recent: vec![],
             positions: vec![],
@@ -296,6 +264,15 @@ impl Preferences {
             && [&self.ui_font, &self.body_font]
                 .iter()
                 .all(|name| name.len() <= 256 && !name.chars().any(char::is_control))
+            && self.shortcuts.len() <= 7
+            && self.shortcuts.iter().all(|(command, key)| {
+                command.len() <= 64
+                    && key.len() <= 128
+                    && !command.chars().any(char::is_control)
+                    && !key.is_empty()
+                    && !key.chars().any(char::is_whitespace)
+                    && !key.chars().any(char::is_control)
+            })
             && self.recent.len() <= 100
             && self.positions.len() <= 100
             && self.positions.iter().all(|p| {

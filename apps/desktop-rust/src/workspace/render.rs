@@ -1,7 +1,7 @@
+use super::tree_edit::Placement;
 use super::*;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem};
-use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{FocusableExt, Icon};
 
 impl Workspace {
@@ -19,7 +19,7 @@ impl Workspace {
             .ghost()
             .h_8()
             .text_sm()
-            .child(super::new_notebook::notebook_icon(
+            .child(super::notebook_dialog::notebook_icon(
                 current.map_or("", |book| book.icon.as_str()),
                 current.map_or("", |book| book.color.as_str()),
                 cx,
@@ -90,9 +90,7 @@ impl Workspace {
                         PopupMenuItem::new("笔记本设置")
                             .icon(IconName::Settings)
                             .on_click(move |_, window, cx| {
-                                let _ = rename.update(cx, |this, cx| {
-                                    this.name_dialog("rename-book", window, cx)
-                                });
+                                let _ = rename.update(cx, |this, cx| this.edit_book(window, cx));
                             }),
                     );
                     let delete = owner.clone();
@@ -206,11 +204,13 @@ impl Workspace {
                                 div()
                                     .text_xs()
                                     .text_color(cx.theme().muted_foreground)
-                                    .child(if cfg!(target_os = "macos") {
-                                        "⌘K"
-                                    } else {
-                                        "Ctrl K"
-                                    }),
+                                    .when_some(
+                                        gpui_kit::component::kbd::Kbd::global_binding_for_action(
+                                            &SearchNotes,
+                                            window,
+                                        ),
+                                        |view, key| view.child(key.appearance(false)),
+                                    ),
                             )
                     })
                     .accessibility_label("搜索笔记")
@@ -266,7 +266,7 @@ impl Workspace {
                     )
                     .child(
                         Button::new("workspace-backup")
-                            .focus_ring(false)
+                            .track_focus(&self.backup_focus)
                             .small()
                             .size_8()
                             .p_0()
@@ -274,9 +274,10 @@ impl Workspace {
                             .child(Icon::new(IconName::Cloud).size(rems(18. / 16.)))
                             .accessibility_label("备份与恢复…")
                             .tooltip("备份与恢复…")
-                            .on_click(|_, _, cx| {
-                                let _ = crate::management::open(cx);
-                            }),
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.backup_focus.focus(window, cx);
+                                crate::management::open_dialog(window, cx);
+                            })),
                     )
                     .child(
                         Button::new("workspace-settings")
@@ -368,7 +369,7 @@ impl Workspace {
                     .accessibility_label(label)
                     .tooltip(label)
                     .child(crate::assets::toolbar_icon(IconName::BookOpenText))
-                    .disabled(self.busy || self.revision.is_some())
+                    .disabled(self.busy)
                     .on_click(cx.listener(|this, _, window, cx| this.open_reader(window, cx))),
             )
             .into_any_element()
@@ -413,7 +414,7 @@ impl Workspace {
                             .tooltip("新建目录…")
                             .disabled(self.busy)
                             .on_click(cx.listener(|this, _, window, cx| {
-                                this.name_dialog("folder", window, cx)
+                                this.create_folder_dialog(window, cx)
                             })),
                     )
                     .child(
@@ -444,6 +445,9 @@ impl Workspace {
                             let key = entry.item().id.clone();
                             let owner_open = owner.clone();
                             let owner_drop = owner.clone();
+                            let owner_drag_move = owner.clone();
+                            let owner_indicator = owner.clone();
+                            let owner_can_drop = owner.clone();
                             let owner_menu = owner.clone();
                             let node = owner.upgrade().and_then(|view| {
                                 view.read(cx)
@@ -459,44 +463,124 @@ impl Workspace {
                             let menu_key = key.clone();
                             let drag = node.clone();
                             let target = node.clone();
+                            let hover_target = node.clone();
+                            let can_drop_target = node.clone();
+                            let input = owner.upgrade().and_then(|view| {
+                                view.read(cx)
+                                    .rename
+                                    .as_ref()
+                                    .filter(|rename| rename.id == node.id)
+                                    .map(|rename| (rename.input.clone(), rename.saving))
+                            });
+                            let editing = input.is_some();
+                            let title = if let Some((input, saving)) = input {
+                                let owner = owner.clone();
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .capture_key_down(move |event, window, cx| {
+                                        if event.keystroke.key == "escape" {
+                                            let _ = owner.update(cx, |this, cx| {
+                                                let composing =
+                                                    this.rename.as_ref().is_some_and(|rename| {
+                                                        rename.input.update(cx, |input, cx| {
+                                                            input
+                                                                .marked_text_range(window, cx)
+                                                                .is_some()
+                                                        })
+                                                    });
+                                                if !composing {
+                                                    this.cancel_rename(window, cx);
+                                                    cx.stop_propagation();
+                                                }
+                                            });
+                                        }
+                                    })
+                                    .child(
+                                        Input::new(&input)
+                                            .id("workspace-rename")
+                                            .disabled(saving)
+                                            .aria_label("重命名")
+                                            .small()
+                                            .h_6()
+                                            .focus_ring(false),
+                                    )
+                                    .into_any_element()
+                            } else {
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(node.title.clone())
+                                    .into_any_element()
+                            };
                             let id = node.id.clone();
-                            let title = node.title.clone();
+                            let indicator_id = id.note();
                             div()
                                 .id(SharedString::from(format!("node-{}", id.note())))
                                 .test_support()
-                                .on_drag(DragNode(drag), |drag, _, _, cx| cx.new(|_| drag.clone()))
+                                .when(!editing, |view| {
+                                    view.on_drag(DragNode(drag), |drag, _, _, cx| {
+                                        cx.new(|_| drag.clone())
+                                    })
+                                })
+                                .on_drag_move(move |event: &DragMoveEvent<DragNode>, _, cx| {
+                                    let _ = owner_drag_move.update(cx, |this, cx| {
+                                        let placement = Placement::at(
+                                            hover_target.folder,
+                                            event.bounds,
+                                            event.event.position,
+                                        );
+                                        let next = (event.bounds.contains(&event.event.position)
+                                            && this
+                                                .drop_location(
+                                                    &event.drag(cx).0,
+                                                    &hover_target,
+                                                    placement,
+                                                )
+                                                .is_some())
+                                        .then_some((hover_target.id.note(), placement));
+                                        if (next.is_some()
+                                            || this.drop_target.is_some_and(|(id, _)| {
+                                                id == hover_target.id.note()
+                                            }))
+                                            && this.drop_target != next
+                                        {
+                                            this.drop_target = next;
+                                            cx.notify();
+                                        }
+                                    });
+                                })
+                                .can_drop(move |drag, _, cx| {
+                                    let Some(drag) = drag.downcast_ref::<DragNode>() else {
+                                        return false;
+                                    };
+                                    owner_can_drop.upgrade().is_some_and(|owner| {
+                                        let this = owner.read(cx);
+                                        this.drop_target.is_some_and(|(id, placement)| {
+                                            id == can_drop_target.id.note()
+                                                && this
+                                                    .drop_location(
+                                                        &drag.0,
+                                                        &can_drop_target,
+                                                        placement,
+                                                    )
+                                                    .is_some()
+                                        })
+                                    })
+                                })
                                 .on_drop(move |drag: &DragNode, window, cx| {
                                     let _ = owner_drop.update(cx, |this, cx| {
-                                        if drag.0.id.notebook() != target.id.notebook() {
-                                            return;
-                                        }
-                                        this.mutate(
-                                            WorkspaceCommand::Place {
-                                                id: drag.0.id.clone(),
-                                                expected: drag.0.revision,
-                                                parent: if target.folder {
-                                                    Some(target.id.note())
-                                                } else {
-                                                    target.parent
-                                                },
-                                                before: if target.folder {
-                                                    None
-                                                } else {
-                                                    Some(target.id.note())
-                                                },
-                                            },
-                                            window,
-                                            cx,
-                                        );
+                                        this.drop_node(&drag.0, &target, window, cx)
                                     });
                                 })
                                 .child(
                                     div()
                                         .id(SharedString::from(format!("open-{}", id.note())))
                                         .test_support()
-                                        .tooltip(move |window, cx| {
-                                            Tooltip::new(title.clone()).build(window, cx)
-                                        })
                                         .w_full()
                                         .h_7()
                                         .min_w_0()
@@ -517,6 +601,32 @@ impl Workspace {
                                                     view.border_color(cx.theme().border)
                                                 })
                                         })
+                                        .relative()
+                                        .child(
+                                            div()
+                                                .absolute()
+                                                .inset_0()
+                                                .rounded(cx.theme().radius)
+                                                .drag_over::<DragNode>(move |style, _, _, cx| {
+                                                let placement = owner_indicator
+                                                    .upgrade()
+                                                    .and_then(|owner| owner.read(cx).drop_target)
+                                                    .filter(|(target, _)| *target == indicator_id)
+                                                    .map(|(_, placement)| placement);
+                                                match placement {
+                                                    Some(Placement::Before) => style
+                                                        .border_t_2()
+                                                        .border_color(cx.theme().primary),
+                                                    Some(Placement::After) => style
+                                                        .border_b_2()
+                                                        .border_color(cx.theme().primary),
+                                                    Some(Placement::Inside) => style
+                                                        .border_1()
+                                                        .border_color(cx.theme().primary),
+                                                    None => style,
+                                                }
+                                            }),
+                                        )
                                         .pl(rems(0.5 + entry.depth() as f32 * 0.75))
                                         .child(div().w_3().flex_shrink_0().when(
                                             node.folder,
@@ -545,13 +655,7 @@ impl Workspace {
                                             })
                                             .size(rems(if node.folder { 1. } else { 14. / 16. })),
                                         )
-                                        .child(
-                                            div()
-                                                .flex_1()
-                                                .min_w_0()
-                                                .truncate()
-                                                .child(node.title.clone()),
-                                        )
+                                        .child(title)
                                         .when(row_state.is_selected() && !node.folder, |view| {
                                             view.child(
                                                 div()
@@ -562,6 +666,9 @@ impl Workspace {
                                             )
                                         })
                                         .on_click(move |_, window, cx| {
+                                            if editing {
+                                                return;
+                                            }
                                             let _ = owner_open.update(cx, |this, cx| {
                                                 if let Some(ix) = this.tree.read(cx).index_of(&key)
                                                 {
@@ -570,7 +677,7 @@ impl Workspace {
                                                     });
                                                 }
                                                 if !node.folder && !node.deleted {
-                                                    this.open_note(id.clone(), None, window, cx);
+                                                    this.rename_then_open(id.clone(), window, cx);
                                                 }
                                             });
                                         }),
@@ -587,7 +694,6 @@ impl Workspace {
                                         menu,
                                         Some(menu_node.clone()),
                                         owner_menu.clone(),
-                                        false,
                                     )
                                 })
                                 .into_any_element()
@@ -598,51 +704,18 @@ impl Workspace {
         );
         content.into_any_element()
     }
-    fn node_actions(&self, cx: &mut Context<Self>) -> AnyElement {
-        let selected = self.selected(cx);
-        let owner = cx.weak_entity();
-        let has_document = self.snapshot.is_some();
-        div()
-            .flex()
-            .flex_wrap()
-            .gap_1()
-            .child(
-                Button::new("workspace-node-actions")
-                    .focus_ring(false)
-                    .small()
-                    .size_8()
-                    .p_0()
-                    .ghost()
-                    .child(crate::assets::toolbar_icon(IconName::Ellipsis))
-                    .accessibility_label("笔记操作")
-                    .tooltip("更多文档选项")
-                    .disabled(selected.is_none() || self.busy)
-                    .dropdown_menu(move |menu, _, _| {
-                        Self::node_menu(menu, selected.clone(), owner.clone(), has_document)
-                    }),
-            )
-            .into_any_element()
-    }
-
     fn node_menu(
         mut menu: PopupMenu,
         selected: Option<Entry>,
         owner: WeakEntity<Self>,
-        has_document: bool,
     ) -> PopupMenu {
-        if has_document {
-            for (label, history) in [("版本历史", true), ("反向链接", false)] {
-                let owner = owner.clone();
-                menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                    let _ = owner.update(cx, |this, cx| this.details(history, window, cx));
-                }));
-            }
-            menu = menu.menu("关闭当前笔记", Box::new(CloseNote)).separator();
-        }
         if let Some(node) = &selected {
             let owner_rename = owner.clone();
+            let rename_id = node.id.clone();
             menu = menu.item(PopupMenuItem::new("重命名").on_click(move |_, window, cx| {
-                let _ = owner_rename.update(cx, |this, cx| this.name_dialog("rename", window, cx));
+                let _ = owner_rename.update(cx, |this, cx| {
+                    this.rename_node(rename_id.clone(), window, cx)
+                });
             }));
             let id = node.id.clone();
             let restore = node.deleted;
@@ -666,34 +739,20 @@ impl Workspace {
                     });
                 }),
             );
-            for (label, copy) in [("复制到笔记本", true), ("移动到笔记本", false)] {
-                let owner = owner.clone();
-                let node = node.clone();
-                menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                    let _ = owner.update(cx, |this, cx| {
-                        this.transfer_dialog(node.clone(), copy, window, cx)
-                    });
-                }));
-            }
             let owner_move = owner.clone();
             let node = node.clone();
             menu = menu.item(
-                PopupMenuItem::new("移动 / 排序").on_click(move |_, window, cx| {
-                    let _ = owner_move
-                        .update(cx, |this, cx| this.place_dialog(node.clone(), window, cx));
+                PopupMenuItem::new("移动到笔记本").on_click(move |_, window, cx| {
+                    let _ = owner_move.update(cx, |this, cx| {
+                        this.transfer_dialog(node.clone(), window, cx)
+                    });
                 }),
             );
         }
 
         menu
     }
-    fn transfer_dialog(
-        &mut self,
-        node: Entry,
-        copy: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn transfer_dialog(&mut self, node: Entry, window: &mut Window, cx: &mut Context<Self>) {
         let books = self
             .books
             .iter()
@@ -724,7 +783,7 @@ impl Workspace {
                                         expected: node.revision,
                                         target,
                                         parent: None,
-                                        copy,
+                                        copy: false,
                                         operation,
                                     },
                                     window,
@@ -734,101 +793,15 @@ impl Workspace {
                         }),
                 );
             }
-            dialog
-                .title(if copy {
-                    "复制到笔记本"
-                } else {
-                    "移动到笔记本"
-                })
-                .child(content)
-        });
-    }
-    fn place_dialog(&mut self, node: Entry, window: &mut Window, cx: &mut Context<Self>) {
-        let nodes = self
-            .nodes
-            .iter()
-            .filter(|n| n.id != node.id)
-            .cloned()
-            .collect::<Vec<_>>();
-        let owner = cx.weak_entity();
-        window.open_dialog(cx, move |dialog, _, _| {
-            let mut content = div().id("place-targets").max_h_96().overflow_y_scrollbar();
-            let root_owner = owner.clone();
-            let root = node.clone();
-            content = content.child(
-                Button::new("place-root")
-                    .focus_ring(false)
-                    .label("移到根目录末尾")
-                    .on_click(move |_, window, cx| {
-                        window.close_dialog(cx);
-                        let _ = root_owner.update(cx, |this, cx| {
-                            this.mutate(
-                                WorkspaceCommand::Place {
-                                    id: root.id.clone(),
-                                    expected: root.revision,
-                                    parent: None,
-                                    before: None,
-                                },
-                                window,
-                                cx,
-                            )
-                        });
-                    }),
-            );
-            for target in &nodes {
-                let owner = owner.clone();
-                let node = node.clone();
-                let target = target.clone();
-                content = content.child(
-                    Button::new(SharedString::from(target.id.note().to_string()))
-                        .focus_ring(false)
-                        .label(format!(
-                            "{}{}",
-                            if target.folder {
-                                "移入目录："
-                            } else {
-                                "移到前面："
-                            },
-                            target.title
-                        ))
-                        .on_click(move |_, window, cx| {
-                            window.close_dialog(cx);
-                            let _ = owner.update(cx, |this, cx| {
-                                this.mutate(
-                                    WorkspaceCommand::Place {
-                                        id: node.id.clone(),
-                                        expected: node.revision,
-                                        parent: if target.folder {
-                                            Some(target.id.note())
-                                        } else {
-                                            target.parent
-                                        },
-                                        before: if target.folder {
-                                            None
-                                        } else {
-                                            Some(target.id.note())
-                                        },
-                                    },
-                                    window,
-                                    cx,
-                                )
-                            });
-                        }),
-                );
-            }
-            dialog.title("移动 / 排序").child(content)
+            dialog.title("移动到笔记本").child(content)
         });
     }
     fn reading(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let content = self.document_pane(cx);
-        let editing = self.revision.is_none();
-        let controls = if editing {
-            self.editor
-                .as_ref()
-                .map(|editor| editor.update(cx, |editor, cx| editor.render_toolbar(cx)))
-        } else {
-            None
-        };
+        let controls = self
+            .editor
+            .as_ref()
+            .map(|editor| editor.update(cx, |editor, cx| editor.render_toolbar(cx)));
         div()
             .flex()
             .flex_col()
@@ -903,7 +876,6 @@ impl Workspace {
                                     cx.notify();
                                 })),
                         )
-                        .child(self.node_actions(cx))
                         .pr_3(),
                 )
             })
@@ -968,13 +940,13 @@ impl Workspace {
                 .into_any_element();
         };
         let owner = cx.weak_entity();
-        let mut pane = div()
+        let pane = div()
             .flex()
             .flex_col()
             .size_full()
             .min_w_0()
             .bg(cx.theme().background)
-            .when(self.revision.is_some() || self.editor.is_none(), |pane| {
+            .when(self.editor.is_none(), |pane| {
                 pane.child(
                     div()
                         .px_6()
@@ -984,104 +956,12 @@ impl Workspace {
                         .child(snapshot.content().title().to_owned()),
                 )
             });
-        if let Some(revision) = self.revision {
-            let id = snapshot.id().clone();
-            let expected = snapshot.revision();
-            pane = pane.child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .p_2()
-                    .child("历史版本预览")
-                    .child(
-                        Button::new("workspace-restore-revision")
-                            .focus_ring(false)
-                            .label("恢复此版本")
-                            .disabled(self.busy)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.mutate(
-                                    WorkspaceCommand::RestoreRevision {
-                                        id: id.clone(),
-                                        expected,
-                                        revision,
-                                    },
-                                    window,
-                                    cx,
-                                )
-                            })),
-                    )
-                    .child(
-                        Button::new("workspace-current-revision")
-                            .focus_ring(false)
-                            .label("返回当前版本")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.revision = None;
-                                if let Some(snapshot) = this.snapshot.clone() {
-                                    this.set_reading_text(snapshot.content().body(), cx);
-                                }
-                                cx.notify();
-                            })),
-                    ),
-            );
-        }
-        if !self.history.is_empty() {
-            pane = pane.child(
-                div()
-                    .id("workspace-history-list")
-                    .max_h_32()
-                    .overflow_y_scrollbar()
-                    .children(self.history.iter().map(|revision| {
-                        let id = revision.id;
-                        Button::new(SharedString::from(format!("revision-{id}")))
-                            .focus_ring(false)
-                            .small()
-                            .ghost()
-                            .label(format!("{} · {}", age(revision.created), revision.actor))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.preview_revision(id, window, cx)
-                            }))
-                    }))
-                    .when(self.history_next.is_some(), |view| {
-                        view.child(
-                            Button::new("history-more")
-                                .focus_ring(false)
-                                .label("更多历史")
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.details(true, window, cx)
-                                })),
-                        )
-                    }),
-            );
-        }
-        if !self.backlinks.is_empty() {
-            pane = pane.child(
-                div()
-                    .id("workspace-backlinks-list")
-                    .max_h_32()
-                    .overflow_y_scrollbar()
-                    .children(self.backlinks.iter().map(|entry| {
-                        let id = entry.id.clone();
-                        Button::new(SharedString::from(format!("backlink-{}", id.note())))
-                            .focus_ring(false)
-                            .ghost()
-                            .label(entry.title.clone())
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open_note(id.clone(), None, window, cx)
-                            }))
-                    })),
-            );
-        }
-        if self.revision.is_none()
-            && let Some(editor) = &self.editor
-        {
+        if let Some(editor) = &self.editor {
             return pane
                 .child(div().flex_1().min_h_0().min_w_0().child(editor.clone()))
                 .into_any_element();
         }
-        let image_scope = Some((
-            snapshot.id().clone(),
-            self.revision.unwrap_or(snapshot.head()),
-        ));
+        let image_scope = Some((snapshot.id().clone(), snapshot.head()));
         let client = self.client(cx);
         pane.child(
             div()
@@ -1132,7 +1012,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &NewNote, window, cx| this.create_note(window, cx)))
             .on_action(
                 cx.listener(|this, _: &NewFolder, window, cx| {
-                    this.name_dialog("folder", window, cx)
+                    this.create_folder_dialog(window, cx)
                 }),
             )
             .on_action(cx.listener(|this, _: &OpenBook, window, cx| this.pick(true, window, cx)))
@@ -1165,6 +1045,9 @@ impl Render for Workspace {
                 });
             }))
             .on_action(cx.listener(|this, _: &OpenSelected, window, cx| {
+                if this.rename.is_some() {
+                    return;
+                }
                 if let Some(node) = this.selected(cx)
                     && !node.folder
                     && !node.deleted

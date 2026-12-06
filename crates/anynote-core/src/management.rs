@@ -301,6 +301,7 @@ pub struct Report {
     lines: Vec<(String, String)>,
     actions: Vec<ReportAction>,
     choices: Vec<Choice>,
+    backups: Vec<BackupVersion>,
 }
 impl Report {
     pub fn new(summary: impl Into<String>) -> Self {
@@ -324,6 +325,13 @@ impl Report {
     pub fn choices(&self) -> &[Choice] {
         &self.choices
     }
+    pub fn backup(mut self, backup: BackupVersion) -> Self {
+        self.backups.push(backup);
+        self
+    }
+    pub fn backups(&self) -> &[BackupVersion] {
+        &self.backups
+    }
     pub fn compact(&mut self) {
         self.lines.truncate(3);
         self.actions.retain(|a| {
@@ -337,6 +345,7 @@ impl Report {
             )
         });
         self.choices.clear();
+        self.backups.clear();
     }
     pub fn summary(&self) -> &str {
         &self.summary
@@ -430,6 +439,7 @@ pub struct Choice {
     id: String,
     name: String,
     kind: ChoiceKind,
+    target: Option<TargetDetails>,
 }
 impl Choice {
     pub fn new(id: impl Into<String>, name: impl Into<String>, kind: ChoiceKind) -> Self {
@@ -437,6 +447,7 @@ impl Choice {
             id: id.into(),
             name: name.into(),
             kind,
+            target: None,
         }
     }
     pub fn id(&self) -> &str {
@@ -447,5 +458,99 @@ impl Choice {
     }
     pub fn kind(&self) -> &ChoiceKind {
         &self.kind
+    }
+    pub fn with_target(mut self, target: TargetDetails) -> Self {
+        self.target = Some(target);
+        self
+    }
+    pub fn target(&self) -> Option<&TargetDetails> {
+        self.target.as_ref()
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TargetDetails {
+    location: String,
+    status: String,
+    paused: bool,
+    interval_minutes: u32,
+    notebooks: Vec<(String, String)>,
+    connection: Option<String>,
+}
+impl TargetDetails {
+    pub fn new(
+        location: impl Into<String>,
+        status: impl Into<String>,
+        paused: bool,
+        interval_minutes: u32,
+    ) -> Self {
+        Self {
+            location: location.into(),
+            status: status.into(),
+            paused,
+            interval_minutes,
+            notebooks: vec![],
+            connection: None,
+        }
+    }
+    pub fn with_notebooks(mut self, notebooks: Vec<(String, String)>) -> Self {
+        self.notebooks = notebooks;
+        self
+    }
+    pub fn with_connection(mut self, connection: impl Into<String>) -> Self {
+        self.connection = Some(connection.into());
+        self
+    }
+    pub fn location(&self) -> &str {
+        &self.location
+    }
+    pub fn status(&self) -> &str {
+        &self.status
+    }
+    pub fn is_paused(&self) -> bool {
+        self.paused
+    }
+    pub fn interval_minutes(&self) -> u32 {
+        self.interval_minutes
+    }
+    pub fn notebooks(&self) -> &[(String, String)] {
+        &self.notebooks
+    }
+    pub fn connection(&self) -> Option<&str> {
+        self.connection.as_deref()
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BackupVersion {
+    name: String,
+    created_at: String,
+    bytes: Option<u64>,
+    restore: Operation,
+}
+impl BackupVersion {
+    pub fn new(name: impl Into<String>, created_at: impl Into<String>, restore: Operation) -> Self {
+        Self {
+            name: name.into(),
+            created_at: created_at.into(),
+            bytes: None,
+            restore,
+        }
+    }
+    pub fn with_bytes(mut self, bytes: u64) -> Self {
+        self.bytes = Some(bytes);
+        self
+    }
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    pub fn created_at(&self) -> &str {
+        &self.created_at
+    }
+    pub fn bytes(&self) -> Option<u64> {
+        self.bytes
+    }
+    pub fn restore(&self) -> &Operation {
+        &self.restore
     }
 }

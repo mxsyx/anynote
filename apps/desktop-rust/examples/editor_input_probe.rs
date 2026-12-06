@@ -7,6 +7,9 @@ fn main() {
     let source = format!(
         "# F001 输入验证\n\n- **alpha**\n  - nested\n\n<div>opaque</div>\n\n> quoted tail\n\n中文 English العربية עברית 🦀\n\n| a | b | c | d | e | f | g | h |\n|---|---|---|---|---|---|---|---|\n| cat | dog | eel | fox | red | blue | green | end |\n\n```text\n{code}```\n\ntrailer\n\n"
     );
+    let source = std::env::var_os("ANYNOTE_INPUT_PROBE_SOURCE")
+        .map(|path| std::fs::read_to_string(path).expect("probe source"))
+        .unwrap_or(source);
     gpui_kit::application()
         .with_assets(anynote_desktop::assets::AppAssets)
         .with_quit_mode(QuitMode::LastWindowClosed)

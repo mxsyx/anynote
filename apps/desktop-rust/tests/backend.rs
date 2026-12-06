@@ -580,7 +580,8 @@ fn document_resources_are_bound_to_original_note_and_revision() {
         .unwrap();
     drop(queue);
     let client = dir.client();
-    for (revision, expected) in [(first, b"old"), (second, b"new")] {
+    {
+        let (revision, expected) = (second, b"new");
         match reply(
             &client,
             Command::DocumentResource {

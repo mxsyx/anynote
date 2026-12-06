@@ -57,11 +57,11 @@ PDF 使用系统 WebView 自带查看器，不再安装或打包 PDFium。`apps/
 
 `python3 scripts/check-rust-workspace.py` 检查工程依赖方向、Kit/GPUI 版本及禁止的 JS 宿主，并在 `tmp/rm02/dependency-inventory.json` 生成依赖清单。发行时另核对原生库、字体、资产及第三方许可证；开发依赖清单不等于最终交付清单。
 
-## 新建笔记本弹窗
+## 笔记本弹窗
 
-`workspace/new_notebook.rs` 使用原生 Dialog、Input 和 Button，暂存名称、颜色和单个 Unicode 字素。只有提交后才发送 `CreateBook`；名称与外观通过同一存储事务落盘。空符号和空颜色分别表示使用默认笔记本图标和主题颜色。创建前复用编辑器草稿保存检查，失败保留弹窗输入，成功后切换到新笔记本。
+`workspace/notebook_dialog.rs` 由新建笔记本和笔记本设置共用，使用原生 Dialog、Input 和 ColorSelect 暂存名称与颜色。新建提交 `CreateBook`，设置预填当前值并提交 `RenameBook`；名称与颜色通过同一存储事务落盘，颜色支持六位及带透明度的八位 HEX，空颜色使用主题默认值。两种模式均在提交前保存编辑器草稿，失败时保留弹窗输入。新建成功切换笔记本；设置成功刷新列表并保留当前笔记。
 
-`cargo test -p anynote-desktop --features ui-tests --test workspace_ui new_notebook --locked` 覆盖取消、键盘选择、输入法组合态不提交、重复点击、失败重试及窄窗口布局；`cargo test -p anynote-storage --test writes notebook_creation_persists_optional_appearance_atomically --locked` 验证重开持久化和无效输入不产生笔记本。组合态测试通过生产输入处理器，仍不替代系统 IME 候选窗验收。符号展示使用平台符号字体（Linux 为 Symbola），发行环境需保留对应字体；Linux 字体必须包含基础拉丁字符，才能被当前 GPUI 字体后端作为主字体加载。
+`cargo test -p anynote-desktop --features ui-tests --test workspace_ui new_notebook --locked` 覆盖新建取消、颜色选择、输入法组合态保护、重复点击、失败重试和窄窗口布局；同一测试目标的 `notebook_settings_reuses_dialog_and_preserves_open_note` 覆盖设置预填、取消、名称校验、颜色保存和当前笔记草稿保留。`cargo test -p anynote-storage --test writes notebook_creation_persists_optional_appearance_atomically --locked` 验证重开持久化和无效输入不产生笔记本。组合态测试通过生产输入处理器，仍不替代系统 IME 候选窗验收。
 
 ## 验证入口
 

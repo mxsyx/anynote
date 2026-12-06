@@ -110,6 +110,18 @@ fn real_backend_group_backup_verify_restore_and_restart_history() {
         .unwrap()
         .id()
         .to_owned();
+    let details = overview
+        .report()
+        .choices()
+        .iter()
+        .find(|choice| choice.id() == target)
+        .unwrap()
+        .target()
+        .unwrap();
+    assert!(details.is_paused());
+    assert_eq!(details.interval_minutes(), 60);
+    assert_eq!(details.notebooks()[0].0, book);
+    assert!(!details.location().is_empty());
     let enabled = b.run(
         Operation::SetPaused {
             target: target.clone(),
@@ -169,6 +181,10 @@ fn real_backend_group_backup_verify_restore_and_restart_history() {
         contents.report().actions().iter().any(
             |a| matches!(a.operation(),Operation::LocalRestore{notebook,..} if notebook==&book)
         )
+    );
+    assert_eq!(contents.report().backups().len(), 1);
+    assert!(
+        matches!(contents.report().backups()[0].restore(), Operation::LocalRestore { target: id, notebook, destination } if id == &target && notebook == &book && destination.as_os_str().is_empty())
     );
     let restored = b.root.join("restored");
     std::fs::create_dir(&restored).unwrap();

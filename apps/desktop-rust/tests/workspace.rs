@@ -128,7 +128,7 @@ fn delete_notebook_through_backend_removes_documents_and_files() {
 }
 
 #[test]
-fn organization_history_search_and_transfer_use_real_backend() {
+fn organization_search_and_transfer_use_real_backend() {
     let b = Backend::new();
     let book = b.book("工作笔记");
     let target = b.book("归档");
@@ -187,21 +187,6 @@ fn organization_history_search_and_transfer_use_real_backend() {
     };
     assert_eq!(copy, retry);
     assert!(b.open(&copy).content().body().contains("needle"));
-    b.call(WorkspaceCommand::RestoreRevision {
-        id: note.id.clone(),
-        expected: node.revision,
-        revision: first.head(),
-    });
-    let restored = b.open(&note.id);
-    assert_eq!(restored.content().body(), "");
-    assert_ne!(restored.head(), first.head());
-    let WorkspaceReply::History { entries, .. } = b.call(WorkspaceCommand::History {
-        id: note.id.clone(),
-        offset: 0,
-    }) else {
-        panic!()
-    };
-    assert!(entries.len() >= 3);
     b.call(WorkspaceCommand::Trash {
         id: note.id.clone(),
         restore: false,
@@ -246,6 +231,9 @@ fn external_detach_retains_files_and_preferences_survive_reconnect() {
     prefs.wide_body = true;
     prefs.reduce_motion = true;
     prefs.restore_last_book = false;
+    prefs
+        .shortcuts
+        .insert("app.settings".into(), "ctrl-alt-9".into());
     b.call(WorkspaceCommand::SetPreferences(prefs));
     b.request(Command::Shutdown).unwrap();
     while !b.client.has_exited() {
@@ -273,6 +261,10 @@ fn external_detach_retains_files_and_preferences_survive_reconnect() {
     assert_eq!(prefs.body_font_size, 19.);
     assert!(prefs.wide_body && prefs.reduce_motion);
     assert!(!prefs.restore_last_book);
+    assert_eq!(
+        prefs.shortcuts.get("app.settings").map(String::as_str),
+        Some("ctrl-alt-9")
+    );
     client
         .submit(Command::Shutdown, WAIT)
         .unwrap()
@@ -383,29 +375,8 @@ fn paged_search_does_not_repeat_equal_timestamp_results_and_import_is_real() {
 }
 
 #[test]
-fn backlinks_survive_rename_and_external_offline_state_recovers() {
+fn external_offline_state_recovers() {
     let b = Backend::new();
-    let book = b.book("链接");
-    let a = b.note(book, "目标", false);
-    let source = b.note(book, "来源", false);
-    b.save(
-        b.open(&source.id),
-        &format!(
-            "[目标](anynote://notebook/{}/note/{}#标题)",
-            book,
-            a.id.note()
-        ),
-    );
-    b.call(WorkspaceCommand::Patch {
-        id: a.id.clone(),
-        expected: a.revision,
-        title: Some("重命名目标".into()),
-    });
-    let WorkspaceReply::Backlinks(links) = b.call(WorkspaceCommand::Backlinks { id: a.id }) else {
-        panic!()
-    };
-    assert_eq!(links.len(), 1);
-    assert_eq!(links[0].id, source.id);
     let external = Backend::new();
     let id = external.book("可拔出库");
     external.request(Command::Shutdown).unwrap();

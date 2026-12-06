@@ -133,7 +133,14 @@ fn nested_range_save_reopen(cx: &mut TestAppContext, composing: bool, endpoint: 
                 assert_eq!(editor.undo_steps(), 0);
             });
             w.render_frame(cx);
-            w.click("save-document", cx);
+            w.press(
+                if cfg!(target_os = "macos") {
+                    "cmd-s"
+                } else {
+                    "ctrl-s"
+                },
+                cx,
+            );
             let Reply::Document(stored) = reply(
                 &backend.client,
                 Command::OpenDocument {
@@ -199,7 +206,14 @@ fn nested_range_save_reopen(cx: &mut TestAppContext, composing: bool, endpoint: 
             },
             cx,
         );
-        w.click("save-document", cx);
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-s"
+            } else {
+                "ctrl-s"
+            },
+            cx,
+        );
     })
     .unwrap();
     spin(
@@ -219,11 +233,16 @@ fn nested_range_save_reopen(cx: &mut TestAppContext, composing: bool, endpoint: 
     assert_eq!(reopened.resources(), snapshot.resources());
     assert_eq!(reopened.content().body(), final_source);
     assert!(final_source.contains(&image));
+    spin(cx, window, |w, cx| {
+        document_editor::flush_for_navigation(w, cx) == document_editor::FlushState::Ready
+    });
     cx.update_window(window, |_, w, cx| {
         editor.focus_handle(cx).focus(w, cx);
         w.dispatch_action(Box::new(anynote_desktop::shell::CloseWindow), cx);
     })
     .unwrap();
+    cx.run_until_parked();
+    drop(editor);
     cx.run_until_parked();
     let (_, reopened_view) = cx.update(|cx| {
         gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
@@ -233,7 +252,7 @@ fn nested_range_save_reopen(cx: &mut TestAppContext, composing: bool, endpoint: 
     });
     cx.update(|cx| {
         assert_eq!(reopened_view.read(cx).source(), final_source);
-        assert_eq!(reopened_view.read(cx).undo_steps(), 0);
+        assert_eq!(reopened_view.read(cx).undo_steps(), 1);
     });
 }
 
@@ -303,8 +322,18 @@ fn paste_width_reader_rotate_version_and_close_use_production_controls(cx: &mut 
     })
     .unwrap();
     cx.run_until_parked();
-    cx.update_window(window, |_, w, cx| w.click("save-document", cx))
-        .unwrap();
+    cx.update_window(window, |_, w, cx| {
+        editor.focus_handle(cx).focus(w, cx);
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-s"
+            } else {
+                "ctrl-s"
+            },
+            cx,
+        )
+    })
+    .unwrap();
     cx.update(|cx| assert!(editor.read(cx).source().contains("\"width\":320")));
     spin(
         cx,
@@ -403,28 +432,6 @@ fn paste_width_reader_rotate_version_and_close_use_production_controls(cx: &mut 
             .and_then(|b| b.label().map(|s| s.contains("80 × 120")))
             .unwrap_or(false)
     });
-    cx.update_window(window, |_, w, cx| w.click("image-history", cx))
-        .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find(before.head().to_string()).is_some()
-    });
-    cx.update_window(window, |_, w, cx| w.click(before.head().to_string(), cx))
-        .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find("image-metadata")
-            .and_then(|b| b.label().map(|s| s.contains("120 × 80")))
-            .unwrap_or(false)
-    });
-    cx.update_window(window, |_, w, cx| {
-        assert_eq!(w.find("image-mark").disabled(), Some(true));
-        w.click("image-current", cx);
-    })
-    .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find("image-metadata")
-            .and_then(|b| b.label().map(|s| s.contains("80 × 120")))
-            .unwrap_or(false)
-    });
     cx.update_window(window, |_, w, cx| {
         w.click("close-image-reader", cx);
         assert!(w.try_find("image-rotate").is_none());
@@ -468,7 +475,15 @@ fn paste_width_reader_rotate_version_and_close_use_production_controls(cx: &mut 
         );
         w.input("512", cx);
         w.click("apply-image-width", cx);
-        w.click("save-document", cx);
+        editor.focus_handle(cx).focus(w, cx);
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-s"
+            } else {
+                "ctrl-s"
+            },
+            cx,
+        );
     })
     .unwrap();
     spin(cx, window, |w, _| {

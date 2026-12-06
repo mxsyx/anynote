@@ -11,17 +11,15 @@ use gpui_kit::component::{
 pub(super) enum Page {
     General,
     Appearance,
-    Editor,
     Shortcuts,
     Backup,
     About,
 }
 
 impl Page {
-    const ALL: [(Self, &'static str, &'static str, IconName); 6] = [
+    const ALL: [(Self, &'static str, &'static str, IconName); 5] = [
         (Self::General, "general", "通用", IconName::Settings2),
         (Self::Appearance, "appearance", "外观", IconName::Sun),
-        (Self::Editor, "editor", "编辑器", IconName::FileText),
         (Self::Shortcuts, "shortcuts", "快捷键", IconName::Keyboard),
         (Self::Backup, "backup", "备份与恢复", IconName::Cloud),
         (Self::About, "about", "关于", IconName::Info),
@@ -30,16 +28,6 @@ impl Page {
         Self::ALL.iter().find(|(page, ..)| *page == self).unwrap().2
     }
 }
-
-const SHORTCUTS: [(&str, &str); 7] = [
-    ("新建笔记", "N"),
-    ("搜索笔记", "K"),
-    ("保存", "S"),
-    ("撤销", "Z"),
-    ("加粗", "B"),
-    ("斜体", "I"),
-    ("设置", ","),
-];
 
 #[derive(Clone, Copy)]
 enum Choice {
@@ -52,12 +40,14 @@ enum Choice {
 struct SettingsView {
     owner: WeakEntity<Workspace>,
     page: Page,
-    nav_focus: [FocusHandle; 6],
+    nav_focus: [FocusHandle; 5],
     zoom: Entity<SelectState<Vec<String>>>,
     ui_font: Entity<SelectState<Vec<String>>>,
     body_font: Entity<SelectState<Vec<String>>>,
     startup: Entity<SelectState<Vec<String>>>,
-    shortcut_query: Entity<InputState>,
+    shortcut_focus: [FocusHandle; shortcuts::ALL.len()],
+    recording: Option<usize>,
+    shortcut_error: Option<String>,
     navigation_error: Option<String>,
     subscriptions: Vec<Subscription>,
 }
@@ -161,7 +151,9 @@ impl SettingsView {
                 window,
                 cx,
             ),
-            shortcut_query: cx.new(|cx| InputState::new(window, cx).placeholder("查找快捷键…")),
+            shortcut_focus: std::array::from_fn(|_| cx.focus_handle()),
+            recording: None,
+            shortcut_error: None,
             navigation_error: None,
             subscriptions: vec![],
         };
@@ -203,13 +195,52 @@ impl SettingsView {
                 },
             ));
         }
-        this.subscriptions
-            .push(cx.observe(&this.shortcut_query, |_, _, cx| cx.notify()));
+        let listener = cx.listener(Self::record_shortcut);
+        this.subscriptions.push(cx.intercept_keystrokes(listener));
         if let Some(owner) = this.owner.upgrade() {
             this.subscriptions
                 .push(cx.observe(&owner, |_, _, cx| cx.notify()));
         }
         this
+    }
+
+    fn record_shortcut(
+        &mut self,
+        event: &KeystrokeEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self.recording else { return };
+        if !self.shortcut_focus[ix].is_focused(window) {
+            return;
+        }
+        cx.stop_propagation();
+        window.prevent_default();
+        if event.keystroke.key == "escape" {
+            self.recording = None;
+            self.shortcut_error = None;
+            cx.notify();
+            return;
+        }
+        let shortcut = &shortcuts::ALL[ix];
+        match shortcuts::validate(shortcut, &event.keystroke, cx) {
+            Ok(key) => {
+                let _ = self.owner.update(cx, |owner, cx| {
+                    if key == shortcut.default_key() {
+                        owner.preferences.shortcuts.remove(shortcut.id);
+                    } else {
+                        owner.preferences.shortcuts.insert(shortcut.id.into(), key);
+                    }
+                    shortcuts::apply(&owner.preferences, cx);
+                    owner.persist_preferences(window, cx);
+                    cx.notify();
+                });
+                self.recording = None;
+                self.shortcut_error = None;
+            }
+            Err(error) => self.shortcut_error = Some(error),
+        }
+        cx.notify();
     }
 
     fn select(
@@ -475,67 +506,81 @@ impl SettingsView {
                         .child("简体中文"),
                 ))
                 .into_any_element(),
-            Page::Editor => div()
+            Page::Shortcuts => div()
                 .flex()
                 .flex_col()
-                .gap_4()
-                .child(Self::row(
-                    "拼写检查",
-                    Switch::new("settings-spellcheck")
-                        .focus_ring(false)
-                        .disabled(true)
-                        .accessibility_label("拼写检查（暂不支持）"),
-                ))
-                .child(Self::row(
-                    "Markdown 快捷输入",
-                    Switch::new("settings-markdown")
-                        .focus_ring(false)
-                        .disabled(true)
-                        .accessibility_label("Markdown 快捷输入（暂不支持）"),
-                ))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(cx.theme().muted_foreground)
-                        .child("当前编辑器暂不支持拼写检查和 Markdown 快捷输入"),
-                )
-                .into_any_element(),
-            Page::Shortcuts => {
-                let query = self.shortcut_query.read(cx).value().to_lowercase();
-                let command = if cfg!(target_os = "macos") {
-                    "⌘ "
-                } else {
-                    "Ctrl+"
-                };
-                let rows = SHORTCUTS
-                    .iter()
-                    .filter(|(label, key)| {
-                        format!("{label} {command}{key}")
-                            .to_lowercase()
-                            .contains(&query)
-                    })
-                    .collect::<Vec<_>>();
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
+                .gap_2()
+                .children(shortcuts::ALL.iter().enumerate().map(|(ix, shortcut)| {
+                    let recording = self.recording == Some(ix);
+                    let key = shortcuts::display(shortcut.key(prefs, cx), cx);
+                    let button = Button::new(SharedString::from(format!(
+                        "settings-shortcut-{}",
+                        shortcut.id
+                    )))
+                    .ghost()
+                    .w_full()
+                    .h_auto()
+                    .min_h_9()
+                    .py_2()
+                    .track_focus(&self.shortcut_focus[ix])
+                    .selected(recording)
+                    .accessibility_label(format!(
+                        "{}：{}",
+                        shortcut.label,
+                        if recording {
+                            "请按快捷键，Esc 取消"
+                        } else {
+                            &key
+                        }
+                    ))
                     .child(
-                        Input::new(&self.shortcut_query)
-                            .focus_ring(false)
-                            .aria_label("查找快捷键")
-                            .small(),
+                        div()
+                            .flex()
+                            .w_full()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(div().flex_shrink_0().child(shortcut.label))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .text_right()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(if recording {
+                                        "请按快捷键，Esc 取消".to_owned()
+                                    } else {
+                                        key
+                                    }),
+                            ),
                     )
-                    .when(rows.is_empty(), |v| v.child("未找到快捷键"))
-                    .children(rows.into_iter().map(|(label, key)| {
-                        Self::row(
-                            label,
-                            div()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(format!("{command}{key}")),
-                        )
-                    }))
-                    .into_any_element()
-            }
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.recording = Some(ix);
+                        this.shortcut_error = None;
+                        this.shortcut_focus[ix].focus(window, cx);
+                        cx.notify();
+                    }));
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(button)
+                        .when(recording, |view| {
+                            view.when_some(self.shortcut_error.clone(), |view, error| {
+                                view.child(
+                                    div()
+                                        .id("settings-shortcut-error")
+                                        .test_support()
+                                        .role(Role::Alert)
+                                        .aria_label(error.clone())
+                                        .px_2()
+                                        .text_xs()
+                                        .text_color(cx.theme().danger)
+                                        .child(error),
+                                )
+                            })
+                        })
+                }))
+                .into_any_element(),
             Page::Backup => {
                 let mut content = div().flex().flex_col().gap_4();
                 for (id, label, page) in [
@@ -552,14 +597,8 @@ impl SettingsView {
                             .label("打开…")
                             .accessibility_label(format!("打开{label}"))
                             .on_click(cx.listener(move |this, _, window, cx| {
-                                match crate::management::open_page(page, cx) {
-                                    Ok(()) => this.close(window, cx),
-                                    Err(error) => {
-                                        this.navigation_error =
-                                            Some(format!("无法打开管理窗口：{error}"));
-                                        cx.notify();
-                                    }
-                                }
+                                this.close(window, cx);
+                                window.defer(cx, move |window, cx| crate::management::open_page(page, window, cx));
                             })),
                     ));
                 }
@@ -639,6 +678,8 @@ impl Render for SettingsView {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.nav_focus[index].focus(window, cx);
                         this.page = page;
+                        this.recording = None;
+                        this.shortcut_error = None;
                         cx.notify();
                     })),
             );

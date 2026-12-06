@@ -131,25 +131,6 @@ impl ReadonlyNotebook {
             .map(|value| Ok(serde_json::from_value(model::node_value(value)?)?))
             .collect()
     }
-    pub fn revision_body(&self, id: &str, revision: &str) -> ReadResult<String> {
-        self.check_path()?;
-        uuid(id)?;
-        uuid(revision)?;
-        self.db
-            .query_row(
-                "SELECT body FROM note_revisions WHERE note_id=? AND id=?",
-                [id, revision],
-                |row| row.get(0),
-            )
-            .optional()?
-            .ok_or_else(|| ReadError::new(ReadErrorKind::NotFound, "历史版本不存在"))
-    }
-    pub fn revision_page(&self, id: &str, offset: usize) -> ReadResult<Vec<RevisionSummary>> {
-        self.check_path()?;
-        uuid(id)?;
-        require(offset <= 1_000_000, "历史分页超出范围")?;
-        model::rows(&self.db, "SELECT id,created_at,actor FROM note_revisions WHERE note_id=? ORDER BY created_at DESC,rowid DESC LIMIT 101 OFFSET ?", rusqlite::params![id,offset as i64])?.into_iter().map(|value| Ok(serde_json::from_value(value)?)).collect()
-    }
     pub fn trash(&self) -> ReadResult<Vec<Node>> {
         Ok(self
             .nodes()?

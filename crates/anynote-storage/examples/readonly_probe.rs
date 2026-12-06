@@ -28,7 +28,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 &serde_json::from_value::<SearchRequest>(operation["input"].clone())?,
                 Arc::new(AtomicBool::new(false)),
             )?)?,
-            "getBacklinks" => serde_json::to_value(catalog.backlinks(id, note)?)?,
             "getNote" => serde_json::to_value(catalog.read(id)?.note(note)?)?,
             "listNodes" => serde_json::to_value(catalog.read(id)?.nodes()?)?,
             "history" => serde_json::to_value(catalog.read(id)?.history(note)?)?,

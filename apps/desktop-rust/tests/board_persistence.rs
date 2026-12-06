@@ -123,7 +123,7 @@ fn image(color: [u8; 4]) -> Vec<u8> {
     output.into_inner()
 }
 #[test]
-fn real_backend_atomic_board_history_retry_transfer_archive_and_export() {
+fn real_backend_atomic_board_retry_transfer_archive_and_export() {
     let mut f = Fixture::new();
     let initial = f.doc(Command::CreateDocument);
     let block = Uuid::new_v4();
@@ -284,10 +284,6 @@ fn real_backend_atomic_board_history_retry_transfer_archive_and_export() {
             .code(),
         ErrorCode::Conflict
     );
-    assert_eq!(
-        f.bytes(&first, request.resource()),
-        request.scene().as_bytes()
-    );
     assert_eq!(f.bytes(&saved, image_id), original);
     let later = f.doc(save_body(
         &saved,
@@ -339,7 +335,11 @@ fn real_backend_atomic_board_history_retry_transfer_archive_and_export() {
     let copied_note = book.note(&copied.id).unwrap();
     assert!(copied_note.body.contains("后续正文"));
     let pins = book.revision_resources().unwrap();
-    assert!(pins.len() >= 9);
+    assert!(!pins.is_empty());
+    assert!(
+        pins.iter()
+            .all(|pin| Some(&pin.revision_id) == copied_note.head_revision_id.as_ref())
+    );
     for pin in &pins {
         let mut asset = book
             .resource(

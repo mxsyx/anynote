@@ -42,6 +42,20 @@ impl Manager<'_> {
                 let mut r = Report::new(format!("找到 {} 个云备份版本", page.backups.len()));
                 for b in page.backups {
                     r = r
+                        .backup(
+                            BackupVersion::new(
+                                &b.name,
+                                &b.created_at,
+                                CloudRestore {
+                                    connection: connection.clone(),
+                                    notebook: b.notebook_id.clone(),
+                                    lineage: b.lineage_id.clone(),
+                                    generation: b.id.clone(),
+                                    destination: PathBuf::new(),
+                                },
+                            )
+                            .with_bytes(b.database_bytes),
+                        )
                         .line(
                             format!("{} · {}", b.name, b.created_at),
                             format!("{} 字节 · 版本 {}", b.database_bytes, b.snapshot_seq),

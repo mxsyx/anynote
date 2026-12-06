@@ -394,56 +394,6 @@ impl ImageView {
             });
         }));
     }
-    fn history(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.working {
-            return;
-        }
-        self.working = true;
-        let client = self.client.clone();
-        let scope = self.scope.clone();
-        self.operation = Some(cx.spawn_in(window, async move |this, cx| {
-            let result = request(&client, Command::Image(ImageCommand::Revisions { scope })).await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.working = false;
-                if let Ok(Reply::Image(ImageReply::Revisions { revisions })) = result {
-                    let owner = cx.weak_entity();
-                    window.open_dialog(cx, move |dialog, _, _| {
-                        let owner = owner.clone();
-                        dialog.title("图片版本").child(
-                            div()
-                                .id("image-history-list")
-                                .flex()
-                                .flex_col()
-                                .gap_2()
-                                .max_h_96()
-                                .overflow_y_scroll()
-                                .children(revisions.iter().map(|revision| {
-                                    let id = revision.revision;
-                                    let owner = owner.clone();
-                                    Button::new(SharedString::from(id.to_string()))
-                                        .focus_ring(false)
-                                        .label(format!(
-                                            "{} · {}",
-                                            revision.created_at,
-                                            &revision.hash[..12]
-                                        ))
-                                        .on_click(move |_, window, cx| {
-                                            window.close_dialog(cx);
-                                            let _ = owner.update(cx, |this, cx| {
-                                                this.scope.revision = id;
-                                                this.load(window, cx);
-                                            });
-                                        })
-                                })),
-                        )
-                    });
-                } else {
-                    this.error = Some("无法读取图片历史".into());
-                }
-                cx.notify();
-            });
-        }));
-    }
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event.keystroke.key.as_str() {
             "+" | "=" => self.zoom(1.25, window),
@@ -545,7 +495,7 @@ impl Render for ImageView {
                         Button::new("image-save-version")
                             .focus_ring(false)
                             .small()
-                            .label("旋转另存版本")
+                            .label("保存旋转")
                             .disabled(
                                 disabled || self.viewport.turns == 0 || self.scope != self.current,
                             )
@@ -585,14 +535,6 @@ impl Render for ImageView {
                                     ));
                                 }
                             })),
-                    )
-                    .child(
-                        Button::new("image-history")
-                            .focus_ring(false)
-                            .small()
-                            .label("历史…")
-                            .disabled(disabled)
-                            .on_click(cx.listener(|this, _, w, cx| this.history(w, cx))),
                     )
                     .when(self.scope != self.current, |bar| {
                         bar.child(

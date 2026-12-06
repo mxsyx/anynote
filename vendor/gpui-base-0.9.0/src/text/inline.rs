@@ -1220,10 +1220,10 @@ impl Element for Inline {
             return;
         }
         let text_layout = self.styled_text.layout().clone();
+        _ = text_layout.paint_background(window, cx);
         if !self.range_backgrounds.is_empty() {
             self.paint_range_highlights(&text_layout, window);
         }
-        _ = text_layout.paint_background(window, cx);
 
         // layout selections
         let (is_selectable, is_selection, selection) =

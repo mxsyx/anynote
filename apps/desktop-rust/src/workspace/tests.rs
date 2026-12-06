@@ -9,6 +9,166 @@ use gpui_kit::{AppContext, Bounds, TestAppContext, WindowBounds, WindowOptions, 
 use uuid::Uuid;
 
 #[gpui_kit::test]
+fn custom_editor_keys_dispatch_formatting_and_history(cx: &mut TestAppContext) {
+    let (window, editor) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::shell::install_actions(cx);
+        let mut prefs = anynote_core::workspace::Preferences::default();
+        prefs
+            .shortcuts
+            .insert("document.bold".into(), "ctrl-alt-7".into());
+        prefs
+            .shortcuts
+            .insert("document.italic".into(), "ctrl-alt-8".into());
+        prefs
+            .shortcuts
+            .insert("document.undo".into(), "ctrl-alt-9".into());
+        super::shortcuts::apply(&prefs, cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
+            cx.new(|cx| crate::document_editor::DocumentEditor::new("Hello".into(), w, cx))
+        })
+        .unwrap()
+    });
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-a"
+            } else {
+                "ctrl-a"
+            },
+            cx,
+        );
+        w.press("ctrl-alt-7", cx);
+        assert!(editor.read(cx).source().starts_with("**"));
+        assert_eq!(editor.read(cx).text(), "Hello");
+        let bold = editor.read(cx).source().to_owned();
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-z"
+            } else {
+                "ctrl-z"
+            },
+            cx,
+        );
+        assert_eq!(editor.read(cx).source(), bold);
+        w.press("ctrl-alt-9", cx);
+        assert_eq!(editor.read(cx).text(), "Hello");
+        assert!(!editor.read(cx).source().contains("**"));
+        let plain = editor.read(cx).source().to_owned();
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-b"
+            } else {
+                "ctrl-b"
+            },
+            cx,
+        );
+        assert_eq!(editor.read(cx).source(), plain);
+        w.press("ctrl-alt-8", cx);
+        assert_ne!(editor.read(cx).source(), plain);
+        w.press("ctrl-alt-9", cx);
+        assert_eq!(editor.read(cx).source(), plain);
+        w.remove_window();
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn shortcuts_record_cancel_rebind_and_restore(cx: &mut TestAppContext) {
+    let (window, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::shell::install_actions(cx);
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(1200.), px(900.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            |w, cx| cx.new(|cx| Workspace::new(w, cx)),
+        )
+        .unwrap()
+    });
+    let default = if cfg!(target_os = "macos") {
+        "cmd-,"
+    } else {
+        "ctrl-,"
+    };
+    cx.update_window(window, |_, w, cx| {
+        view.update(cx, |view, cx| {
+            view.open_settings(super::settings::Page::Shortcuts, w, cx)
+        });
+        w.render_frame(cx);
+        w.click("settings-shortcut-app.settings", cx);
+        w.press("a", cx);
+        assert!(w.try_find("settings-shortcut-error").is_some());
+        assert!(view.read(cx).preferences.shortcuts.is_empty());
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-n"
+            } else {
+                "ctrl-n"
+            },
+            cx,
+        );
+        assert!(
+            w.find("settings-shortcut-error")
+                .label()
+                .unwrap()
+                .contains("新建笔记")
+        );
+        w.press("escape", cx);
+        assert!(w.has_active_dialog(cx));
+        assert!(view.read(cx).preferences.shortcuts.is_empty());
+        w.click("settings-shortcut-app.settings", cx);
+        w.press("ctrl-alt-9", cx);
+        assert_eq!(
+            view.read(cx).preferences.shortcuts["app.settings"],
+            "ctrl-alt-9"
+        );
+        assert_eq!(
+            w.find("settings-shortcut-app.settings").focused(),
+            Some(true)
+        );
+        let count = cx.key_bindings().borrow().bindings().len();
+        w.click("settings-shortcut-app.settings", cx);
+        w.press("ctrl-alt-8", cx);
+        assert_eq!(cx.key_bindings().borrow().bindings().len(), count);
+        w.click("settings-done", cx);
+    })
+    .unwrap();
+    cx.update_window(window, |_, w, cx| {
+        w.press(default, cx);
+        assert!(!view.read(cx).settings_open);
+        w.press("ctrl-alt-9", cx);
+        assert!(!view.read(cx).settings_open);
+        w.press("ctrl-alt-8", cx);
+    })
+    .unwrap();
+    cx.update_window(window, |_, w, cx| {
+        assert!(view.read(cx).settings_open);
+        w.click("settings-nav-shortcuts", cx);
+        w.click("settings-shortcut-app.settings", cx);
+        w.press(default, cx);
+        assert!(view.read(cx).preferences.shortcuts.is_empty());
+        w.click("settings-done", cx);
+    })
+    .unwrap();
+    cx.update_window(window, |_, w, cx| {
+        w.press(default, cx);
+    })
+    .unwrap();
+    cx.update_window(window, |_, w, cx| {
+        assert!(view.read(cx).settings_open);
+        w.remove_window();
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn app_settings_updates_preferences_switches_sections_and_restores_focus(cx: &mut TestAppContext) {
     let (window, view) = cx.update(|cx| {
         gpui_kit::init(cx);
@@ -49,8 +209,6 @@ fn app_settings_updates_preferences_switches_sections_and_restores_focus(cx: &mu
         w.render_frame(cx);
         assert!(view.read(cx).preferences.reduce_motion);
         assert!(cx.reduce_motion());
-        w.click("settings-nav-editor", cx);
-        w.render_frame(cx);
         for page in ["general", "shortcuts", "backup", "about", "appearance"] {
             w.click(format!("settings-nav-{page}"), cx);
             w.render_frame(cx);

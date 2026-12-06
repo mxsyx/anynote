@@ -231,12 +231,7 @@ impl DocumentEditor {
             )
             .child(separator(cx));
         let font = match self.state.marks.style().get("font-family") {
-            Some(StyleProperty::Font(font)) => match font.as_str() {
-                "JetBrains Mono" => "等宽",
-                "Noto Sans CJK SC" => "黑体",
-                "Noto Serif CJK SC" => "宋体",
-                _ => "Inter",
-            },
+            Some(StyleProperty::Font(font)) => font.as_str(),
             _ => "默认",
         };
         let size = match self.state.marks.style().get("font-size") {
@@ -252,9 +247,9 @@ impl DocumentEditor {
                 &[
                     ("默认", "default"),
                     ("Inter", "Inter"),
-                    ("等宽 · JetBrains Mono", "JetBrains Mono"),
-                    ("黑体", "Noto Sans CJK SC"),
-                    ("宋体", "Noto Serif CJK SC"),
+                    ("JetBrains Mono", "JetBrains Mono"),
+                    ("Noto Sans CJK SC", "Noto Sans CJK SC"),
+                    ("Noto Serif CJK SC", "Noto Serif CJK SC"),
                 ],
             ))
             .child(self.block_style("block-style"))

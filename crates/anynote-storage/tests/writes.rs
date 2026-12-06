@@ -152,7 +152,7 @@ fn delete_notebook_rejects_nested_registered_books() {
 }
 
 #[test]
-fn save_conflicts_history_metadata_links_and_search_survive_reopen() {
+fn save_conflicts_current_snapshot_and_search_survive_reopen() {
     let (dir, q, id) = fixture();
     let n = create(&q, &id, "初始");
     let nid = n.node.id.clone();
@@ -175,16 +175,11 @@ fn save_conflicts_history_metadata_links_and_search_survive_reopen() {
     })
     .unwrap_err();
     assert_eq!(e.kind(), ReadErrorKind::Conflict);
-    let nid = n.node.id.clone();
-    let rev = n.head_revision_id.unwrap();
-    let restored = with(&q, &id, move |b| b.restore_revision(&nid, 2, &rev)).unwrap();
-    assert_eq!(restored.node.title, "初始");
-    assert_eq!(restored.body, "初稿");
     drop(q);
     let book = ReadonlyNotebook::open(&dir.path().join(&id), Some(&id)).unwrap();
-    assert_eq!(book.history(&n.node.id).unwrap().len(), 3);
-    assert_eq!(book.metadata().content_seq, 3);
-    assert_eq!(book.note(&n.node.id).unwrap().node.revision, 3);
+    assert_eq!(book.history(&n.node.id).unwrap().len(), 1);
+    assert_eq!(book.metadata().content_seq, 2);
+    assert_eq!(book.note(&n.node.id).unwrap().node.revision, 2);
     assert!(
         book.backup_revision()
             .unwrap()
@@ -204,7 +199,7 @@ fn save_conflicts_history_metadata_links_and_search_survive_reopen() {
     assert_eq!(
         db.query_row("SELECT body FROM fts_notes", [], |r| r.get::<_, String>(0))
             .unwrap(),
-        "初稿"
+        saved.body
     );
 }
 #[test]
@@ -280,7 +275,7 @@ fn queue_serializes_competing_cas_and_keeps_running_after_failure() {
     let nid = n.node.id;
     assert_eq!(
         with(&q, &id, move |b| Ok(b.read().history(&nid)?.len())).unwrap(),
-        2
+        1
     );
 }
 #[test]
@@ -348,84 +343,6 @@ fn bounded_queue_rejects_overload_without_dropping_accepted_work() {
     for t in tickets {
         assert_eq!(t.wait().unwrap(), 1);
     }
-}
-#[test]
-fn resources_rebind_but_history_and_recursive_whiteboard_remain_pinned() {
-    let (dir, q, id) = fixture();
-    let image = uuid();
-    let scene = uuid();
-    let old = b"old image bytes";
-    let old_hash = format!("{:x}", Sha256::digest(old));
-    let image_id = image.clone();
-    let scene_id = scene.clone();
-    let (nid, old_rev) = with(&q, &id, move |b| {
-        let scene_bytes =
-            json!({"files":{"embedded":{"resourceId":image_id}},"unknown":{"x":1}}).to_string();
-        let n = b.create_node(
-            &CreateNode::note("白板", format!("anynote-resource:{scene_id}")),
-            &[
-                resource(&image_id, old, "application/octet-stream"),
-                resource(
-                    &scene_id,
-                    scene_bytes.as_bytes(),
-                    "application/vnd.anynote.whiteboard+json",
-                ),
-            ],
-        )?;
-        let old_rev = n.head_revision_id.clone().unwrap();
-        let n = b.save_note(
-            &n.node.id,
-            1,
-            &NotePatch::default(),
-            &[resource(
-                &image_id,
-                b"new image bytes",
-                "application/octet-stream",
-            )],
-        )?;
-        assert_eq!(
-            b.read()
-                .resource(
-                    &image_id,
-                    Some(ResourceScope::note(&n.node.id).with_revision(&old_rev))
-                )?
-                .info()
-                .hash,
-            format!("{:x}", Sha256::digest(old))
-        );
-        b.restore_revision(&n.node.id, 2, &old_rev)?;
-        b.save_note(
-            &n.node.id,
-            3,
-            &NotePatch {
-                title: Some("恢复后保存".into()),
-                ..Default::default()
-            },
-            &[],
-        )?;
-        Ok((n.node.id, old_rev))
-    })
-    .unwrap();
-    drop(q);
-    let book = ReadonlyNotebook::open(&dir.path().join(id), None).unwrap();
-    assert_eq!(
-        book.resource(&image, Some(ResourceScope::note(&nid)))
-            .unwrap()
-            .info()
-            .hash,
-        old_hash
-    );
-    assert_eq!(
-        book.resource(
-            &image,
-            Some(ResourceScope::note(&nid).with_revision(&old_rev))
-        )
-        .unwrap()
-        .info()
-        .hash,
-        old_hash
-    );
-    assert_ne!(book.resource(&image, None).unwrap().info().hash, old_hash);
 }
 #[test]
 fn resource_failure_rolls_back_all_rows_and_counters() {
@@ -568,7 +485,7 @@ fn annotations_are_version_bound_and_indexed_with_soft_deletion() {
     ReadonlyNotebook::open(&dir.path().join(id), None).unwrap();
 }
 #[test]
-fn frozen_unknown_state_and_all_history_assets_are_preserved() {
+fn frozen_unknown_state_and_current_assets_are_preserved() {
     let dir = temp();
     let corpus =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/rust-migration/corpus");
@@ -578,7 +495,17 @@ fn frozen_unknown_state_and_all_history_assets_are_preserved() {
     copy(&corpus.join("notebook"), &dir.path().join(&id));
     let view = ReadonlyNotebook::open(&dir.path().join(&id), None).unwrap();
     let records = view.extension_records().unwrap();
-    let refs = view.revision_resources().unwrap();
+    let refs: Vec<_> = view
+        .nodes()
+        .unwrap()
+        .into_iter()
+        .filter(|n| n.kind == NodeKind::Note)
+        .flat_map(|n| {
+            let note = view.note(&n.id).unwrap();
+            view.resources_at_revision(&n.id, note.head_revision_id.as_ref().unwrap())
+                .unwrap()
+        })
+        .collect();
     let nodes = view.nodes().unwrap();
     drop(view);
     let q = WriteQueue::open(dir.path(), 2).unwrap();
@@ -595,7 +522,10 @@ fn frozen_unknown_state_and_all_history_assets_are_preserved() {
     drop(q);
     let view = ReadonlyNotebook::open(&dir.path().join(id), None).unwrap();
     let after = view.extension_records().unwrap();
-    for record in records {
+    for record in records
+        .into_iter()
+        .filter(|r| r.extension_id != "anynote.core.revision-meta")
+    {
         assert!(after.iter().any(|r| r.extension_id == record.extension_id
             && r.key == record.key
             && r.value_json == record.value_json
@@ -603,9 +533,11 @@ fn frozen_unknown_state_and_all_history_assets_are_preserved() {
     }
     let after = view.revision_resources().unwrap();
     for r in refs {
-        assert!(after.iter().any(|a| a.revision_id == r.revision_id
-            && a.resource_id == r.resource_id
-            && a.asset_hash == r.asset_hash));
+        assert!(
+            after
+                .iter()
+                .any(|a| a.resource_id == r.resource_id && a.asset_hash == r.asset_hash)
+        );
     }
 }
 #[test]
@@ -848,10 +780,10 @@ fn notebook_creation_persists_optional_appearance_atomically() {
     let (custom, plain) = queue
         .submit(|catalog| {
             let custom =
-                catalog.create_notebook_with_appearance("  旅行手记  ", "👩🏽‍💻", "#4f46e5")?;
+                catalog.create_notebook_with_appearance("  旅行手记  ", "👩🏽‍💻", "#4f46e580")?;
             let plain = catalog.create_notebook_with_appearance("默认", "", "")?;
             for (title, icon, color) in [
-                (" ", "✈", "#4f46e5"),
+                (" ", "✈", "#4f46e580"),
                 ("错误", "ab", ""),
                 ("错误", "\n", ""),
                 ("错误", "✈", "invalid"),
@@ -875,7 +807,7 @@ fn notebook_creation_persists_optional_appearance_atomically() {
     let custom = ReadonlyNotebook::open(&dir.path().join(custom), None).unwrap();
     assert_eq!(custom.metadata().name, "旅行手记");
     assert_eq!(custom.metadata().icon, "👩🏽‍💻");
-    assert_eq!(custom.metadata().cover_color, "#4f46e5");
+    assert_eq!(custom.metadata().cover_color, "#4f46e580");
     let plain = ReadonlyNotebook::open(&dir.path().join(&plain), None).unwrap();
     assert_eq!(plain.metadata().icon, "");
     assert_eq!(plain.metadata().cover_color, "");

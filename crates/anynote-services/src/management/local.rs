@@ -56,6 +56,15 @@ impl Manager<'_> {
                 let mut report = Report::new(format!("{} 个本地备份", books.len()));
                 for (id, name, completed) in books.iter().skip(offset).take(25).cloned() {
                     report = report
+                        .backup(BackupVersion::new(
+                            &name,
+                            &completed,
+                            LocalRestore {
+                                target: target.clone(),
+                                notebook: id.clone(),
+                                destination: PathBuf::new(),
+                            },
+                        ))
                         .line(&name, completed)
                         .action(
                             format!("校验 {name}"),

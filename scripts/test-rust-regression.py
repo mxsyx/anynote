@@ -92,7 +92,7 @@ class Reporting(unittest.TestCase):
     def test_native_samples_and_full_scroll_are_required(self):
         data = {"schema": 1, "samples": {name: [1] * 100 for name in (
             "startup_draw_ms", "first_open_draw_ms", "open_draw_ms", "save_ack_ms",
-            "search_ipc_ms", "backlinks_ipc_ms", "input_draw_ms", "scroll_draw_ms")},
+            "search_ipc_ms", "input_draw_ms", "scroll_draw_ms")},
             "scroll_traversal": {name: {"reached": True} for name in ("top", "bottom")}}
         regression.validate_native_report(data)
         data["scroll_traversal"]["bottom"]["reached"] = False

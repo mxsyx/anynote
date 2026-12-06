@@ -60,11 +60,6 @@ fn operation(store: &mut WriteCatalog, p: Value) -> ReadResult<Value> {
             &serde_json::from_value(p["patch"].clone())?,
             &resources,
         )?)?),
-        "restoreRevision" => Ok(serde_json::to_value(book.restore_revision(
-            id,
-            expected,
-            required(&p, "revisionId")?,
-        )?)?),
         "moveNode" => Ok(serde_json::to_value(
             book.move_node(id, p["parentId"].as_str())?,
         )?),

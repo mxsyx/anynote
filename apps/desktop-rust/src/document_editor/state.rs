@@ -218,12 +218,8 @@ impl DocumentSession {
             return self.apply(transaction);
         }
         let leaf = &self.projection.leaves[first];
-        if text == " "
-            && range.is_empty()
-            && end == leaf.text.len()
-            && leaf.kind == NodeKind::Paragraph
-        {
-            let prefix = format!("{} ", leaf.text);
+        if text == " " && range.is_empty() && leaf.kind == NodeKind::Paragraph {
+            let prefix = format!("{} ", &leaf.text[..end]);
             if matches!(
                 prefix.as_str(),
                 "# " | "## "
@@ -238,7 +234,7 @@ impl DocumentSession {
                     | "[] "
                     | "[ ] "
             ) {
-                if matches!(prefix.as_str(), "[] " | "[ ] ") {
+                if matches!(prefix.as_str(), "[] " | "[ ] ") && end == leaf.text.len() {
                     let tx = self.prepare_replace(first, 0..end, "")?;
                     self.apply(tx)?;
                     self.pending_task = Some(false);
@@ -264,9 +260,20 @@ impl DocumentSession {
     ) -> Result<Transaction> {
         let a = &self.projection.leaves[first];
         let b = &self.projection.leaves[last];
-        // A whole-document plain replacement has no surviving structural container.
         let doc = self.editor.document();
-        if a.logical.start + start == 0 && b.logical.start + end == self.projection.text.len() {
+        let whole_document =
+            a.logical.start + start == 0 && b.logical.start + end == self.projection.text.len();
+        // Blank paragraphs have no parsed blocks to use as structural endpoints.
+        if whole_document
+            || self.projection.leaves[first..=last]
+                .iter()
+                .all(|leaf| leaf.id.block.is_none())
+        {
+            let range = if whole_document {
+                0..doc.source().len()
+            } else {
+                a.source_at(start)..b.source_at(end)
+            };
             let blank = Document::new(String::new());
             let mut temporary = Editor::new(blank, HistoryBudget::default());
             let transaction = Structure::at_caret(temporary.document(), temporary.selection())
@@ -278,14 +285,17 @@ impl DocumentSession {
             let tx = Transaction::new(
                 doc.generation(),
                 vec![Patch::new(
-                    0..doc.source().len(),
-                    doc.source(),
+                    range.clone(),
+                    &doc.source()[range.clone()],
                     source.clone(),
                 )],
                 EditKind::Paste,
                 self.millis(),
             )
-            .with_selection(Selection::caret(doc.generation(), source.len()));
+            .with_selection(Selection::caret(
+                doc.generation(),
+                range.start + source.len(),
+            ));
             return Ok(tx);
         }
         if a.id.path == [0]

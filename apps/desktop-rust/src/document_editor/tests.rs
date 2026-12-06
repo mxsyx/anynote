@@ -1,6 +1,89 @@
 use super::*;
 
 #[core::prelude::v1::test]
+fn enter_keeps_leading_and_consecutive_blank_paragraphs() {
+    for (source, at, expected) in [
+        ("Hello", 0, "\nHello"),
+        ("Hello", 5, "Hello\n"),
+        ("", 0, "\n"),
+    ] {
+        let mut state = DocumentSession::new(source.into());
+        state.select(at, at).unwrap();
+        state.enter().unwrap();
+        assert_eq!(
+            state.projection.text,
+            expected,
+            "source: {:?}",
+            state.editor.document().source()
+        );
+        for _ in 0..3 {
+            state.enter().unwrap();
+        }
+        assert_eq!(state.projection.leaves.len(), 5);
+        let saved = state.editor.document().source().to_owned();
+        let reopened = DocumentSession::new(saved);
+        assert_eq!(reopened.projection.text, state.projection.text);
+        state.replace("next").unwrap();
+        assert!(state.projection.text.contains("next"));
+    }
+}
+
+#[core::prelude::v1::test]
+fn markdown_prefix_at_start_preserves_existing_text_and_marks() {
+    for prefix in ["#", "##", ">", "-", "*", "1.", "[]", "[ ]"] {
+        let mut state = DocumentSession::new("**Hello**".into());
+        for ch in prefix.chars() {
+            state.replace(&ch.to_string()).unwrap();
+        }
+        state.replace(" ").unwrap();
+        assert_eq!(state.projection.text, "Hello", "prefix {prefix}");
+        assert!(
+            state.projection.leaves[0]
+                .runs
+                .iter()
+                .all(|run| run.marks().has(anynote_editor::inline::Mark::Strong))
+        );
+        assert_eq!(state.head, 0);
+    }
+}
+
+#[core::prelude::v1::test]
+fn blank_paragraphs_support_editing_deletion_and_history() {
+    for source in [
+        "\n\n\n\n",
+        "before\n\n\n\n\n\nafter",
+        "before\r\n\r\n\r\n\r\n\r\nafter",
+    ] {
+        let mut state = DocumentSession::new(source.into());
+        let blanks: Vec<_> = state
+            .projection
+            .leaves
+            .iter()
+            .filter(|leaf| leaf.id.block.is_none())
+            .map(|leaf| leaf.logical.start)
+            .collect();
+        assert!(blanks.len() >= 2);
+        state.select(blanks[1], blanks[1]).unwrap();
+        state.delete(true).unwrap();
+        assert_eq!(
+            state
+                .projection
+                .leaves
+                .iter()
+                .filter(|leaf| leaf.id.block.is_none())
+                .count(),
+            blanks.len() - 1
+        );
+        state.replace("text").unwrap();
+        assert!(state.projection.text.contains("text"));
+        while state.editor.undo_steps() > 0 {
+            state.command("undo").unwrap();
+        }
+        assert_eq!(state.editor.document().source(), source);
+    }
+}
+
+#[core::prelude::v1::test]
 fn toolbar_inline_styles_roundtrip_copy_clear_and_undo() {
     let mut state = DocumentSession::new("前 **alpha** 后".into());
     let start = state.projection.text.find("alpha").unwrap();
@@ -787,6 +870,123 @@ mod ui {
             )
             .unwrap()
         })
+    }
+    #[gpui_kit::test]
+    fn native_enter_and_prefix_conversion_keep_blank_rows(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "Hello");
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press("home", cx);
+            window.press("enter", cx);
+            assert_eq!(editor.read(cx).text(), "\nHello");
+            window.press("home", cx);
+            window.input("## ", cx);
+            assert_eq!(editor.read(cx).text(), "\nHello");
+            assert_eq!(
+                editor.read(cx).state.projection.leaves[1].kind,
+                NodeKind::Heading(2)
+            );
+            window.press("end", cx);
+            for _ in 0..3 {
+                window.press("enter", cx);
+            }
+            assert_eq!(editor.read(cx).text(), "\nHello\n\n\n");
+            let view = editor.read(cx);
+            let frame = view.geometry.borrow();
+            let tops: Vec<_> = view
+                .keys
+                .iter()
+                .map(|key| frame.leaves[key].bounds().top())
+                .collect();
+            assert!(tops.windows(2).all(|pair| pair[0] < pair[1]));
+            drop(frame);
+            window.input("next", cx);
+            assert_eq!(editor.read(cx).text(), "\nHello\n\n\nnext");
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn list_markers_share_text_columns_and_first_line_height(cx: &mut TestAppContext) {
+        let source = "- Hello notebook!\n\n".to_owned()
+            + &(1..=12)
+                .map(|number| format!("{number}. Hello notebook!"))
+                .collect::<Vec<_>>()
+                .join("\n");
+        let (handle, editor) = open(cx, &source);
+        editor.update(cx, |view, _| {
+            assert!(
+                view.state
+                    .projection
+                    .leaves
+                    .iter()
+                    .any(|leaf| leaf.marker.as_deref() == Some("10."))
+            );
+        });
+        for width in [800., 480.] {
+            cx.simulate_window_resize(handle, size(px(width), px(900.)));
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                let view = editor.read(cx);
+                let frame = view.geometry.borrow();
+                let mut text_x = None;
+                for (ix, leaf) in view.state.projection.leaves.iter().enumerate() {
+                    if leaf.marker.is_none() {
+                        continue;
+                    }
+                    let key = view.keys[ix];
+                    let marker = window.find(("list-marker", key)).bounds();
+                    let body = frame.leaves[&key].bounds();
+                    assert!((marker.top() - body.top()).abs() < px(0.01));
+                    assert!(
+                        (marker.size.height - body.size.height).abs() < px(0.01),
+                        "marker {marker:?}, body {body:?}"
+                    );
+                    assert!(marker.right() < body.left());
+                    if let Some(x) = text_x {
+                        assert_eq!(body.left(), x);
+                    }
+                    text_x = Some(body.left());
+                }
+            })
+            .unwrap();
+        }
+    }
+
+    #[gpui_kit::test]
+    fn selection_paints_above_text_background(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "Hello notebook!");
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(primary("cmd-a"), cx);
+            editor.update(cx, |view, cx| {
+                view.run(
+                    &RunCommand::new("style:background-color:#fef08a"),
+                    window,
+                    cx,
+                )
+            });
+            window.press("home", cx);
+            for _ in 0..5 {
+                window.press("shift-right", cx);
+            }
+            window.render_frame(cx);
+            assert_eq!(editor.read(cx).state.range(), 0..5);
+            let quads = window.painted_quads();
+            let background: Background = rgb(0xfef08a).into();
+            let selection: Background = cx.theme().selection.into();
+            let text_bg = quads
+                .iter()
+                .find(|quad| quad.background == background)
+                .expect("text background");
+            let selected = quads
+                .iter()
+                .find(|quad| quad.background == selection)
+                .expect("selection background");
+            assert!(selected.order > text_bg.order);
+            assert!(selected.bounds.size.width < text_bg.bounds.size.width);
+        })
+        .unwrap();
     }
     #[gpui_kit::test]
     fn toolbar_styles_reflow_geometry_and_replace_through_controls(cx: &mut TestAppContext) {

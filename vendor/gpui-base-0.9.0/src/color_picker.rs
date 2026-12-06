@@ -11,7 +11,7 @@ use gpui::{
 use smallvec::SmallVec;
 
 use crate::{
-    RoleOverride, StyledExt as _,
+    RoleOverride, StyledExt as _, TestSupportExt as _,
     actions::{Cancel, Confirm},
     input::InputEvent,
     slider::{SliderEvent, SliderState},
@@ -255,6 +255,11 @@ impl ColorPickerState {
     /// Returns the committed color.
     pub fn value(&self) -> Option<Hsla> {
         self.value
+    }
+
+    /// Returns the committed color as `#RRGGBB` or `#RRGGBBAA` without channel truncation.
+    pub fn value_hex(&self) -> Option<String> {
+        self.value.map(hex_string)
     }
 
     /// Returns the color currently being previewed.
@@ -560,6 +565,7 @@ impl RenderOnce for ColorPicker {
         let handler = self.on_open_change;
 
         self.base
+            .test_support()
             .when_some(self.role.resolve(|| Role::Button), |this, role| {
                 this.role(role)
             })
@@ -738,6 +744,7 @@ impl RenderOnce for ColorSwatch {
             .clone();
 
         self.base
+            .test_support()
             .when_some(self.role.resolve(|| Role::RadioButton), |this, role| {
                 this.role(role)
             })

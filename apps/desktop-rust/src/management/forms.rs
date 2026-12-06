@@ -1,7 +1,6 @@
 use super::*;
-use gpui_kit::component::FocusableExt;
 use gpui_kit::{
-    Render, SharedString,
+    InteractiveElement, Render, SharedString,
     component::{
         ActiveTheme, Disableable,
         checkbox::Checkbox,
@@ -34,7 +33,7 @@ impl FormKind {
             Self::Retention => "management-retention",
         }
     }
-    fn title(self) -> &'static str {
+    pub(super) fn title(self) -> &'static str {
         match self {
             Self::EditLocal => "修改本地备份范围",
             Self::Local => "添加本地备份目标",
@@ -68,7 +67,7 @@ impl FormKind {
         }
     }
 }
-struct Form {
+pub(super) struct Form {
     kind: FormKind,
     fields: Vec<(&'static str, Entity<InputState>)>,
     choices: Vec<Choice>,
@@ -127,48 +126,97 @@ impl ManagementView {
             error: String::new(),
             choice_page: 0,
         });
-        let owner = cx.weak_entity();
-        window.open_dialog(cx, move |dialog, _, _| {
-            let form = form.clone();
-            let submit = form.clone();
-            let owner = owner.clone();
-            dialog
-                .title(kind.title())
-                .child(form)
-                .footer(
-                    DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
-                        .child(
-                            DialogAction::new().child(
-                                Button::new("management-form-submit")
-                                    .focus_ring(false)
-                                    .primary()
-                                    .label(match kind {
-                                        FormKind::Integrity => "检查",
-                                        FormKind::Cleanup => "预览",
-                                        _ => "保存",
-                                    }),
-                            ),
-                        ),
-                )
-                .on_ok(move |_, window, cx| {
-                    let result = submit.update(cx, |form, cx| {
-                        let result = form.operation(cx);
-                        if let Err(error) = &result {
-                            form.error = error.clone();
-                            cx.notify();
-                        }
-                        result
+        if let Some(target) = self.current_target().cloned() {
+            form.update(cx, |form, cx| {
+                if matches!(kind, FormKind::EditLocal | FormKind::Retention) {
+                    form.selected.insert(target.id().to_owned());
+                }
+                if matches!(kind, FormKind::EditLocal)
+                    && let Some(details) = target.target()
+                {
+                    form.selected
+                        .extend(details.notebooks().iter().map(|(id, _)| id.clone()));
+                    form.fields[0].1.update(cx, |input, cx| {
+                        input.set_value(details.interval_minutes().to_string(), window, cx)
                     });
-                    if let Ok(operation) = result {
-                        let _ =
-                            owner.update(cx, |this, cx| this.start(operation, false, window, cx));
-                        true
-                    } else {
-                        false
-                    }
-                })
+                }
+            });
+        }
+        self.return_focus = window.focused(cx);
+        self.form = Some(form);
+        self.focus.focus(window, cx);
+        cx.notify();
+    }
+    pub(super) fn submit_form(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(form) = self.form.clone() else {
+            return;
+        };
+        if form.read(cx).picking || self.submitting {
+            return;
+        }
+        let result = form.update(cx, |form, cx| {
+            let result = form.operation(cx);
+            if let Err(error) = &result {
+                form.error = error.clone();
+                cx.notify();
+            }
+            result
         });
+        if let Ok(operation) = result {
+            self.back(window, cx);
+            self.start(operation, false, window, cx);
+        }
+    }
+    pub(super) fn form_view(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Stateful<gpui_kit::Div> {
+        let form = self.form.clone().expect("active form");
+        let kind = form.read(cx).kind;
+        let title = kind.title();
+        let label = match kind {
+            FormKind::Integrity => "检查",
+            FormKind::Cleanup => "预览",
+            FormKind::Local | FormKind::Cloud | FormKind::Connection => "添加",
+            FormKind::ConnectLocal => "连接",
+            _ => "保存",
+        };
+        self.surface(title, true, window, cx)
+            .child(
+                div()
+                    .id("management-form-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scrollbar()
+                    .child(div().p_6().child(form.clone())),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .px_6()
+                    .py_3()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .child(
+                        Button::new("management-form-cancel")
+                            .label("取消")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.back(window, cx);
+                            })),
+                    )
+                    .child(
+                        Button::new("management-form-submit")
+                            .primary()
+                            .label(label)
+                            .disabled(self.submitting || form.read(cx).picking)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.submit_form(window, cx)),
+                            ),
+                    ),
+            )
     }
     pub(super) fn restore_archive(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let prompt = cx.prompt_for_paths(gpui_kit::PathPromptOptions {
@@ -284,7 +332,7 @@ impl ManagementView {
     }
 }
 impl Form {
-    fn operation(&self, cx: &App) -> Result<Operation, String> {
+    pub(super) fn operation(&self, cx: &App) -> Result<Operation, String> {
         let values = self
             .fields
             .iter()
@@ -423,7 +471,6 @@ impl Render for Form {
             view = view.child(
                 div().flex().flex_col().gap_1().child(*label).child(
                     Input::new(state)
-                        .focus_ring(false)
                         .id(SharedString::from(format!("management-field-{ix}")))
                         .aria_label(*label),
                 ),
@@ -433,7 +480,6 @@ impl Render for Form {
             view = view
                 .child(
                     Button::new("management-pick-directory")
-                        .focus_ring(false)
                         .label("选择目录…")
                         .disabled(self.picking)
                         .on_click(cx.listener(|this, _, window, cx| this.pick(window, cx))),
@@ -442,20 +488,27 @@ impl Render for Form {
                     self.directory
                         .as_ref()
                         .map(|p| p.display().to_string())
-                        .unwrap_or_else(|| "尚未选择目录。选择 AnynoteBackup 的上级目录。".into()),
+                        .unwrap_or_else(|| "尚未选择目录".into()),
                 );
+        }
+        if matches!(self.kind, FormKind::Local | FormKind::Cloud) {
+            view = view.child(
+                div()
+                    .text_sm()
+                    .text_color(cx.theme().muted_foreground)
+                    .child("新目标的自动备份默认关闭，添加后可开启。"),
+            );
         }
         if !matches!(self.kind, FormKind::Connection | FormKind::ConnectLocal) {
             view = view.child("选择范围");
             if self.choices.is_empty() {
-                view = view.child("暂无可选项。关闭此窗口，刷新管理页或先添加连接。");
+                view = view.child("暂无可选项。返回后添加笔记本或云连接。");
             }
             for choice in self.choices.iter().skip(self.choice_page * 8).take(8) {
                 let id = choice.id().to_owned();
                 let kind = choice.kind().clone();
                 view = view.child(
                     Checkbox::new(SharedString::from(format!("management-choice-{id}")))
-                        .focus_ring(false)
                         .label(choice.name().to_owned())
                         .checked(self.selected.contains(&id))
                         .on_click(cx.listener(move |this, checked, _, cx| {
@@ -484,7 +537,6 @@ impl Render for Form {
                         .gap_2()
                         .child(
                             Button::new("management-choices-prev")
-                                .focus_ring(false)
                                 .label("上一页")
                                 .disabled(self.choice_page == 0)
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -494,7 +546,6 @@ impl Render for Form {
                         )
                         .child(
                             Button::new("management-choices-next")
-                                .focus_ring(false)
                                 .label("下一页")
                                 .disabled((self.choice_page + 1) * 8 >= self.choices.len())
                                 .on_click(cx.listener(|this, _, _, cx| {
@@ -510,7 +561,5 @@ impl Render for Form {
                 .text_color(cx.theme().danger)
                 .child(self.error.clone()),
         )
-        .max_h_96()
-        .overflow_y_scrollbar()
     }
 }

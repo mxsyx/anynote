@@ -165,8 +165,7 @@ def evaluate_native(reports):
         for name, values in report["samples"].items():
             samples.setdefault(name, []).extend(values)
     result = {"save_commit": budget(samples.get("save_ack_ms", []), 150),
-              "search": budget(samples.get("search_ipc_ms", []), 500),
-              "backlinks": budget(samples.get("backlinks_ipc_ms", []), 500)}
+              "search": budget(samples.get("search_ipc_ms", []), 500)}
     for name, metric, limit, minimum, inclusive, percentile in (
         ("startup", "startup_draw_ms", 3000, 5, False, "p95"),
         ("open", "open_draw_ms", 300, 20, False, "p95"),
@@ -230,7 +229,7 @@ def validate_native_report(data):
         raise ValueError("unsupported native report schema")
     for metric, minimum in (("startup_draw_ms", 1), ("first_open_draw_ms", 1),
                             ("open_draw_ms", 20), ("save_ack_ms", 20),
-                            ("search_ipc_ms", 20), ("backlinks_ipc_ms", 20),
+                            ("search_ipc_ms", 20),
                             ("input_draw_ms", 100), ("scroll_draw_ms", 100)):
         values = data["samples"][metric]
         stats(values)

@@ -125,10 +125,7 @@ fn full_and_current_zip64_roundtrip_and_current_erases_old_pages() {
         assert_eq!(m.includes_history, Some(mode == SnapshotMode::Full));
         let checked = validate_archive(&output, dir.path(), &Cancellation::default()).unwrap();
         let book = ReadonlyNotebook::open(checked.path(), Some(&id)).unwrap();
-        assert_eq!(
-            book.history(&note).unwrap().len(),
-            if mode == SnapshotMode::Full { 2 } else { 1 }
-        );
+        assert_eq!(book.history(&note).unwrap().len(), 1);
         let bytes = fs::read(checked.path().join("notebook.sqlite")).unwrap();
         if mode == SnapshotMode::Current {
             for secret in [
@@ -168,7 +165,7 @@ fn persistent_snapshot_restore_survives_corrupt_source_and_rejects_bad_name() {
             .history(&note)
             .unwrap()
             .len(),
-        2
+        1
     );
     assert_eq!(fs::read(path).unwrap(), b"corrupt database evidence");
     assert!(

@@ -186,19 +186,6 @@ async fn exercise(
             return Err(format!("search expected one result, got {}", hits.len()));
         }
         sample(report, "search_ipc_ms", start);
-        let start = Instant::now();
-        let Reply::Workspace(WorkspaceReply::Backlinks(links)) = reply(
-            client,
-            Command::Workspace(WorkspaceCommand::Backlinks { id: id.clone() }),
-        )
-        .await?
-        else {
-            return Err("backlinks failed".into());
-        };
-        if links.len() != 64 {
-            return Err(format!("expected 64 backlinks, got {}", links.len()));
-        }
-        sample(report, "backlinks_ipc_ms", start);
     }
     // The acknowledgement and reopened bytes, not the button callback, end a save sample.
     for _ in 0..20 {
@@ -368,12 +355,6 @@ async fn exercise(
                 Duration::from_secs(20),
             )
             .map_err(|error| format!("{error:?}"))?;
-        let backlinks = client
-            .submit(
-                Command::Workspace(WorkspaceCommand::Backlinks { id: id.clone() }),
-                Duration::from_secs(20),
-            )
-            .map_err(|error| format!("{error:?}"))?;
         let start = Instant::now();
         window
             .update(cx, |_, w, cx| {
@@ -395,19 +376,6 @@ async fn exercise(
             return Err(format!(
                 "concurrent search expected one result, got {}",
                 hits.len()
-            ));
-        }
-        let Response::Reply(Reply::Workspace(WorkspaceReply::Backlinks(links))) = backlinks
-            .receive()
-            .await
-            .map_err(|error| format!("{error:?}"))?
-        else {
-            return Err("concurrent backlinks failed".into());
-        };
-        if links.len() != 64 {
-            return Err(format!(
-                "concurrent backlinks expected 64 results, got {}",
-                links.len()
             ));
         }
         sample(report, "load_backend_ack_ms", backend_start);
@@ -460,8 +428,8 @@ fn main() {
         gpui_kit::init(cx);document_editor::install_actions(cx);BackendSession::install(client.clone(),cx);
         cx.activate(true);
         cx.spawn(async move |cx| {
-            let mut report=json!({"schema":1,"platform":std::env::consts::OS,"arch":std::env::consts::ARCH,"cache":"os_cache_retained","fixture":fixture,"load_seconds":seconds,"samples":{},"scroll_traversal":{},"save_observations":[],"concurrent_load":"backend search and backlinks submitted before each editor input/delete draw; acknowledgements checked afterward","evidence":"real OS editor windows with explicit process lifetime; GPUI input dispatch and synchronous draw; no compositor present fence or native IME"});
-            for name in ["startup_draw_ms","first_open_draw_ms","backlinks_ipc_ms","open_ipc_ms","open_draw_ms","search_ipc_ms","save_ack_ms","input_draw_ms","navigation_draw_ms","scroll_draw_ms","load_draw_ms","load_backend_ack_ms"] {report["samples"][name]=json!([]);}
+            let mut report=json!({"schema":1,"platform":std::env::consts::OS,"arch":std::env::consts::ARCH,"cache":"os_cache_retained","fixture":fixture,"load_seconds":seconds,"samples":{},"scroll_traversal":{},"save_observations":[],"concurrent_load":"backend search submitted before each editor input/delete draw; acknowledgements checked afterward","evidence":"real OS editor windows with explicit process lifetime; GPUI input dispatch and synchronous draw; no compositor present fence or native IME"});
+            for name in ["startup_draw_ms","first_open_draw_ms","open_ipc_ms","open_draw_ms","search_ipc_ms","save_ack_ms","input_draw_ms","navigation_draw_ms","scroll_draw_ms","load_draw_ms","load_backend_ack_ms"] {report["samples"][name]=json!([]);}
             let result=exercise(cx,&client,id,started,seconds,&mut report).await;
             report["failure"]=json!(result.err());
             let shutdown=reply(&client,Command::Shutdown).await;

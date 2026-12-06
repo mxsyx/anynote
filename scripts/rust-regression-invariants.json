@@ -2,7 +2,7 @@
   {
     "id": "INV-01",
     "tests": [
-      "notebook_create_read_search_history_theme_and_dialog_focus",
+      "notebook_create_read_search_theme_and_dialog_focus",
       "external_detach_retains_files_and_preferences_survive_reconnect"
     ],
     "legacy_entry": "test:bookshelf",
@@ -11,7 +11,7 @@
   {
     "id": "INV-02",
     "tests": [
-      "organization_history_search_and_transfer_use_real_backend",
+      "organization_search_and_transfer_use_real_backend",
       "directory_drag_updates_real_parent_and_keyboard_remains_operable"
     ],
     "legacy_entry": "test:organization / test:transfer",
@@ -36,7 +36,7 @@
   },
   {
     "id": "INV-05",
-    "tests": ["backlinks_survive_rename_and_external_offline_state_recovers"],
+    "tests": ["note_runtime_undo_redo_survives_switch_and_close"],
     "legacy_entry": "test:document",
     "remaining": "真实阅读导航/布局"
   },
@@ -69,9 +69,7 @@
   },
   {
     "id": "INV-09",
-    "tests": [
-      "real_backend_atomic_board_history_retry_transfer_archive_and_export"
-    ],
+    "tests": ["real_backend_atomic_board_retry_transfer_archive_and_export"],
     "legacy_entry": "test:editor",
     "remaining": "系统 WebView 白板的真实输入法、跨平台与完整工具验收"
   },
@@ -180,7 +178,7 @@
     "id": "INV-22",
     "tests": [
       "connection_form_validation_masking_and_cancel_preserve_focus",
-      "notebook_create_read_search_history_theme_and_dialog_focus"
+      "notebook_create_read_search_theme_and_dialog_focus"
     ],
     "legacy_entry": "test:management",
     "remaining": "真实 DPI/读屏/动画偏好"

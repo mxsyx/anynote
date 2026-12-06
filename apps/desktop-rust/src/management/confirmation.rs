@@ -1,0 +1,248 @@
+use super::*;
+use gpui_kit::{
+    InteractiveElement, SharedString,
+    component::{ActiveTheme, Disableable, checkbox::Checkbox, scroll::ScrollableElement},
+    div,
+};
+
+pub(super) struct Confirmation {
+    operation: Option<Operation>,
+    title: String,
+    description: String,
+    lines: Vec<(String, String)>,
+    needs_check: bool,
+    checked: bool,
+    restore: bool,
+    backup: Option<BackupVersion>,
+}
+impl Confirmation {
+    pub(super) fn new(operation: Operation, jobs: &[JobDetails], selected: Option<Uuid>) -> Self {
+        let restore = matches!(
+            operation,
+            Operation::LocalRestore { .. }
+                | Operation::CloudRestore { .. }
+                | Operation::ArchiveRestore { .. }
+        );
+        let lines = if restore {
+            vec![]
+        } else {
+            jobs.iter()
+                .find(|job| Some(job.task().id()) == selected)
+                .map(|job| {
+                    let mut lines = vec![("预览结果".into(), job.report().summary().into())];
+                    lines.extend_from_slice(job.report().lines());
+                    lines
+                })
+                .unwrap_or_default()
+        };
+        Self {
+            title: if restore {
+                "恢复为新笔记本".into()
+            } else {
+                operation.title().into()
+            },
+            description: match &operation {
+                Operation::CleanupApply { .. } => {
+                    "将本次预览中的旧快照移入隔离区。隔离后仍可恢复，永久删除需另行确认。".into()
+                }
+                Operation::CleanupPurge { .. } => "永久删除本次隔离区中的快照，无法撤销。".into(),
+                _ => operation.confirmation().unwrap_or_default(),
+            },
+            backup: jobs
+                .iter()
+                .rev()
+                .flat_map(|job| job.report().backups())
+                .find(|backup| same_restore_source(backup.restore(), &operation))
+                .cloned(),
+            operation: Some(operation),
+            lines,
+            needs_check: !restore,
+            checked: false,
+            restore,
+        }
+    }
+    pub(super) fn clear_diagnostics() -> Self {
+        Self {
+            operation: None,
+            title: "清空诊断记录".into(),
+            description: "清空后无法恢复。可先导出需要保留的记录。".into(),
+            lines: vec![],
+            needs_check: false,
+            checked: false,
+            restore: false,
+            backup: None,
+        }
+    }
+}
+impl ManagementView {
+    pub(super) fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let had_surface = self.form.take().is_some() | self.confirmation.take().is_some();
+        if had_surface {
+            if let Some(focus) = self.return_focus.take() {
+                window.defer(cx, move |window, cx| focus.focus(window, cx));
+            }
+            cx.notify();
+        }
+        had_surface
+    }
+    pub(super) fn submit_surface(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.form.is_some() {
+            self.submit_form(window, cx);
+            return;
+        }
+        let Some(confirm) = &self.confirmation else {
+            return;
+        };
+        if self.submitting || (confirm.needs_check && !confirm.checked) {
+            return;
+        }
+        let operation = confirm.operation.clone();
+        self.back(window, cx);
+        match operation {
+            Some(operation) => self.start(operation, true, window, cx),
+            None => self.send(Command::ClearDiagnostics, window, cx),
+        }
+    }
+    pub(super) fn confirmation_view(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Stateful<gpui_kit::Div> {
+        let confirmation = self.confirmation.as_ref().expect("active confirmation");
+        let title = confirmation.title.clone();
+        let enabled = !self.submitting && (!confirmation.needs_check || confirmation.checked);
+        let restore = confirmation.restore;
+        let clear = confirmation.operation.is_none();
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .p_6()
+            .child(confirmation.description.clone());
+        if restore && let Some(backup) = &confirmation.backup {
+            body = body.child(
+                div()
+                    .rounded_md()
+                    .bg(cx.theme().muted)
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(backup.name().to_owned())
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(backup.created_at().to_owned()),
+                    ),
+            );
+        }
+        for (label, value) in &confirmation.lines {
+            body = body.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(label.clone()),
+                    )
+                    .child(value.clone()),
+            );
+        }
+        if confirmation.needs_check {
+            body = body.child(
+                Checkbox::new("management-confirm-check")
+                    .label("我已核对操作范围和后果")
+                    .checked(confirmation.checked)
+                    .on_click(cx.listener(|this, checked, _, cx| {
+                        if let Some(confirmation) = &mut this.confirmation {
+                            confirmation.checked = *checked;
+                        }
+                        cx.notify();
+                    })),
+            );
+        }
+        let button = Button::new(if clear {
+            "diagnostics-clear-confirm"
+        } else {
+            "management-confirm-submit"
+        })
+        .label(if restore {
+            "开始恢复"
+        } else if clear {
+            "清空"
+        } else {
+            "确认执行"
+        })
+        .disabled(!enabled)
+        .on_click(cx.listener(|this, _, window, cx| this.submit_surface(window, cx)));
+        self.surface(SharedString::from(title), true, window, cx)
+            .child(
+                div()
+                    .id("management-confirm-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scrollbar()
+                    .child(body),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .px_6()
+                    .py_3()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .child(
+                        Button::new("management-confirm-cancel")
+                            .label("取消")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.back(window, cx);
+                            })),
+                    )
+                    .child(if restore {
+                        button.primary()
+                    } else {
+                        button.danger()
+                    }),
+            )
+    }
+}
+
+fn same_restore_source(left: &Operation, right: &Operation) -> bool {
+    match (left, right) {
+        (
+            Operation::LocalRestore {
+                target: a,
+                notebook: b,
+                ..
+            },
+            Operation::LocalRestore {
+                target: x,
+                notebook: y,
+                ..
+            },
+        ) => (a, b) == (x, y),
+        (
+            Operation::CloudRestore {
+                connection: a,
+                notebook: b,
+                lineage: c,
+                generation: d,
+                ..
+            },
+            Operation::CloudRestore {
+                connection: w,
+                notebook: x,
+                lineage: y,
+                generation: z,
+                ..
+            },
+        ) => (a, b, c, d) == (w, x, y, z),
+        _ => false,
+    }
+}

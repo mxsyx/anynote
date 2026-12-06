@@ -9,6 +9,61 @@ use std::time::{Duration, Instant};
 #[derive(Default)]
 struct DocumentWindows(Vec<(AnyWindowHandle, WeakEntity<DocumentEditor>)>);
 impl Global for DocumentWindows {}
+
+#[derive(Default)]
+struct RuntimeSessions(HashMap<(uuid::Uuid, uuid::Uuid), RuntimeSession>);
+struct RuntimeSession {
+    state: DocumentSession,
+    staged: images::StagedImages,
+}
+impl Global for RuntimeSessions {}
+
+impl RuntimeSessions {
+    fn take(
+        &mut self,
+        snapshot: DocumentSnapshot,
+        staged: &mut images::StagedImages,
+    ) -> DocumentSession {
+        let cached = self
+            .0
+            .remove(&(snapshot.id().notebook(), snapshot.id().note()))
+            .filter(|cached| {
+                cached.state.save.as_ref().is_some_and(|save| {
+                    !save.dirty()
+                        && save.base().content().body() == snapshot.content().body()
+                        && save.base().resources() == snapshot.resources()
+                        && save.base().primary_image() == snapshot.primary_image()
+                        && save.base().primary_pdf() == snapshot.primary_pdf()
+                })
+            });
+        let RuntimeSession {
+            mut state,
+            staged: retained,
+        } = cached.unwrap_or_else(|| RuntimeSession {
+            state: DocumentSession::new(snapshot.content().body().to_owned()),
+            staged: Default::default(),
+        });
+        *staged = retained;
+        let generation = state.editor.document().generation();
+        let save = state
+            .save
+            .get_or_insert_with(|| session::SaveController::new(snapshot.clone()));
+        save.accept_builtin(snapshot, generation);
+        let _ = state.editor.set_selection(state.editor.selection());
+        state
+    }
+    fn park(&mut self, state: DocumentSession, staged: images::StagedImages) {
+        if let Some(save) = &state.save
+            && !save.dirty()
+            && state.composition.is_none()
+        {
+            self.0.insert(
+                (save.base().id().notebook(), save.base().id().note()),
+                RuntimeSession { state, staged },
+            );
+        }
+    }
+}
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FlushState {
     Ready,
@@ -154,13 +209,34 @@ pub(super) async fn request(client: &BackendClient, command: Command) -> Service
     }
 }
 impl DocumentEditor {
+    fn restore_session(&mut self, snapshot: DocumentSnapshot, cx: &mut Context<Self>) {
+        if cx.try_global::<RuntimeSessions>().is_none() {
+            cx.set_global(RuntimeSessions::default());
+        }
+        self.state = cx
+            .global_mut::<RuntimeSessions>()
+            .take(snapshot, &mut self.images.staged);
+        self.layout.reset(self.state.projection.rows.len());
+        self.rekey();
+    }
+    pub(crate) fn park_session(&mut self, cx: &mut App) {
+        if self.state.save.is_none() {
+            return;
+        }
+        let state = std::mem::replace(&mut self.state, DocumentSession::new(String::new()));
+        if cx.try_global::<RuntimeSessions>().is_none() {
+            cx.set_global(RuntimeSessions::default());
+        }
+        cx.global_mut::<RuntimeSessions>()
+            .park(state, std::mem::take(&mut self.images.staged));
+    }
     pub(crate) fn embedded(
         snapshot: DocumentSnapshot,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let mut editor = Self::with_host(snapshot.content().body().to_owned(), true, window, cx);
-        editor.state.save = Some(session::SaveController::new(snapshot));
+        editor.restore_session(snapshot, cx);
         editor
     }
     pub(crate) fn saved_snapshot(&self) -> Option<&DocumentSnapshot> {
@@ -172,7 +248,7 @@ impl DocumentEditor {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut editor = Self::new(snapshot.content().body().to_owned(), window, cx);
-        editor.state.save = Some(session::SaveController::new(snapshot));
+        editor.restore_session(snapshot, cx);
         if let Some(resource) = editor
             .state
             .save
@@ -233,6 +309,11 @@ impl DocumentEditor {
         let Some(base) = self.state.save.as_ref().map(|s| s.base().clone()) else {
             return;
         };
+        let remote = self
+            .state
+            .save
+            .as_ref()
+            .and_then(|save| save.remote.clone());
         let mut staged = self.images.staged.clone();
         self.saving = true;
         self.save_task = Some(cx.spawn_in(window, async move |this, cx| {
@@ -241,16 +322,23 @@ impl DocumentEditor {
                 use sha2::{Digest, Sha256};
                 let cancel = std::sync::atomic::AtomicBool::new(false);
                 let mut total = staged.values().map(|(_, bytes)| bytes.len()).sum::<usize>();
-                for resource in base.resources().keys() {
+                for (resource, expected_hash) in base.resources() {
                     if staged.contains_key(resource) {
                         continue;
                     }
+                    let source = remote
+                        .as_ref()
+                        .filter(|remote| remote.resources().get(resource) == Some(expected_hash))
+                        .unwrap_or(&base);
                     let scope = anynote_core::image::ImageScope {
-                        document: base.id().clone(),
-                        revision: base.head(),
+                        document: source.id().clone(),
+                        revision: source.head(),
                         resource: *resource,
                     };
-                    let (_, bytes) = service::read(&client, &scope, &cancel).await?;
+                    let (hash, bytes) = service::read(&client, &scope, &cancel).await?;
+                    if &hash != expected_hash {
+                        return Err("图片内容已变化，当前草稿已保留".to_string());
+                    }
                     total += bytes.len();
                     if total > 100 * 1024 * 1024 || staged.len() >= 32 {
                         return Err("草稿图片超过单次复制预算，当前草稿已保留".to_string());
@@ -311,6 +399,8 @@ impl DocumentEditor {
         }));
     }
     pub(super) fn install_lifecycle(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.lifecycle
+            .push(cx.on_release(|this, cx| this.park_session(cx)));
         self.lifecycle
             .push(cx.on_release_in(window, |this, window, cx| {
                 this.stop_video(cx);
@@ -411,14 +501,16 @@ impl DocumentEditor {
             return;
         }
         if self.closing {
+            self.park_session(cx);
+            self.reset_images(window, cx);
             window.remove_window();
             return;
         }
         if let Some(snapshot) = self.switching.take() {
+            self.park_session(cx);
             self.reset_images(window, cx);
             self.expanded_blocks.clear();
-            self.state = DocumentSession::new(snapshot.content().body().to_owned());
-            self.state.save = Some(session::SaveController::new(snapshot));
+            self.restore_session(snapshot, cx);
             self.layout.reset(self.state.projection.rows.len());
             self.layout.scroll_to(ListOffset::default());
             self.rekey();
@@ -693,5 +785,87 @@ impl DocumentEditor {
                 )
             })
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod runtime_tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    fn snapshot(body: &str) -> DocumentSnapshot {
+        DocumentSnapshot::new(
+            DocumentId::new(uuid::Uuid::new_v4(), uuid::Uuid::new_v4()),
+            1,
+            uuid::Uuid::new_v4(),
+            DocumentContent::new("Note".into(), body.into()),
+        )
+    }
+
+    fn saved(state: &mut DocumentSession, base: &DocumentSnapshot) -> DocumentSnapshot {
+        let snapshot = DocumentSnapshot::new(
+            base.id().clone(),
+            base.revision() + 1,
+            uuid::Uuid::new_v4(),
+            base.content()
+                .with_body(state.editor.document().source().to_owned()),
+        );
+        state
+            .save
+            .as_mut()
+            .unwrap()
+            .accept_builtin(snapshot.clone(), state.editor.document().generation());
+        snapshot
+    }
+
+    #[test]
+    fn runtime_keeps_note_undo_redo_and_restart_starts_empty() {
+        let mut runtime = RuntimeSessions::default();
+        let initial = snapshot("start");
+        let other = snapshot("other");
+        let mut state = runtime.take(initial.clone(), &mut Default::default());
+        state.select(5, 5).unwrap();
+        state.replace(" edited").unwrap();
+        let current = saved(&mut state, &initial);
+        runtime.park(state, Default::default());
+        let other_state = runtime.take(other, &mut Default::default());
+        assert_eq!(other_state.editor.undo_steps(), 0);
+        runtime.park(other_state, Default::default());
+        let mut state = runtime.take(current.clone(), &mut Default::default());
+        assert_eq!(state.editor.undo_steps(), 1);
+        state.command("undo").unwrap();
+        assert_eq!(state.editor.document().source(), "start");
+        let undone = saved(&mut state, &current);
+        runtime.park(state, Default::default());
+        let mut state = runtime.take(undone, &mut Default::default());
+        assert_eq!(state.editor.redo_steps(), 1);
+        state.command("redo").unwrap();
+        assert_eq!(state.projection.text, "start edited");
+        let current = saved(&mut state, &current);
+        runtime.park(state, Default::default());
+        drop(runtime);
+        let state = RuntimeSessions::default().take(current, &mut Default::default());
+        assert_eq!(state.projection.text, "start edited");
+        assert_eq!(state.editor.undo_steps(), 0);
+        assert_eq!(state.editor.redo_steps(), 0);
+    }
+
+    #[test]
+    fn changed_durable_content_does_not_reuse_stale_undo() {
+        let mut runtime = RuntimeSessions::default();
+        let initial = snapshot("start");
+        let mut state = runtime.take(initial.clone(), &mut Default::default());
+        state.replace("local").unwrap();
+        let current = saved(&mut state, &initial);
+        runtime.park(state, Default::default());
+        let remote = DocumentSnapshot::new(
+            current.id().clone(),
+            current.revision() + 1,
+            uuid::Uuid::new_v4(),
+            current.content().with_body("remote".into()),
+        );
+        let state = runtime.take(remote, &mut Default::default());
+        assert_eq!(state.editor.document().source(), "remote");
+        assert_eq!(state.editor.undo_steps(), 0);
     }
 }

@@ -234,21 +234,28 @@ impl<'a> Structure<'a> {
         if node.kind != NodeKind::Paragraph {
             return Err(StructureError::Unsupported);
         }
-        node.runs.clear();
+        let marker = prefix.trim_end();
+        if !node.text().starts_with(marker) {
+            return Err(StructureError::InvalidPath);
+        }
+        node.runs = cut_runs(&node.runs, marker.len()).1;
         let mut caret_path = path.to_vec();
         match prefix {
             "# " | "## " | "### " | "#### " | "##### " | "###### " => {
                 node.kind = NodeKind::Heading((prefix.len() - 1) as u8)
             }
             "> " => {
-                *node = StructureNode::new(NodeKind::Quote, vec![StructureNode::paragraph(vec![])]);
+                *node = StructureNode::new(
+                    NodeKind::Quote,
+                    vec![StructureNode::paragraph(std::mem::take(&mut node.runs))],
+                );
                 caret_path.push(0);
             }
             "- " | "* " | "1. " | "[] " | "[ ] " => {
                 let checked = matches!(prefix, "[] " | "[ ] ").then_some(false);
                 let item = StructureNode::new(
                     NodeKind::Item { checked },
-                    vec![StructureNode::paragraph(vec![])],
+                    vec![StructureNode::paragraph(std::mem::take(&mut node.runs))],
                 );
                 *node = StructureNode::new(
                     NodeKind::List {

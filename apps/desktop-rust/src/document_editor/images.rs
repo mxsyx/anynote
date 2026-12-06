@@ -23,6 +23,8 @@ pub(super) enum ImageInput {
     File(PathBuf),
     Bytes(String, Vec<u8>),
 }
+pub(super) type StagedImages = HashMap<Uuid, (String, Arc<Vec<u8>>)>;
+
 #[derive(Default)]
 pub(super) struct Images {
     cache: HashMap<Uuid, Entity<ImageView>>,
@@ -33,7 +35,7 @@ pub(super) struct Images {
     subscription: Option<Subscription>,
     task: Option<Task<()>>,
     pub importing: bool,
-    pub staged: HashMap<Uuid, (String, Arc<Vec<u8>>)>,
+    pub staged: StagedImages,
     cancel: Arc<AtomicBool>,
 }
 impl DocumentEditor {

@@ -1,6 +1,5 @@
 use super::*;
 use gpui_kit::component::FocusableExt;
-use gpui_kit::component::form::{Field, Form};
 
 impl Workspace {
     pub(super) fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -9,7 +8,10 @@ impl Workspace {
             window.remove_window();
         });
     }
-    fn clear_editor(&mut self) {
+    fn clear_editor(&mut self, cx: &mut Context<Self>) {
+        if let Some(editor) = &self.editor {
+            editor.update(cx, |editor, cx| editor.park_session(cx));
+        }
         self.editor_subscription = None;
         self.editor = None;
         if self.snapshot.is_none() {
@@ -22,7 +24,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.clear_editor();
+        self.clear_editor(cx);
         if snapshot.primary_pdf().is_some() || snapshot.primary_image().is_some() {
             return;
         }
@@ -57,7 +59,7 @@ impl Workspace {
         self.save_then(window, cx, |this, window, cx| {
             this.remember_position(window, cx);
             this.snapshot = None;
-            this.clear_editor();
+            this.clear_editor(cx);
             this.focus.focus(window, cx);
             cx.notify();
         });
@@ -79,6 +81,9 @@ impl Workspace {
                 let _ = this.update(cx, |this, cx| {
                     this.busy = false;
                     this.status = "草稿尚未保存，请在编辑器中处理错误后重试".into();
+                    if let Some(rename) = &mut this.rename {
+                        rename.saving = false;
+                    }
                     cx.notify();
                 });
                 return;
@@ -114,16 +119,14 @@ impl Workspace {
         self.persist_preferences(window, cx);
     }
     pub(super) fn reset_book(&mut self, book: Option<Uuid>, cx: &mut Context<Self>) {
+        self.rename = None;
+        self.drop_target = None;
         self.generation += 1;
         self.book = book;
         self.snapshot = None;
-        self.clear_editor();
+        self.clear_editor(cx);
         self.pending_anchor = None;
         self.pending_position = None;
-        self.revision = None;
-        self.history.clear();
-        self.history_next = None;
-        self.backlinks.clear();
         self.nodes.clear();
         self.expanded.clear();
         self.tree.update(cx, |tree, cx| tree.set_items(vec![], cx));
@@ -150,14 +153,11 @@ impl Workspace {
             return;
         };
         self.remember_position(window, cx);
-        self.clear_editor();
+        self.clear_editor(cx);
         self.generation += 1;
         let generation = self.generation;
         self.busy = true;
         self.status = "正在打开笔记…".into();
-        self.history.clear();
-        self.backlinks.clear();
-        self.revision = None;
         cx.spawn_in(window, async move |this, cx| {
             let result = request(&client, Command::OpenDocument { id: id.clone() }).await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -204,7 +204,7 @@ impl Workspace {
         let Some(snapshot) = self.snapshot.clone() else {
             return;
         };
-        if self.busy || self.revision.is_some() {
+        if self.busy {
             return;
         }
         if (snapshot.primary_pdf().is_some() || snapshot.primary_image().is_some())
@@ -224,7 +224,12 @@ impl Workspace {
             this.execute(command, window, cx)
         });
     }
-    fn execute(&mut self, command: WorkspaceCommand, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn execute(
+        &mut self,
+        command: WorkspaceCommand,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(client) = self.client(cx) else {
             return;
         };
@@ -242,9 +247,7 @@ impl Workspace {
         };
         let refresh_note = matches!(
             command,
-            WorkspaceCommand::Patch { .. }
-                | WorkspaceCommand::RestoreRevision { .. }
-                | WorkspaceCommand::CreateNode { folder: false, .. }
+            WorkspaceCommand::Patch { .. } | WorkspaceCommand::CreateNode { folder: false, .. }
         );
         cx.spawn_in(window, async move |this, cx| {
             let result = call(&client, command).await;
@@ -279,7 +282,7 @@ impl Workspace {
                             .is_some_and(|id| this.snapshot.as_ref().is_some_and(|s| s.id() == id))
                         {
                             this.snapshot = None;
-                            this.clear_editor();
+                            this.clear_editor(cx);
                         }
                         match reply {
                             WorkspaceReply::Book(book) => {
@@ -337,7 +340,7 @@ impl Workspace {
         let description = if book.external {
             "将永久删除外部笔记本目录及其中的全部文件，无法撤销。若要保留文件，请使用“取消登记”。"
         } else {
-            "将永久删除此笔记本及其中的全部笔记、附件和历史版本，无法撤销。"
+            "将永久删除此笔记本及其中的全部笔记和附件，无法撤销。"
         };
         let owner = cx.weak_entity();
         let focus = self.notebook_focus.clone();
@@ -408,12 +411,7 @@ impl Workspace {
         );
     }
 
-    pub(super) fn name_dialog(
-        &mut self,
-        kind: &'static str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn create_folder_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
@@ -424,99 +422,20 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let title = match kind {
-            "folder" => "新建目录",
-            "rename-book" => "笔记本设置",
-            "rename" => "重命名",
-            _ => unreachable!("unknown name dialog"),
-        };
-        let value = match kind {
-            "rename" => selected
-                .as_ref()
-                .map(|n| n.title.clone())
-                .unwrap_or_default(),
-            "rename-book" => self
-                .books
-                .iter()
-                .find(|b| Some(b.id) == book)
-                .map(|b| b.title.clone())
-                .unwrap_or_default(),
-            _ => String::new(),
-        };
-        let field = cx.new(|cx| {
-            let mut input = InputState::new(window, cx);
-            input.set_value(value, window, cx);
-            input
-        });
+        let title = "新建目录";
+        let field = cx.new(|cx| InputState::new(window, cx));
         let owner = cx.weak_entity();
-        let book_meta = self.books.iter().find(|b| Some(b.id) == book).cloned();
-        let icon = cx.new(|cx| {
-            let mut input = InputState::new(window, cx).placeholder("笔记本图标");
-            input.set_value(
-                book_meta
-                    .as_ref()
-                    .map(|b| b.icon.clone())
-                    .unwrap_or_default(),
-                window,
-                cx,
-            );
-            input
-        });
-        let color = cx.new(|cx| {
-            let mut input = InputState::new(window, cx).placeholder("笔记本颜色，如 #b18d62");
-            input.set_value(
-                book_meta
-                    .as_ref()
-                    .map(|b| b.color.clone())
-                    .unwrap_or_default(),
-                window,
-                cx,
-            );
-            input
-        });
-        window.open_dialog(cx, move |dialog, window, _| {
+        window.open_dialog(cx, move |dialog, _, _| {
             let field = field.clone();
             let owner = owner.clone();
             let selected = selected.clone();
-            let book_meta = book_meta.clone();
-            let icon = icon.clone();
-            let color = color.clone();
             let name_input = Input::new(&field)
                 .focus_ring(false)
                 .id("workspace-name")
-                .aria_label(if kind == "rename-book" {
-                    "笔记本名称"
-                } else {
-                    title
-                });
-            let content = if kind == "rename-book" {
-                Form::horizontal()
-                    .label_width(window.rem_size() * 4.)
-                    .gap_y_4()
-                    .child(Field::new().label("名称").child(name_input))
-                    .child(
-                        Field::new().label("图标").child(
-                            Input::new(&icon)
-                                .id("workspace-book-icon")
-                                .focus_ring(false)
-                                .aria_label("笔记本图标"),
-                        ),
-                    )
-                    .child(
-                        Field::new().label("颜色").child(
-                            Input::new(&color)
-                                .id("workspace-book-color")
-                                .focus_ring(false)
-                                .aria_label("笔记本颜色"),
-                        ),
-                    )
-                    .into_any_element()
-            } else {
-                name_input.into_any_element()
-            };
+                .aria_label(title);
             dialog
                 .title(title)
-                .child(content)
+                .child(name_input)
                 .footer(
                     DialogFooter::new()
                         .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
@@ -534,40 +453,17 @@ impl Workspace {
                     if value.is_empty() {
                         return false;
                     }
-                    let command = match kind {
-                        "rename-book" => {
-                            let Some(meta) = &book_meta else {
-                                return false;
-                            };
-                            WorkspaceCommand::RenameBook {
-                                book: meta.id,
-                                title: value,
-                                icon: icon.read(cx).value().trim().to_owned(),
-                                color: color.read(cx).value().trim().to_owned(),
+                    let command = WorkspaceCommand::CreateNode {
+                        book: book.unwrap(),
+                        parent: selected.as_ref().and_then(|n| {
+                            if n.folder {
+                                Some(n.id.note())
+                            } else {
+                                n.parent
                             }
-                        }
-                        "rename" => {
-                            let Some(node) = &selected else {
-                                return false;
-                            };
-                            WorkspaceCommand::Patch {
-                                id: node.id.clone(),
-                                expected: node.revision,
-                                title: Some(value),
-                            }
-                        }
-                        _ => WorkspaceCommand::CreateNode {
-                            book: book.unwrap(),
-                            parent: selected.as_ref().and_then(|n| {
-                                if n.folder {
-                                    Some(n.id.note())
-                                } else {
-                                    n.parent
-                                }
-                            }),
-                            title: value,
-                            folder: true,
-                        },
+                        }),
+                        title: value,
+                        folder: true,
                     };
                     let _ = owner.update(cx, |this, cx| this.mutate(command, window, cx));
                     true
@@ -750,86 +646,6 @@ impl Workspace {
         }));
         cx.notify();
     }
-    pub(super) fn details(&mut self, history: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.save_then(window, cx, move |this, window, cx| {
-            this.load_details(history, window, cx);
-        });
-    }
-    fn load_details(&mut self, history: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.snapshot.as_ref().map(|s| s.id().clone()) else {
-            return;
-        };
-        let Some(client) = self.client(cx) else {
-            return;
-        };
-        let generation = self.generation;
-        let command = if history {
-            WorkspaceCommand::History {
-                id,
-                offset: self.history_next.unwrap_or(0),
-            }
-        } else {
-            WorkspaceCommand::Backlinks { id }
-        };
-        cx.spawn_in(window, async move |this, cx| {
-            let result = call(&client, command).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.generation != generation {
-                    return;
-                }
-                match result {
-                    Ok(WorkspaceReply::History { entries, next }) => {
-                        if this.history_next.is_none() {
-                            this.history.clear();
-                        }
-                        this.history.extend(entries);
-                        this.history_next = next;
-                    }
-                    Ok(WorkspaceReply::Backlinks(entries)) => {
-                        this.backlinks = entries;
-                        if this.backlinks.is_empty() {
-                            this.status = "没有反向链接".into();
-                        }
-                    }
-                    Err(error) => this.status = format!("无法加载：{}", error_text(&error)),
-                    _ => {}
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-    pub(super) fn preview_revision(
-        &mut self,
-        revision: Uuid,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(id) = self.snapshot.as_ref().map(|s| s.id().clone()) else {
-            return;
-        };
-        let Some(client) = self.client(cx) else {
-            return;
-        };
-        self.revision = Some(revision);
-        let generation = self.generation;
-        cx.spawn_in(window, async move |this, cx| {
-            let result = call(&client, WorkspaceCommand::Revision { id, revision }).await;
-            let _ = this.update(cx, |this, cx| {
-                if this.generation != generation || this.revision != Some(revision) {
-                    return;
-                }
-                match result {
-                    Ok(WorkspaceReply::Revision(body)) => this.set_reading_text(&body, cx),
-                    Err(error) => this.status = error_text(&error).into(),
-                    _ => {}
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
-    }
     pub(super) fn follow_link(&mut self, value: &str, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(anchor) = value.strip_prefix('#') {
             self.follow_anchor(anchor, window, cx);
@@ -846,9 +662,7 @@ impl Workspace {
         }
     }
     fn follow_anchor(&mut self, anchor: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.revision.is_none()
-            && let Some(editor) = &self.editor
-        {
+        if let Some(editor) = &self.editor {
             let target = anchor.replace('-', " ");
             let heading = editor
                 .read(cx)

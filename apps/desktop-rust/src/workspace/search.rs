@@ -351,27 +351,11 @@ impl Workspace {
                             .min_w_0(),
                     )
                     .child(
-                        Button::new("search-clear")
-                            .focus_ring(false)
-                            .ghost()
-                            .small()
-                            .icon(IconName::X)
-                            .accessibility_label("清除搜索")
-                            .disabled(self.query.read(cx).value().is_empty())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.query.update(cx, |input, cx| {
-                                    input.set_value("", window, cx);
-                                    input.focus(window, cx);
-                                });
-                                this.search(window, cx);
-                            })),
-                    )
-                    .child(
                         Button::new("search-close")
                             .focus_ring(false)
                             .ghost()
                             .small()
-                            .label("esc")
+                            .icon(IconName::X)
                             .accessibility_label("关闭搜索")
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.dismiss_search(window, cx)),
@@ -491,6 +475,7 @@ impl Workspace {
                     .border_t_1()
                     .border_color(cx.theme().border)
                     .bg(cx.theme().muted)
+                    .rounded_b(cx.theme().radius_lg * 2.)
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
                     .child("↑ ↓  选择")

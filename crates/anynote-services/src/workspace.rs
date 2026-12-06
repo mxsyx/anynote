@@ -153,38 +153,6 @@ pub fn execute(
             }
             WorkspaceReply::Done
         }
-        C::History { id, offset } => {
-            let revisions = catalog
-                .notebook(&id.notebook().to_string())?
-                .read()
-                .revision_page(&id.note().to_string(), offset)?;
-            let next = (revisions.len() > 100).then_some(offset.saturating_add(100));
-            WorkspaceReply::History {
-                entries: revisions
-                    .into_iter()
-                    .take(100)
-                    .map(|r| Ok(HistoryEntry::new(uuid(&r.id)?, r.created_at, r.actor)))
-                    .collect::<ReadResult<_>>()?,
-                next,
-            }
-        }
-        C::Revision { id, revision } => WorkspaceReply::Revision(
-            catalog
-                .notebook(&id.notebook().to_string())?
-                .read()
-                .revision_body(&id.note().to_string(), &revision.to_string())?,
-        ),
-        C::RestoreRevision {
-            id,
-            expected,
-            revision,
-        } => WorkspaceReply::Node(entry(
-            id.notebook(),
-            catalog
-                .notebook(&id.notebook().to_string())?
-                .restore_revision(&id.note().to_string(), expected, &revision.to_string())?
-                .node,
-        )?),
         _ => return Err(ReadError::invalid_input("此命令需要工作区会话")),
     })
 }
@@ -227,18 +195,4 @@ pub fn search(
         truncated: response.truncated,
         cancelled: response.cancelled,
     })
-}
-pub fn backlinks(catalog: &mut WriteCatalog, id: &DocumentId) -> ReadResult<WorkspaceReply> {
-    Ok(WorkspaceReply::Backlinks(
-        catalog
-            .backlinks(&id.notebook().to_string(), &id.note().to_string())?
-            .into_iter()
-            .map(|b| {
-                Ok(Entry::new(
-                    DocumentId::new(uuid(&b.notebook_id)?, uuid(&b.id)?),
-                    b.title,
-                ))
-            })
-            .collect::<ReadResult<_>>()?,
-    ))
 }

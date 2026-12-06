@@ -128,7 +128,7 @@ fn scope(doc: &DocumentSnapshot, resource: Uuid) -> ImageScope {
     }
 }
 #[test]
-fn upload_save_rotate_history_and_hash_bound_annotations_use_real_backend() {
+fn upload_save_rotate_and_hash_bound_annotations_use_real_backend() {
     let f = Fixture::new();
     let original = png();
     let initial = f.document();
@@ -171,15 +171,14 @@ fn upload_save_rotate_history_and_hash_bound_annotations_use_real_backend() {
         };
         bytes
     };
-    assert_eq!(read(&first, original.len()), original);
     assert_eq!(read(&second, rotated.len()), rotated);
     let token = Uuid::new_v4();
     assert!(
-        matches!(f.reply(Command::Image(ImageCommand::BeginRead{scope:scope(&first,id),token})),Reply::Image(ImageReply::Info{hash:h,..}) if h==hash)
+        matches!(f.reply(Command::Image(ImageCommand::BeginRead{scope:scope(&second,id),token})),Reply::Image(ImageReply::Info{hash:h,..}) if h==second.resources()[&id])
     );
     let mut streamed = vec![];
-    for offset in (0..original.len()).step_by(11) {
-        let length = (original.len() - offset).min(11) as u32;
+    for offset in (0..rotated.len()).step_by(11) {
+        let length = (rotated.len() - offset).min(11) as u32;
         let Reply::Image(ImageReply::Chunk { bytes }) =
             f.reply(Command::Image(ImageCommand::Read {
                 token,
@@ -191,7 +190,7 @@ fn upload_save_rotate_history_and_hash_bound_annotations_use_real_backend() {
         };
         streamed.extend(bytes);
     }
-    assert_eq!(streamed, original);
+    assert_eq!(streamed, rotated);
     f.reply(Command::Image(ImageCommand::EndRead { token }));
     assert_eq!(
         f.failure(Command::Image(ImageCommand::Read {
@@ -219,7 +218,7 @@ fn upload_save_rotate_history_and_hash_bound_annotations_use_real_backend() {
             rectangle,
             body: "迟到".into()
         })),
-        ErrorCode::Conflict
+        ErrorCode::NotFound
     );
     assert_eq!(
         f.failure(Command::Image(ImageCommand::Annotate {
@@ -230,16 +229,6 @@ fn upload_save_rotate_history_and_hash_bound_annotations_use_real_backend() {
         })),
         ErrorCode::Conflict
     );
-    let Reply::Image(ImageReply::Revisions { revisions }) =
-        f.reply(Command::Image(ImageCommand::Revisions {
-            scope: scope(&second, id),
-        }))
-    else {
-        panic!()
-    };
-    assert_eq!(revisions.len(), 2);
-    assert_eq!(revisions[0].revision, second.head());
-    assert_eq!(revisions[1].revision, first.head());
 }
 #[test]
 fn wrong_document_partial_cancel_and_conflict_never_publish_a_resource() {

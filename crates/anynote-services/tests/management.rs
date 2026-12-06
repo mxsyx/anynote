@@ -201,6 +201,14 @@ fn cloud_adapter_discovers_without_local_source_and_rechecks_device_permissions(
         false,
     );
     assert_eq!(o.status(), TaskStatus::Completed, "{:?}", o.report());
+    assert_eq!(o.report().backups().len(), 1);
+    let backup = &o.report().backups()[0];
+    assert_eq!(backup.name(), "Remote book");
+    assert_eq!(backup.bytes(), Some(4096));
+    assert!(
+        matches!(backup.restore(), Operation::CloudRestore { connection: id, destination, .. } if id == &connection && destination.as_os_str().is_empty())
+    );
+
     assert!(
         o.report()
             .actions()

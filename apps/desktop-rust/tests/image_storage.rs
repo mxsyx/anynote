@@ -5,7 +5,7 @@ use std::{fs, io::Cursor, path::PathBuf, sync::atomic::AtomicBool};
 use uuid::Uuid;
 
 #[test]
-fn copy_and_export_keep_image_history_and_rectangle_hashes() {
+fn copy_and_export_keep_current_image_and_annotation_hashes() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../tmp/rm21-storage")
         .join(Uuid::new_v4().to_string());
@@ -58,8 +58,9 @@ fn copy_and_export_keep_image_history_and_rectangle_hashes() {
     let note = book.note(&copied.id).unwrap();
     assert!(note.body.contains("12345678901234567890"));
     let pins = book.revision_resources().unwrap();
-    assert_eq!(pins.len(), 2);
-    for (hash, expected) in [(&old_hash, &original), (&new_hash, &rotated)] {
+    assert_eq!(pins.len(), 1);
+    {
+        let (hash, expected) = (&new_hash, &rotated);
         let pin = pins.iter().find(|r| &r.asset_hash == hash).unwrap();
         let mut asset = book
             .resource(
@@ -81,7 +82,7 @@ fn copy_and_export_keep_image_history_and_rectangle_hashes() {
     );
     let full = cut(SnapshotMode::Full);
     let frozen = ReadonlyNotebook::open(full.path(), Some(&request.target_notebook_id)).unwrap();
-    assert_eq!(frozen.revision_resources().unwrap().len(), 2);
+    assert_eq!(frozen.revision_resources().unwrap().len(), 1);
     assert_eq!(
         frozen.annotations(&copied.id, false).unwrap()[0].target_asset_hash,
         old_hash

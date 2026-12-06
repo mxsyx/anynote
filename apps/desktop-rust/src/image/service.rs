@@ -196,8 +196,7 @@ impl Uploads {
                     ImageCommand::Info { scope }
                     | ImageCommand::Annotations { scope }
                     | ImageCommand::Annotate { scope, .. }
-                    | ImageCommand::DeleteAnnotation { scope, .. }
-                    | ImageCommand::Revisions { scope } => scope,
+                    | ImageCommand::DeleteAnnotation { scope, .. } => scope,
                     _ => unreachable!(),
                 };
                 let book = catalog.notebook(&scope.document.notebook().to_string())?;
@@ -264,24 +263,6 @@ impl Uploads {
                             book.delete_annotation(&annotation.to_string())?;
                         }
                         ImageReply::Ack
-                    }
-                    ImageCommand::Revisions { .. } => {
-                        let mut revisions = vec![];
-                        for rev in book.read().history(&note)? {
-                            let bindings = book.read().resources_at_revision(&note, &rev.id)?;
-                            if let Some(r) = bindings
-                                .iter()
-                                .find(|r| r.revision_id == rev.id && r.resource_id == resource)
-                            {
-                                revisions.push(ImageRevision {
-                                    revision: Uuid::parse_str(&rev.id)
-                                        .expect("storage validates revision IDs"),
-                                    hash: r.asset_hash.clone(),
-                                    created_at: rev.created_at,
-                                });
-                            }
-                        }
-                        ImageReply::Revisions { revisions }
                     }
                     _ => unreachable!(),
                 })

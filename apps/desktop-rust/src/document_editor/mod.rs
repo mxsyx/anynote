@@ -813,7 +813,19 @@ impl DocumentEditor {
                     })),
             );
         } else if let Some(marker) = leaf.marker {
-            content = content.child(div().text_color(cx.theme().muted_foreground).child(marker));
+            content = content.child(
+                div()
+                    .id(("list-marker", key))
+                    .test_support()
+                    .w_6()
+                    .flex_shrink_0()
+                    .text_right()
+                    .whitespace_nowrap()
+                    .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
+                    .line_height(relative(self.paragraph_style(first).0))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(marker),
+            );
         }
         if let Some(block) = self.render_builtin(first, key, cx) {
             content = content.child(div().flex_1().min_w_0().child(block));
