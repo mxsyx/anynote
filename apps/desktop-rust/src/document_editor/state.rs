@@ -358,7 +358,7 @@ impl DocumentSession {
         }
         Ok((structure, start_path, end_path))
     }
-    pub fn paste(&mut self, text: &str, markdown: bool) -> Result<()> {
+    pub fn paste(&mut self, text: &str, rich_clipboard: bool) -> Result<()> {
         if self.pending_task.is_some() {
             return self.replace(text);
         }
@@ -367,16 +367,26 @@ impl DocumentSession {
         let (last, end) = self.projection.at(range.end);
         let leaf = &self.projection.leaves[ix];
         if ix != last || matches!(leaf.kind, NodeKind::Atom | NodeKind::Rule) {
-            if markdown {
-                let (structure, start_path, end_path) = self.range_structure(ix, last)?;
-                let tx = structure
-                    .paste_between((&start_path, start), (&end_path, end), text, self.millis())
-                    .map_err(error)?;
+            if self.projection.leaves[ix..=last]
+                .iter()
+                .all(|leaf| leaf.id.block.is_none())
+            {
+                let tx = anynote_editor::structure::paste_blocks(
+                    self.editor.document(),
+                    self.editor.selection(),
+                    text,
+                    self.millis(),
+                )
+                .map_err(error)?;
                 return self.apply(tx);
             }
-            return self.replace(text);
+            let (structure, start_path, end_path) = self.range_structure(ix, last)?;
+            let tx = structure
+                .paste_between((&start_path, start), (&end_path, end), text, self.millis())
+                .map_err(error)?;
+            return self.apply(tx);
         }
-        if !markdown && leaf.kind == NodeKind::Cell && text.contains(['\t', '\n']) {
+        if !rich_clipboard && leaf.kind == NodeKind::Cell && text.contains('\t') {
             let path = &leaf.id.path[..leaf.id.path.len() - 2];
             let cell = CellAddress::new(
                 leaf.id.path[leaf.id.path.len() - 2],
@@ -394,29 +404,19 @@ impl DocumentSession {
                 .map_err(error)?;
             return self.apply(tx);
         }
-        if matches!(leaf.kind, NodeKind::Code { .. }) || (!markdown && leaf.kind == NodeKind::Cell)
-        {
+        if matches!(leaf.kind, NodeKind::Code { .. }) {
             return self.replace(text);
         }
         let structure = self.structure(leaf)?;
-        let tx = if markdown {
-            structure.paste(
+        let tx = structure
+            .paste(
                 &leaf.id.path,
                 start..end,
                 TextUnit::Utf8,
                 text,
                 self.millis(),
             )
-        } else {
-            structure.paste_plain(
-                &leaf.id.path,
-                start..end,
-                TextUnit::Utf8,
-                text,
-                self.millis(),
-            )
-        }
-        .map_err(error)?;
+            .map_err(error)?;
         self.apply(tx)
     }
     pub fn delete(&mut self, backward: bool) -> Result<()> {

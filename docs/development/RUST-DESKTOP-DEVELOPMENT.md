@@ -36,7 +36,7 @@ sudo dnf install clang cmake fontconfig-devel wayland-devel libxkbcommon-x11-dev
 
 Ubuntu 的开发包清单见 `.github/workflows/rust.yml`；macOS/Windows 使用对应原生 SDK 和编译器。系统 WebView 分别依赖 WKWebView、WebView2 和 WebKitGTK/GTK3，发行环境要求见 [安装说明](../features/NATIVE-INSTALL.md)。
 
-开发和验证使用 `ANYNOTE_RUST_STATE_DIR` 指定隔离状态目录。该目录不代表已接管旧资料；原路径接管和回退的剩余问题见 [F007](../../TODO.md#f007)。原生输入与生命周期探针也只使用隔离资料：
+Debug 构建（包括 `npm run dev`、`npm run desktop`、`npm start` 和默认的 `cargo run`）使用编译时仓库根目录的 `.anynote-dev/`，不受启动工作目录影响。Release 构建默认使用用户主目录下的 `Documents/Anynote/`。`ANYNOTE_RUST_STATE_DIR` 优先于这两个默认路径，可用于隔离验证；后端子进程沿用主进程选定的目录。旧 `~/.local/share/anynote-rust/` 数据不会自动迁移；原路径接管和回退的剩余问题见 [F007](../../TODO.md#f007)。原生输入与生命周期探针也只使用隔离资料：
 
 - `apps/desktop-rust/examples/editor_input_probe.rs`：编辑器实际窗口输入、结构、滚动与拖放；可用 `ANYNOTE_INPUT_PROBE_OUTPUT` 将源文本写到 `tmp/`。
 - `apps/desktop-rust/examples/document_lifecycle_probe.rs`：关闭、重开、系统退出与断线恢复；显式设置 `ANYNOTE_LIFECYCLE_STATE_DIR` 和 `ANYNOTE_LIFECYCLE_BACKEND`，后者指向桌面后端可执行文件。`ANYNOTE_LIFECYCLE_DISCONNECT=1` 用于断线留窗验证。

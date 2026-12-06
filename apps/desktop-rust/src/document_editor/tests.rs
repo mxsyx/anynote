@@ -588,7 +588,7 @@ fn cross_structure_composition_rejects_invalid_ranges_without_starting() {
 }
 
 #[core::prelude::v1::test]
-fn plain_paste_cross_paragraph_replacement_and_code_keep_one_core_history() {
+fn markdown_paste_cross_paragraph_replacement_and_code_keep_one_core_history() {
     let mut state = DocumentSession::new("**first**\n\nsecond\n\nlast".into());
     state.select(2, 9).unwrap();
     state.replace("中").unwrap();
@@ -603,8 +603,13 @@ fn plain_paste_cross_paragraph_replacement_and_code_keep_one_core_history() {
         "**first**\n\nsecond\n\nlast"
     );
     state.select(0, state.projection.text.len()).unwrap();
-    state.paste("*literal*\n\nsecond", false).unwrap();
-    assert_eq!(state.projection.text, "*literal*\nsecond");
+    state.paste("*formatted*\n\nsecond", false).unwrap();
+    assert_eq!(state.projection.text, "formatted\nsecond");
+    assert!(
+        state.projection.leaves[0].runs[0]
+            .marks()
+            .has(anynote_editor::inline::Mark::Emphasis)
+    );
     state.command("code").unwrap();
     state.replace("```\n中文").unwrap();
     assert!(
@@ -614,6 +619,44 @@ fn plain_paste_cross_paragraph_replacement_and_code_keep_one_core_history() {
             .iter()
             .any(|l| matches!(l.kind, NodeKind::Code { .. }))
     );
+}
+
+#[core::prelude::v1::test]
+fn external_markdown_paste_replaces_blank_rows_and_keeps_table_cells() {
+    let mut blank = DocumentSession::new("\n\n\n\n".into());
+    blank.select(0, blank.projection.text.len()).unwrap();
+    blank.paste("**新内容**", false).unwrap();
+    assert_eq!(blank.projection.text, "新内容");
+    assert!(
+        blank.projection.leaves[0].runs[0]
+            .marks()
+            .has(anynote_editor::inline::Mark::Strong)
+    );
+    assert_eq!(blank.editor.undo_steps(), 1);
+    blank.command("undo").unwrap();
+    assert_eq!(blank.editor.document().source(), "\n\n\n\n");
+
+    let source = "| a | b |\n| --- | --- |\n| c | d |";
+    let mut table = DocumentSession::new(source.into());
+    let at = table.projection.text.find('a').unwrap();
+    table.select(at, at + 1).unwrap();
+    table.paste("**新**", false).unwrap();
+    assert!(
+        table
+            .projection
+            .leaves
+            .iter()
+            .any(|leaf| leaf.kind == NodeKind::Cell
+                && leaf.runs.iter().any(|run| run.text() == "新"
+                    && run.marks().has(anynote_editor::inline::Mark::Strong)))
+    );
+    table.command("undo").unwrap();
+    table.select(at, at + 1).unwrap();
+    table.paste("x\ty\nz\tw", false).unwrap();
+    assert!(table.projection.text.contains("x\ny\nz\nw"));
+    assert_eq!(table.editor.undo_steps(), 1);
+    table.command("undo").unwrap();
+    assert_eq!(table.editor.document().source(), source);
 }
 
 #[core::prelude::v1::test]
@@ -848,6 +891,7 @@ mod ui {
         match mac {
             "cmd-a" => "ctrl-a",
             "cmd-c" => "ctrl-c",
+            "cmd-v" => "ctrl-v",
             "cmd-z" => "ctrl-z",
             "cmd-shift-z" => "ctrl-shift-z",
             _ => panic!("unknown platform shortcut"),
@@ -1509,6 +1553,78 @@ mod ui {
             );
             assert!(!editor.read(cx).dragging_selection);
             assert!(editor.read(cx).drag_position.is_none());
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn external_clipboard_paste_parses_markdown_and_undoes_once(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "before\n\nafter");
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(primary("cmd-a"), cx);
+            cx.write_to_clipboard(ClipboardItem::new_string(
+                "# 标题\n\n**粗体** and *斜体*\n\n- 列表\n\n> 引用\n\n```rust\nlet value = 1;\n```\n\n| 名称 |\n| --- |\n| 内容 |".into(),
+            ));
+            window.press(primary("cmd-v"), cx);
+            let view = editor.read(cx);
+            assert!(view.error.is_none(), "{:?}", view.error);
+            assert_eq!(view.undo_steps(), 1);
+            assert!(view.text().contains("标题\n粗体 and 斜体"));
+            assert!(view.text().contains("列表"));
+            assert!(view.text().contains("引用"));
+            assert!(view.state.projection.leaves.iter().any(|leaf| leaf.kind == NodeKind::Heading(1)));
+            assert!(view.state.projection.leaves.iter().any(|leaf| matches!(leaf.kind, NodeKind::Code { .. })));
+            assert!(view.state.projection.leaves.iter().any(|leaf| leaf.kind == NodeKind::Cell));
+            assert!(view.state.projection.leaves.iter().flat_map(|leaf| &leaf.runs).any(|run| {
+                run.text() == "粗体" && run.marks().has(anynote_editor::inline::Mark::Strong)
+            }));
+            let saved = view.source().to_owned();
+            assert_eq!(DocumentSession::new(saved.clone()).projection.text, view.text());
+            window.press(primary("cmd-z"), cx);
+            assert_eq!(editor.read(cx).source(), "before\n\nafter");
+            window.press(primary("cmd-shift-z"), cx);
+            assert_eq!(editor.read(cx).source(), saved);
+        }).unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn clipboard_paste_preserves_rich_metadata(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "");
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            cx.write_to_clipboard(ClipboardItem::new_string_with_json_metadata(
+                "literal".into(),
+                serde_json::json!({"anynote.markdown": "**literal**"}),
+            ));
+            window.press(primary("cmd-v"), cx);
+            assert_eq!(editor.read(cx).text(), "literal");
+            assert!(
+                editor.read(cx).state.projection.leaves[0].runs[0]
+                    .marks()
+                    .has(anynote_editor::inline::Mark::Strong)
+            );
+            window.press(primary("cmd-z"), cx);
+            cx.write_to_clipboard(ClipboardItem::new_string("**external**".into()));
+            window.press(primary("cmd-v"), cx);
+            assert_eq!(editor.read(cx).text(), "external");
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn clipboard_paste_in_code_preserves_literals(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "```markdown\nold\n```");
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(primary("cmd-a"), cx);
+            cx.write_to_clipboard(ClipboardItem::new_string("# literal\n**text**".into()));
+            window.press(primary("cmd-v"), cx);
+            assert_eq!(editor.read(cx).text(), "# literal\n**text**");
+            assert!(matches!(
+                editor.read(cx).state.projection.leaves[0].kind,
+                NodeKind::Code { .. }
+            ));
         })
         .unwrap();
     }

@@ -7,7 +7,7 @@
 ```sh
 # Rust 桌面，工具链由 rust-toolchain.toml 锁定
 cargo build --locked -p anynote-desktop
-cargo run --locked -p anynote-desktop
+npm run dev
 
 # 独立浏览器扩展与 Worker：Node >=24，pnpm 版本见 package.json
 pnpm install --frozen-lockfile
@@ -31,7 +31,7 @@ PDF 预览使用系统 WebView，GPUI/真实窗口测试需相应平台环境；
 
 ## 数据与能力
 
-Notebook 使用 schema v5 SQLite 与不可变附件；当前正文、回收站、批注及既有扩展业务数据按 [兼容契约](docs/design/RUST-DATA-COMPATIBILITY.md) 保全。Rust 当前使用隔离状态目录，正式接管与最新数据回退由 [F007](TODO.md#f007) 控制。
+Notebook 使用 schema v5 SQLite 与不可变附件；当前正文、回收站、批注及既有扩展业务数据按 [兼容契约](docs/design/RUST-DATA-COMPATIBILITY.md) 保全。开发构建（包括 `npm run dev`）默认使用仓库根目录的 `.anynote-dev/`，Release 构建默认使用 `~/Documents/Anynote/`；`ANYNOTE_RUST_STATE_DIR` 可显式覆盖。旧数据不会自动迁移，正式接管与最新数据回退由 [F007](TODO.md#f007) 控制。
 
 已知插件业务迁为 [内置业务范围](docs/design/RUST-MIGRATION-INVENTORY.md)，新桌面不提供通用插件加载、SDK 分发或 QuickJS 宿主。保留 `extension_data` 等数据字段不等于保留插件机制，也不能因字段名称删除用户数据。旧机制的文档仅用于迁移核对。
 

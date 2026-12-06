@@ -9,13 +9,22 @@ use gpui_kit::component::Theme;
 use std::path::PathBuf;
 
 fn state_directory() -> Result<PathBuf, Box<dyn std::error::Error>> {
-    std::env::var_os("ANYNOTE_RUST_STATE_DIR")
-        .map(PathBuf::from)
-        .or_else(|| {
-            directories::ProjectDirs::from("app", "anynote", "anynote-rust")
-                .map(|dirs| dirs.data_local_dir().to_path_buf())
-        })
-        .ok_or_else(|| "no user data directory".into())
+    if let Some(directory) = std::env::var_os("ANYNOTE_RUST_STATE_DIR") {
+        return Ok(PathBuf::from(directory));
+    }
+    #[cfg(debug_assertions)]
+    {
+        let mut root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        root.pop();
+        root.pop();
+        Ok(root.join(".anynote-dev"))
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        directories::BaseDirs::new()
+            .map(|dirs| dirs.home_dir().join("Documents").join("Anynote"))
+            .ok_or_else(|| "no user home directory".into())
+    }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

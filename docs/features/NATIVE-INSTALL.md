@@ -14,7 +14,9 @@ Windows 正常启动会在需要时以 `GPUI_DISABLE_DIRECT_COMPOSITION=1` 重�
 
 ## 数据和升级
 
-安装器只修改安装目录，不移动、不转换、不删除用户数据。旧 Electron 数据位置（macOS `~/Library/Application Support/anynote`、Windows `%APPDATA%/anynote`、Linux `$XDG_CONFIG_HOME/anynote` 或 `~/.config/anynote`）及用户指定的 `ANYNOTE_USER_DATA_DIR` 均保留；实际旧路径以原应用配置为准。Rust 候选继续使用既有 `anynote-rust` 隔离状态目录或显式 `ANYNOTE_RUST_STATE_DIR`，不把新安装视为原路径已接管。
+Release 构建默认把状态、设置和本地笔记本存放在用户主目录下的 `Documents/Anynote/`（Linux/macOS 为 `~/Documents/Anynote/`，Windows 为 `%USERPROFILE%/Documents/Anynote/`）。显式设置 `ANYNOTE_RUST_STATE_DIR` 可覆盖该路径；开发构建使用仓库根目录的 `.anynote-dev/`。
+
+安装器只修改安装目录，不移动、不转换、不删除用户数据。旧 Rust 数据目录（例如 Linux 的 `~/.local/share/anynote-rust/`）、旧 Electron 数据位置（macOS `~/Library/Application Support/anynote`、Windows `%APPDATA%/anynote`、Linux `$XDG_CONFIG_HOME/anynote` 或 `~/.config/anynote`）及用户指定的 `ANYNOTE_USER_DATA_DIR` 均保留，不自动迁入新目录；实际旧路径以原应用配置为准。
 
 - macOS 可挂载 DMG；升级前退出程序并保留旧 `.app`。拖放是系统复制操作，无自动回退保证。需要事务回退时使用开发文档的 `rust-release.py install`，它复制到同卷临时目录、自检、切换目录，再次自检；失败恢复旧目录。
 - Windows 安装器先解包到 `.candidate`、运行资源自检，再将旧安装改名为 `.previous`。切换后自检失败恢复旧目录。保留的 `.previous` 阻止下一次升级，核验后由用户归档。安装中断或锁文件导致回退失败时保留目录并提示人工恢复。安装器不关闭正在运行的程序。

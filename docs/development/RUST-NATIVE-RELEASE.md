@@ -24,7 +24,7 @@ python3 scripts/test-rust-release.py
 - Windows：NSIS 每用户安装，沿用 `app.anynote.desktop` 推导出的旧卸载 GUID；`dumpbin` 保存动态依赖，MSVC WebView2 loader 静态链接，系统 WebView2 Runtime 单独预装。
 - Linux：AppDir `usr/bin` 中放程序，AppRun 直接启动 Rust；appimagetool 和 type2 runtime 的下载地址、asset ID、SHA-256 均锁定。上游 continuous 资产变化时下载校验失败，必须评审新 pin，不能自动接受新哈希。生成后解包并再次核对文件与资源自检。
 
-系统依赖、离线边界和数据路径详见 [原生安装条件](../features/NATIVE-INSTALL.md)。安装不改变既有 `anynote-rust` 隔离运行路径，也不把它改成旧 userData；旧目录和外部笔记本完整保留，正式接管保持 RM14 门控。
+系统依赖、离线边界和数据路径详见 [原生安装条件](../features/NATIVE-INSTALL.md)。Release 构建默认使用 `~/Documents/Anynote/`，显式 `ANYNOTE_RUST_STATE_DIR` 可覆盖；Debug 构建使用仓库根目录的 `.anynote-dev/`。安装不迁移旧 `anynote-rust`、Electron userData 或外部笔记本，正式接管保持 RM14 门控。
 
 ## 资源与完整性
 
