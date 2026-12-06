@@ -1307,7 +1307,7 @@ fn directory_drag_updates_real_parent_and_keyboard_remains_operable(cx: &mut Tes
 }
 
 #[gpui_kit::test]
-fn search_modal_keyboard_filters_close_and_focus(cx: &mut TestAppContext) {
+fn search_modal_keyboard_close_and_focus(cx: &mut TestAppContext) {
     cx.background_executor.allow_parking();
     let backend = Backend::new();
     let Reply::Workspace(WorkspaceReply::Book(book)) = reply(
@@ -1377,8 +1377,6 @@ fn search_modal_keyboard_filters_close_and_focus(cx: &mut TestAppContext) {
         assert!(panel.right() < px(900.));
         assert_eq!(w.find("workspace-query").focused(), Some(true));
         w.input("旅行", cx);
-        assert_eq!(w.find("search-filter-board").disabled(), Some(true));
-        assert_eq!(w.find("search-filter-web").disabled(), Some(true));
     })
     .unwrap();
     spin(cx, window, |w, _| {
@@ -1396,24 +1394,6 @@ fn search_modal_keyboard_filters_close_and_focus(cx: &mut TestAppContext) {
         w.press("up", cx);
         w.render_frame(cx);
         assert_eq!(w.find(first).selected(), Some(true));
-        w.click("search-filter-pdf", cx);
-    })
-    .unwrap();
-    spin(cx, window, |w, _| {
-        hit_ids.iter().all(|id| w.try_find(id.clone()).is_none())
-            && w.find("search-result-count").label() == Some("0 个结果")
-    });
-    cx.update_window(window, |_, w, cx| {
-        w.press("enter", cx);
-        w.render_frame(cx);
-        assert!(w.try_find("workspace-query").is_some());
-        w.click("search-filter-all", cx);
-    })
-    .unwrap();
-    spin(cx, window, |w, _| {
-        hit_ids.iter().all(|id| w.try_find(id.clone()).is_some())
-    });
-    cx.update_window(window, |_, w, cx| {
         w.click("workspace-query", cx);
         w.press(
             if cfg!(target_os = "macos") {

@@ -210,6 +210,23 @@ impl DocumentEditor {
     }
     pub(super) fn decorations(&self, cx: &App) -> HashMap<u64, Vec<(Range<usize>, Hsla)>> {
         let range = self.state.display_selection();
+        let query = self.search.read(cx).value();
+        let matches = if self.show_search && !query.is_empty() {
+            let text = if self.is_composing() {
+                std::borrow::Cow::Owned(self.state.display_text())
+            } else {
+                std::borrow::Cow::Borrowed(self.state.projection.text.as_str())
+            };
+            text.match_indices(query.as_str())
+                .map(|(start, matched)| start..start + matched.len())
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        let active_match = matches
+            .binary_search_by_key(&range.start, |m| m.start)
+            .is_ok_and(|ix| matches[ix] == range);
+        let (match_background, active_background) = theme::search_colors(cx);
         self.state
             .projection
             .leaves
@@ -217,19 +234,32 @@ impl DocumentEditor {
             .enumerate()
             .filter_map(|(ix, _)| {
                 let logical_start = self.state.display_leaf_start(ix);
+                let logical_end = logical_start + self.state.display_leaf_text(ix).len();
+                let mut decorations = Vec::new();
+                let first = matches.partition_point(|matched| matched.end <= logical_start);
+                for matched in matches[first..]
+                    .iter()
+                    .take_while(|m| m.start < logical_end)
+                {
+                    decorations.push((
+                        matched.start.max(logical_start) - logical_start
+                            ..matched.end.min(logical_end) - logical_start,
+                        if *matched == range {
+                            active_background
+                        } else {
+                            match_background
+                        },
+                    ));
+                }
                 let start = range.start.max(logical_start);
-                let end = range
-                    .end
-                    .min(logical_start + self.state.display_leaf_text(ix).len());
-                (start < end).then(|| {
-                    (
-                        self.keys[ix],
-                        vec![(
-                            start - logical_start..end - logical_start,
-                            cx.theme().selection,
-                        )],
-                    )
-                })
+                let end = range.end.min(logical_end);
+                if start < end && !active_match {
+                    decorations.push((
+                        start - logical_start..end - logical_start,
+                        cx.theme().selection,
+                    ));
+                }
+                (!decorations.is_empty()).then(|| (self.keys[ix], decorations))
             })
             .collect()
     }

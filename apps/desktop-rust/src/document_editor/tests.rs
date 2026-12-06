@@ -983,7 +983,7 @@ mod ui {
             window.input("alpha", cx);
             window.press("enter", cx);
             assert_eq!(editor.read(cx).state.range(), 0..5);
-            assert!(editor.read(cx).focus.is_focused(window));
+            assert_eq!(window.find("find-query").focused(), Some(true));
             window.press("f3", cx);
             let end = editor.read(cx).text().len();
             assert_eq!(editor.read(cx).state.range(), end - 5..end);
@@ -992,6 +992,7 @@ mod ui {
             window.press("shift-f3", cx);
             assert_eq!(editor.read(cx).state.range(), end - 5..end);
             editor.update(cx, |editor, cx| {
+                editor.focus.focus(window, cx);
                 let result = editor.state.begin_or_update_composition(None, "中", 0..3);
                 editor.changed(result, window, cx);
             });
@@ -1002,6 +1003,136 @@ mod ui {
             assert!(editor.read(cx).is_composing());
         })
         .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn find_shortcuts_open_from_toolbar_and_keep_query_focus(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "alpha alpha");
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let find = if cfg!(target_os = "macos") {
+                "cmd-f"
+            } else {
+                "ctrl-f"
+            };
+            let replace = if cfg!(target_os = "macos") {
+                "cmd-alt-f"
+            } else {
+                "ctrl-h"
+            };
+            window.press("shift-tab", cx);
+            assert!(!editor.read(cx).focus.is_focused(window));
+            window.press(replace, cx);
+            assert!(editor.read(cx).is_search_visible());
+            assert_eq!(window.find("find-query").focused(), Some(true));
+            window.input("alpha", cx);
+            for target in ["find-query", "replace-value"] {
+                window.click(target, cx);
+                for key in [find, replace] {
+                    window.press(key, cx);
+                    assert!(editor.read(cx).is_search_visible());
+                    assert_eq!(window.find("find-query").focused(), Some(true));
+                    assert_eq!(editor.read(cx).search.read(cx).value().as_str(), "alpha");
+                }
+            }
+            window.click("find-query", cx);
+            window.press("enter", cx);
+            assert_eq!(editor.read(cx).selection(), 0..5);
+            assert_eq!(window.find("find-query").focused(), Some(true));
+            assert!(window.try_find("selection-bold").is_none());
+            window.press("enter", cx);
+            assert_eq!(editor.read(cx).selection(), 6..11);
+            assert_eq!(window.find("find-query").focused(), Some(true));
+            window.press("shift-enter", cx);
+            assert_eq!(editor.read(cx).selection(), 0..5);
+            assert_eq!(window.find("find-query").focused(), Some(true));
+            window.press("f3", cx);
+            assert_eq!(editor.read(cx).selection(), 6..11);
+            window.click("find-next", cx);
+            assert_eq!(editor.read(cx).selection(), 0..5);
+            assert!(window.try_find("selection-bold").is_none());
+            window.click("find-previous", cx);
+            assert_eq!(editor.read(cx).selection(), 6..11);
+            assert!(window.try_find("selection-bold").is_none());
+            window.click("replace-value", cx);
+            window.input("beta", cx);
+            window.press("enter", cx);
+            assert_eq!(editor.read(cx).text(), "alpha beta");
+            assert_eq!(window.find("replace-value").focused(), Some(true));
+            assert!(window.try_find("selection-bold").is_none());
+            window.press("escape", cx);
+            assert!(!editor.read(cx).is_search_visible());
+            window.press(primary("cmd-a"), cx);
+            assert!(window.try_find("selection-bold").is_some());
+            window.press(find, cx);
+            assert!(editor.read(cx).is_search_visible());
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn find_matches_paint_light_and_current_match_dark(cx: &mut TestAppContext) {
+        for (mode, width) in [
+            (gpui_kit::component::ThemeMode::Light, 1200.),
+            (gpui_kit::component::ThemeMode::Dark, 720.),
+        ] {
+            let (handle, editor) = open(cx, "中文 alpha\n\n**中文** beta\n\n中文");
+            cx.simulate_window_resize(handle, size(px(width), px(700.)));
+            cx.update_window(handle, |_, window, cx| {
+                gpui_kit::component::Theme::change(mode, Some(window), cx);
+                window.render_frame(cx);
+                window.press(
+                    if cfg!(target_os = "macos") {
+                        "cmd-f"
+                    } else {
+                        "ctrl-f"
+                    },
+                    cx,
+                );
+                window.input("中文", cx);
+                window.render_frame(cx);
+                let (light, dark) = theme::search_colors(cx);
+                let count = |window: &Window, color: Hsla| {
+                    window
+                        .painted_quads()
+                        .iter()
+                        .filter(|quad| quad.background == Background::from(color))
+                        .count()
+                };
+                assert_eq!(count(window, light), 3);
+                assert_eq!(count(window, dark), 0);
+                window.press("enter", cx);
+                assert_eq!(editor.read(cx).selection(), 0..6);
+                assert_eq!(count(window, light), 2);
+                assert_eq!(count(window, dark), 1);
+                let first = window
+                    .painted_quads()
+                    .into_iter()
+                    .find(|quad| quad.background == Background::from(dark))
+                    .unwrap()
+                    .bounds;
+                window.press("f3", cx);
+                assert_eq!(count(window, light), 2);
+                assert_eq!(count(window, dark), 1);
+                let second = window
+                    .painted_quads()
+                    .into_iter()
+                    .find(|quad| quad.background == Background::from(dark))
+                    .unwrap()
+                    .bounds;
+                assert!(second.top() > first.top());
+                window.click("find-query", cx);
+                window.press(primary("cmd-a"), cx);
+                window.input("missing", cx);
+                window.render_frame(cx);
+                assert_eq!(count(window, light), 0);
+                assert_eq!(count(window, dark), 0);
+                window.click("close-find", cx);
+                assert_eq!(count(window, light), 0);
+                assert_eq!(count(window, dark), 0);
+            })
+            .unwrap();
+        }
     }
 
     #[gpui_kit::test]

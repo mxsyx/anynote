@@ -666,7 +666,12 @@ impl Workspace {
                 .filter_map(|id| {
                     self.nodes
                         .iter()
-                        .find(|node| &node.id == id && !node.folder && !node.deleted)
+                        .find(|node| {
+                            &node.id == id
+                                && node.kind == "markdown"
+                                && !node.folder
+                                && !node.deleted
+                        })
                         .map(|node| Hit::new(node.clone(), String::new(), notebook.clone(), None))
                 })
                 .collect();
@@ -688,7 +693,7 @@ impl Workspace {
             return;
         };
         let mut query = Search::new(self.query.read(cx).value().to_string());
-        query.kind = self.search_kind.clone();
+        query.kind = Some("markdown".into());
         query.after = self.search_cursor.clone();
         let token = query.token;
         self.search_token = Some(token);

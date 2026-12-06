@@ -58,6 +58,10 @@ impl RunCommand {
     pub fn new(name: impl Into<String>) -> Self {
         Self { name: name.into() }
     }
+
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
 }
 
 pub fn install_actions(cx: &mut App) {
@@ -94,6 +98,7 @@ pub struct DocumentEditor {
     search: Entity<InputState>,
     title: Entity<InputState>,
     show_search: bool,
+    selection_from_search: bool,
     replacement: Entity<InputState>,
     error: Option<String>,
     save_task: Option<Task<()>>,
@@ -158,6 +163,7 @@ impl DocumentEditor {
             search: cx.new(|cx| InputState::new(window, cx).placeholder("查找正文")),
             title: cx.new(|cx| InputState::new(window, cx).placeholder("无标题")),
             show_search: false,
+            selection_from_search: false,
             replacement: cx.new(|cx| InputState::new(window, cx).placeholder("替换为")),
             error: None,
             save_task: None,
@@ -284,6 +290,7 @@ impl DocumentEditor {
         });
     }
     fn changed(&mut self, result: Result<()>, window: &mut Window, cx: &mut Context<Self>) {
+        self.selection_from_search = false;
         self.error = result.err();
         self.view_revision += 1;
         self.accessible_positions.borrow_mut().clear();
@@ -414,7 +421,9 @@ impl DocumentEditor {
     }
 
     fn run(&mut self, action: &RunCommand, window: &mut Window, cx: &mut Context<Self>) {
-        if self.title.focus_handle(cx).is_focused(window) && action.name != "save" {
+        if self.title.focus_handle(cx).is_focused(window)
+            && !matches!(action.name.as_str(), "save" | "find")
+        {
             return;
         }
         if self.board.is_some() {
@@ -422,7 +431,7 @@ impl DocumentEditor {
         }
         self.stop_video(cx);
         if action.name == "find" {
-            self.toggle_search(window, cx);
+            self.open_find_replace(window, cx);
             return;
         }
         if matches!(action.name.as_str(), "findNext" | "findPrevious") {
@@ -544,7 +553,7 @@ impl DocumentEditor {
         let result = self.state.select(at, at + query.len());
         self.changed(result, window, cx);
         self.slash = None;
-        self.focus.focus(window, cx);
+        self.selection_from_search = true;
         true
     }
     fn copy(&mut self, cut: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -1266,6 +1275,7 @@ impl Render for DocumentEditor {
                             })
                             .track_focus(&self.focus)
                             .key_context("AnyNoteDocument")
+                            .on_action(cx.listener(Self::run))
                             .flex_1()
                             .min_h_0()
                             .relative()
@@ -1305,7 +1315,9 @@ impl Render for DocumentEditor {
                                 )
                             })
                             .when(
-                                !self.state.range().is_empty() && self.slash.is_none(),
+                                !self.state.range().is_empty()
+                                    && self.slash.is_none()
+                                    && !self.selection_from_search,
                                 |div| {
                                     let mut toolbar = gpui_kit::div()
                                         .flex()

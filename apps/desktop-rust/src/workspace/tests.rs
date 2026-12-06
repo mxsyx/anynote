@@ -533,6 +533,22 @@ fn find_replace_card_keeps_editor_actions_and_responsive_placement(cx: &mut Test
         });
         window.render_frame(cx);
         let document_top = window.find("document-content").bounds().top();
+        for key in if cfg!(target_os = "macos") {
+            ["cmd-f", "cmd-alt-f"]
+        } else {
+            ["ctrl-f", "ctrl-h"]
+        } {
+            window.click("document-title-input", cx);
+            window.press(key, cx);
+            assert!(window.try_find("find-replace").is_some());
+            assert_eq!(window.find("find-query").focused(), Some(true));
+            window.click("close-find", cx);
+            workspace.update(cx, |view, cx| view.focus.focus(window, cx));
+            window.press(key, cx);
+            assert!(window.try_find("find-replace").is_some());
+            assert_eq!(window.find("find-query").focused(), Some(true));
+            window.click("close-find", cx);
+        }
         window.click("find-text", cx);
         window.render_frame(cx);
         let find = window.find("find-replace").bounds();

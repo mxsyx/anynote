@@ -23,12 +23,17 @@ pub(super) fn callout_colors(cx: &App) -> (Hsla, Hsla, Hsla) {
     )
 }
 
+pub(super) fn search_colors(cx: &App) -> (Hsla, Hsla) {
+    let color = cx.theme().primary;
+    (color.opacity(0.18), color.opacity(0.42))
+}
+
 pub(super) fn text_context(cx: &App) -> RenderContext {
     let context = RenderContext::from_app(cx);
     let (foreground, code_background) = if cx.theme().is_dark() {
-        (0xc7c4d7, 0x0b0b0d)
+        (0xcccccc, 0x0b0b0d)
     } else {
-        (0x334155, 0xf8fafc)
+        (0x333333, 0xf8fafc)
     };
     let style = context
         .style()

@@ -76,14 +76,7 @@ impl ListDelegate for SearchResults {
                             } else {
                                 cx.theme().muted_foreground
                             })
-                            .child(
-                                Icon::new(match hit.entry.kind.as_str() {
-                                    "pdf" => IconName::FileType,
-                                    "image" => IconName::Image,
-                                    _ => IconName::FileText,
-                                })
-                                .size_5(),
-                            ),
+                            .child(Icon::new(IconName::FileText).size_5()),
                     )
                     .child(
                         div()
@@ -362,50 +355,6 @@ impl Workspace {
                             ),
                     ),
             )
-            .when(!recent, |view| {
-                view.child(
-                    div()
-                        .flex()
-                        .gap_1()
-                        .px_5()
-                        .py_2()
-                        .flex_shrink_0()
-                        .bg(cx.theme().muted)
-                        .border_y_1()
-                        .border_color(cx.theme().border)
-                        .children(
-                            [
-                                ("all", "全部", None, None),
-                                ("markdown", "笔记", Some("markdown"), None),
-                                ("pdf", "PDF", Some("pdf"), None),
-                                (
-                                    "board",
-                                    "白板",
-                                    Some("board"),
-                                    Some("白板保存在笔记内，暂不支持单独筛选"),
-                                ),
-                                ("web", "网页", Some("web"), Some("暂不支持网页类型筛选")),
-                            ]
-                            .into_iter()
-                            .map(|(id, label, kind, unavailable)| {
-                                Button::new(SharedString::from(format!("search-filter-{id}")))
-                                    .focus_ring(false)
-                                    .ghost()
-                                    .small()
-                                    .flex_1()
-                                    .label(label)
-                                    .disabled(unavailable.is_some())
-                                    .selected(self.search_kind.as_deref() == kind)
-                                    .when_some(unavailable, |button, reason| button.tooltip(reason))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.search_kind = kind.map(str::to_owned);
-                                        this.query.update(cx, |input, cx| input.focus(window, cx));
-                                        this.search(window, cx);
-                                    }))
-                            }),
-                        ),
-                )
-            })
             .child(
                 div()
                     .flex()

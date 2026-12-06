@@ -2,18 +2,29 @@ use super::*;
 
 impl DocumentEditor {
     pub(super) fn toggle_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_search = !self.show_search;
         if self.show_search {
+            self.show_search = false;
+            self.focus.focus(window, cx);
+            cx.notify();
+        } else {
+            self.open_find_replace(window, cx);
+        }
+    }
+
+    pub(crate) fn open_find_replace(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.board.is_some() {
+            return;
+        }
+        if !self.show_search {
+            self.show_search = true;
             let range = self.state.range();
             if !range.is_empty() && !self.state.projection.text[range.clone()].contains('\n') {
                 let query = self.state.projection.text[range].to_owned();
                 self.search
                     .update(cx, |state, cx| state.set_value(query, window, cx));
             }
-            self.search.update(cx, |state, cx| state.focus(window, cx));
-        } else {
-            self.focus.focus(window, cx);
         }
+        self.search.update(cx, |state, cx| state.focus(window, cx));
         cx.notify();
     }
 
@@ -32,6 +43,7 @@ impl DocumentEditor {
         let result = self.state.replace_matches(&query, &replacement, all);
         let success = result.is_ok();
         self.changed(result.map(|_| ()), window, cx);
+        self.selection_from_search = success;
         if success && !all && self.state.projection.text.contains(&query) {
             self.find_text(&query, window, cx);
         }
@@ -72,7 +84,8 @@ impl DocumentEditor {
         if let Some(at) = at {
             let result = self.state.select(at, at + query.len());
             self.changed(result, window, cx);
-            self.focus.focus(window, cx);
+            self.slash = None;
+            self.selection_from_search = true;
         } else {
             self.error = Some("未找到匹配内容".into());
             cx.notify();

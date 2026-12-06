@@ -1131,6 +1131,17 @@ impl Render for Workspace {
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
+            .on_action(cx.listener(
+                |this, action: &crate::document_editor::RunCommand, window, cx| {
+                    if action.name() == "find" && this.layout_shortcut_available(window, cx) {
+                        if let Some(editor) = this.editor.clone() {
+                            editor.update(cx, |editor, cx| editor.open_find_replace(window, cx));
+                        }
+                    } else {
+                        cx.propagate();
+                    }
+                },
+            ))
             .on_action(cx.listener(|this, _: &NewBook, window, cx| {
                 if this.layout_shortcut_available(window, cx) {
                     this.create_book(window, cx);

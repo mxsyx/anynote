@@ -397,6 +397,9 @@ impl Shortcut {
     }
 
     pub fn context(&self) -> Option<&'static str> {
+        if self.command == Some("find") {
+            return Some("AnyNoteWorkspace || AnyNoteDocument");
+        }
         if self.command.is_some() {
             return Some("AnyNoteDocument");
         }
@@ -410,7 +413,7 @@ impl Shortcut {
 
     pub fn scope_label(&self) -> &'static str {
         match self.context() {
-            Some("AnyNoteDocument") => "正文",
+            Some("AnyNoteDocument" | "AnyNoteWorkspace || AnyNoteDocument") => "正文",
             Some("Tree") => "目录",
             Some("AnyNoteWorkspace") => "工作区",
             _ => "应用",
