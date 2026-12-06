@@ -37,6 +37,7 @@ enum Choice {
 
 struct SettingsView {
     owner: WeakEntity<Workspace>,
+    focus: FocusHandle,
     page: Page,
     nav_focus: [FocusHandle; Page::ALL.len()],
     zoom: Entity<SelectState<Vec<String>>>,
@@ -133,6 +134,7 @@ impl SettingsView {
         }
         let mut this = Self {
             owner,
+            focus: cx.focus_handle(),
             page,
             nav_focus: std::array::from_fn(|_| cx.focus_handle()),
             zoom: Self::select(zooms, &zoom_value, window, cx),
@@ -188,6 +190,7 @@ impl SettingsView {
                         }
                         Choice::Startup => prefs.restore_last_book = value == "上次使用的笔记本",
                     });
+                    this.focus.focus(window, cx);
                 },
             ));
         }
@@ -408,7 +411,6 @@ impl SettingsView {
                     .child(
                         Button::new("settings-font-decrease")
                             .focus_ring(false)
-                            .small()
                             .ghost()
                             .icon(IconName::Minus)
                             .accessibility_label("减小正文字号")
@@ -429,7 +431,6 @@ impl SettingsView {
                     .child(
                         Button::new("settings-font-increase")
                             .focus_ring(false)
-                            .small()
                             .ghost()
                             .icon(IconName::Plus)
                             .accessibility_label("增大正文字号")
@@ -450,19 +451,16 @@ impl SettingsView {
             .child(Self::row(
                 "正文宽度",
                 gpui_kit::component::button::ButtonGroup::new("settings-body-width")
-                    .compact()
                     .outline()
                     .child(
                         Button::new("settings-width-standard")
                             .focus_ring(false)
-                            .small()
                             .label("标准")
                             .selected(!prefs.wide_body),
                     )
                     .child(
                         Button::new("settings-width-wide")
                             .focus_ring(false)
-                            .small()
                             .label("宽")
                             .selected(prefs.wide_body),
                     )
@@ -475,7 +473,6 @@ impl SettingsView {
                 "减少动态效果",
                 Switch::new("settings-reduce-motion")
                     .focus_ring(false)
-                    .small()
                     .checked(prefs.reduce_motion)
                     .accessibility_label("减少动态效果")
                     .on_change(cx.listener(|this, checked, w, cx| {
@@ -673,6 +670,15 @@ impl Render for SettingsView {
         div()
             .id("app-settings")
             .test_support()
+            .track_focus(&self.focus)
+            .on_click(cx.listener(|this, _, window, cx| {
+                if [&this.zoom, &this.ui_font, &this.body_font, &this.startup]
+                    .into_iter()
+                    .any(|state| state.read(cx).focus_handle(cx).is_focused(window))
+                {
+                    this.focus.focus(window, cx);
+                }
+            }))
             .flex()
             .flex_col()
             .w_full()

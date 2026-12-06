@@ -83,7 +83,7 @@ fn management_controls_run_integrity_and_diagnostics_with_real_backend(cx: &mut 
     spin(cx, window, |w, _| {
         w.try_find("management-status")
             .and_then(|s| s.label().map(str::to_owned))
-            .is_some_and(|s| s.contains("已完成"))
+            .is_some_and(|s| s.is_empty())
     });
     cx.update_window(window, |_, w, cx| {
         media_ui::click_label(w, "诊断", cx);
@@ -181,7 +181,7 @@ fn connection_form_validation_masking_and_cancel_preserve_focus(cx: &mut TestApp
     spin(cx, window, |w, _| {
         w.try_find("management-status")
             .and_then(|s| s.label().map(str::to_owned))
-            .is_some_and(|s| s.contains("已完成"))
+            .is_some_and(|s| s.is_empty())
     });
     cx.update_window(window, |_, w, cx| {
         media_ui::click_label(w, "云端备份", cx);
@@ -404,7 +404,7 @@ fn cleanup_requires_review_and_keeps_cancel_inside_main_dialog(cx: &mut TestAppC
     spin(cx, window, |w, _| {
         w.try_find("management-status")
             .and_then(|s| s.label().map(str::to_owned))
-            .is_some_and(|s| s.contains("已完成"))
+            .is_some_and(|s| s.is_empty())
     });
     cx.update_window(window, |_, w, cx| {
         media_ui::click_label(w, "诊断", cx);

@@ -3,7 +3,8 @@ use super::*;
 use gpui_kit::{
     InteractiveElement, Render, SharedString, StatefulInteractiveElement, TestSupportExt,
     component::{
-        ActiveTheme, Disableable, Selectable, button::ButtonVariants, scroll::ScrollableElement,
+        ActiveTheme, Disableable, IconName, Selectable, button::ButtonVariants,
+        scroll::ScrollableElement,
     },
     div,
 };
@@ -590,7 +591,9 @@ impl Render for ManagementView {
                     .child(
                         Button::new("management-refresh")
                             .ghost()
-                            .label("刷新")
+                            .icon(IconName::RefreshCw)
+                            .accessibility_label("刷新")
+                            .tooltip("刷新")
                             .disabled(self.submitting)
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.reconnect(window, cx)),

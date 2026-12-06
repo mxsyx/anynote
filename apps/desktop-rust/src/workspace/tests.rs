@@ -248,6 +248,79 @@ fn app_settings_updates_preferences_switches_sections_and_restores_focus(cx: &mu
 }
 
 #[gpui_kit::test]
+fn app_settings_selects_release_focus_after_confirmation_and_background_click(
+    cx: &mut TestAppContext,
+) {
+    let (window, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        install_actions(cx);
+        gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
+            cx.new(|cx| Workspace::new(w, cx))
+        })
+        .unwrap()
+    });
+    cx.update_window(window, |_, w, cx| {
+        view.update(cx, |view, cx| view.settings(w, cx));
+        w.render_frame(cx);
+    })
+    .unwrap();
+    for (page, control) in [
+        ("appearance", "settings-zoom"),
+        ("appearance", "settings-ui-font"),
+        ("appearance", "settings-body-font"),
+        ("general", "settings-startup"),
+    ] {
+        let trigger = cx
+            .update_window(window, |_, w, cx| {
+                w.click(format!("settings-nav-{page}"), cx);
+                w.render_frame(cx);
+                w.click(control, cx);
+                w.render_frame(cx);
+                w.press("escape", cx);
+                w.render_frame(cx);
+                w.focused(cx).expect("Escape returns focus to the select")
+            })
+            .unwrap();
+        cx.update_window(window, |_, w, cx| {
+            w.click("settings-page-title", cx);
+            w.render_frame(cx);
+            assert!(
+                !trigger.is_focused(w),
+                "{control} must blur on background click"
+            );
+            w.click(control, cx);
+            w.render_frame(cx);
+            w.press("down", cx);
+            w.press("enter", cx);
+        })
+        .unwrap();
+        cx.update_window(window, |_, w, cx| {
+            w.render_frame(cx);
+            assert!(
+                !trigger.is_focused(w),
+                "{control} must blur after confirmation"
+            );
+            assert!(view.read(cx).settings_open);
+            let content_focus = w.focused(cx).expect("focus stays inside the dialog");
+            w.press("tab", cx);
+            w.render_frame(cx);
+            assert!(
+                !content_focus.is_focused(w),
+                "Tab must still reach controls"
+            );
+        })
+        .unwrap();
+    }
+    cx.update_window(window, |_, w, cx| {
+        w.press("escape", cx);
+        w.render_frame(cx);
+        assert!(!view.read(cx).settings_open);
+        w.remove_window();
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 fn app_settings_fits_a_narrow_window_at_double_zoom(cx: &mut TestAppContext) {
     let (window, view) = cx.update(|cx| {
         gpui_kit::init(cx);

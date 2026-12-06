@@ -17,7 +17,7 @@ impl NoteRowAppearance {
     fn render(&self, node: &Entry, title: AnyElement, cx: &App) -> Div {
         div()
             .w_full()
-            .h_7()
+            .h_8()
             .min_w_0()
             .rounded(cx.theme().radius)
             .border_1()

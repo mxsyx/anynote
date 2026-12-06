@@ -222,8 +222,13 @@ impl ManagementView {
                             .find(|old| old.task().id() == job.task().id())
                             .is_none_or(|old| old.task().status().is_active())
                         {
-                            this.status =
-                                format!("{}：{}", job.title(), status_name(job.task().status()));
+                            this.status = if matches!(job.operation(), Some(Operation::Overview))
+                                && job.task().status() == TaskStatus::Completed
+                            {
+                                String::new()
+                            } else {
+                                format!("{}：{}", job.title(), status_name(job.task().status()))
+                            };
                         }
                         this.jobs = jobs;
                         if refresh_overview && let Some(client) = this.client.clone() {

@@ -9,6 +9,8 @@ impl Workspace {
         };
         let editor = self.editor.as_ref().map(|editor| editor.read(cx));
         let active_heading = editor.and_then(|editor| editor.active_heading());
+        let body = editor.map_or(snapshot.content().body(), |editor| editor.text());
+        let characters = body.chars().filter(|c| !c.is_whitespace()).count();
         let mut outline = div().flex().flex_col().gap_1();
         outline = outline.child(
             Button::new("workspace-outline-title")
@@ -127,20 +129,6 @@ impl Workspace {
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("大纲目录与上下文"),
-                    )
-                    .child(
-                        Button::new("workspace-document-properties")
-                            .focus_ring(false)
-                            .small()
-                            .size_8()
-                            .p_0()
-                            .ghost()
-                            .child(gpui_kit::component::Icon::new(IconName::Settings2).size_3p5())
-                            .accessibility_label("文档属性与统计")
-                            .tooltip("文档属性与统计")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.document_properties(window, cx)
-                            })),
                     ),
             )
             .child(
@@ -150,45 +138,27 @@ impl Workspace {
                     .overflow_y_scrollbar()
                     .child(div().px_3().pb_3().child(outline)),
             )
-            .into_any_element()
-    }
-
-    fn document_properties(&self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(snapshot) = &self.snapshot else {
-            return;
-        };
-        let body = self
-            .editor
-            .as_ref()
-            .map_or(snapshot.content().body(), |editor| editor.read(cx).text());
-        let characters = body.chars().filter(|c| !c.is_whitespace()).count();
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let mut properties = div().flex().flex_col().gap_3();
-            for (label, value) in [
-                ("字数统计", characters.to_string()),
-                (
-                    "预计阅读",
-                    format!("{} 分钟", characters.div_ceil(400).max(1)),
-                ),
-            ] {
-                properties = properties.child(
-                    div()
-                        .flex()
-                        .gap_4()
-                        .text_sm()
-                        .child(
-                            div()
-                                .flex_1()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(label),
-                        )
-                        .child(value),
-                );
-            }
-            dialog.title("文档属性与统计").child(properties).footer(
-                DialogFooter::new()
-                    .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("关闭"))),
+            .child(
+                div()
+                    .id("workspace-document-statistics")
+                    .test_support()
+                    .flex()
+                    .items_center()
+                    .flex_shrink_0()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .text_xs()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_color(cx.theme().muted_foreground)
+                            .child("字数统计"),
+                    )
+                    .child(characters.to_string()),
             )
-        });
+            .into_any_element()
     }
 }
