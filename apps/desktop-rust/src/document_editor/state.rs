@@ -447,6 +447,15 @@ impl DocumentSession {
         self.select(range.start, range.end)?;
         self.replace("")
     }
+    pub fn delete_word(&mut self, backward: bool) -> Result<()> {
+        if self.range().is_empty() {
+            self.move_horizontal(backward, true, true)?;
+        }
+        if self.range().is_empty() {
+            return Ok(());
+        }
+        self.replace("")
+    }
     pub fn enter(&mut self) -> Result<()> {
         if self.pending_task.take().is_some() {
             if let Some(after) = self.pending_after.take() {

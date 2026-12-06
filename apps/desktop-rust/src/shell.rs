@@ -47,9 +47,10 @@ pub fn install_actions(cx: &mut App) {
             other
         }
     }
+    crate::workspace::shortcuts::bind_defaults(cx, |s| {
+        s.id().starts_with("app.") && !matches!(s.id(), "app.settings" | "app.backup")
+    });
     cx.bind_keys([
-        KeyBinding::new(key("cmd-q", "ctrl-q"), Quit, None),
-        KeyBinding::new(key("cmd-w", "ctrl-w"), CloseWindow, None),
         KeyBinding::new(key("cmd-o", "ctrl-o"), ChooseFile, Some("AnyNote")),
         KeyBinding::new(
             key("cmd-shift-e", "ctrl-shift-e"),
@@ -61,9 +62,6 @@ pub fn install_actions(cx: &mut App) {
             ToggleTheme,
             Some("AnyNote"),
         ),
-        KeyBinding::new(key("cmd-=", "ctrl-="), ZoomIn, None),
-        KeyBinding::new(key("cmd--", "ctrl--"), ZoomOut, None),
-        KeyBinding::new(key("cmd-0", "ctrl-0"), ResetZoom, None),
     ]);
     cx.on_action(|_: &Hide, cx| cx.hide());
     cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());

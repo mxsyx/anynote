@@ -3,6 +3,7 @@ use crate::{
     selection::{Affinity, Position, Selection},
     transaction::Transaction,
 };
+use markdown::mdast::AlignKind;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CellAddress {
@@ -196,7 +197,9 @@ impl Structure<'_> {
         }
         table_budget(rows, columns + 1)?;
         let mut root = self.root.clone();
-        for row in &mut root.node_mut(path)?.children {
+        let table = root.node_mut(path)?;
+        table.alignments.insert(at, AlignKind::None);
+        for row in &mut table.children {
             row.children
                 .insert(at, StructureNode::new(NodeKind::Cell, vec![]));
         }
@@ -223,7 +226,9 @@ impl Structure<'_> {
         if columns == 1 {
             return self.remove_table(root, path, millis);
         }
-        for row in &mut root.node_mut(path)?.children {
+        let table = root.node_mut(path)?;
+        table.alignments.remove(at);
+        for row in &mut table.children {
             row.children.remove(at);
         }
         self.finish(
@@ -372,6 +377,7 @@ pub(super) fn write_matrix(
             .ok_or(StructureError::Budget)?,
     );
     table_budget(next_rows, next_columns)?;
+    table.alignments.resize(next_columns, AlignKind::None);
     for row in &mut table.children {
         row.children
             .resize_with(next_columns, || StructureNode::new(NodeKind::Cell, vec![]));

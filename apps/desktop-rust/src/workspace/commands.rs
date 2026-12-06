@@ -1,6 +1,147 @@
 use super::*;
 
 impl Workspace {
+    pub(super) fn layout_shortcut_available(&self, window: &mut Window, cx: &mut App) -> bool {
+        !window.has_active_dialog(cx)
+            && self.rename.is_none()
+            && !self
+                .editor
+                .as_ref()
+                .is_some_and(|editor| editor.read(cx).is_composing())
+    }
+
+    fn focus_document(&self, window: &mut Window, cx: &mut App) {
+        if let Some(editor) = &self.editor {
+            editor.read(cx).focus_handle(cx).focus(window, cx);
+        } else {
+            self.focus.focus(window, cx);
+        }
+    }
+
+    pub(super) fn toggle_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focus_mode || !self.layout_shortcut_available(window, cx) {
+            return;
+        }
+        self.sidebar_visible = !self.sidebar_visible;
+        if !self.sidebar_visible && self.tree_region_focus.contains_focused(window, cx) {
+            self.focus_document(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn toggle_outline(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.snapshot.is_none()
+            || self.focus_mode
+            || window.viewport_size().width < window.rem_size() * 70.
+            || !self.layout_shortcut_available(window, cx)
+        {
+            return;
+        }
+        self.inspector_visible = !self.inspector_visible;
+        if !self.inspector_visible && self.outline_region_focus.contains_focused(window, cx) {
+            self.focus_document(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn toggle_focus_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.snapshot.is_none() || !self.layout_shortcut_available(window, cx) {
+            return;
+        }
+        self.focus_mode = !self.focus_mode;
+        if !self.document_region_focus.contains_focused(window, cx) {
+            self.focus_document(window, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn switch_notebook_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || !self.layout_shortcut_available(window, cx) {
+            return;
+        }
+        self.focus_mode = false;
+        cx.notify();
+        let focus = self.notebook_focus.clone();
+        // Focus mode removes the toolbar; its dispatch path must be rendered before opening.
+        window.on_next_frame(move |window, cx| {
+            focus.focus(window, cx);
+            window.on_next_frame(move |window, cx| {
+                if focus.is_focused(window) {
+                    window.dispatch_action(
+                        Box::new(gpui_kit::base::actions::Confirm { secondary: false }),
+                        cx,
+                    );
+                }
+            });
+        });
+    }
+
+    pub(super) fn trash_node(
+        &mut self,
+        id: DocumentId,
+        restore: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy || self.rename.is_some() {
+            return;
+        }
+        self.mutate(WorkspaceCommand::Trash { id, restore }, window, cx);
+    }
+
+    pub(super) fn focus_region(
+        &mut self,
+        previous: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if window.has_active_dialog(cx)
+            || self.rename.is_some()
+            || self
+                .editor
+                .as_ref()
+                .is_some_and(|editor| editor.read(cx).is_composing())
+        {
+            return;
+        }
+        let mut regions = Vec::new();
+        if self.sidebar_visible && !self.focus_mode {
+            regions.push((0, self.tree_region_focus.clone()));
+        }
+        if self.snapshot.is_some() {
+            regions.push((1, self.document_region_focus.clone()));
+            if self.inspector_visible
+                && !self.focus_mode
+                && window.viewport_size().width >= window.rem_size() * 70.
+            {
+                regions.push((2, self.outline_region_focus.clone()));
+            }
+        }
+        if regions.is_empty() {
+            return;
+        }
+        let current = regions
+            .iter()
+            .position(|(_, focus)| focus.contains_focused(window, cx));
+        let next = match current {
+            Some(ix) if previous => (ix + regions.len() - 1) % regions.len(),
+            Some(ix) => (ix + 1) % regions.len(),
+            None if previous => regions.len() - 1,
+            None => 0,
+        };
+        match regions[next].0 {
+            0 => self.tree.update(cx, |tree, cx| tree.focus(window, cx)),
+            1 => {
+                if let Some(editor) = &self.editor {
+                    editor.read(cx).focus_handle(cx).focus(window, cx);
+                } else {
+                    self.document_region_focus.focus(window, cx);
+                }
+            }
+            _ => self.outline_focus.focus(window, cx),
+        }
+    }
+
     pub(super) fn close_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.save_then(window, cx, |this, window, cx| {
             this.remember_position(window, cx);
@@ -72,6 +213,7 @@ impl Workspace {
         if self.busy {
             return;
         }
+        self.note_task = None;
         self.busy = true;
         self.status = "正在保存草稿".into();
         cx.notify();
@@ -118,6 +260,7 @@ impl Workspace {
         self.persist_preferences(window, cx);
     }
     pub(super) fn reset_book(&mut self, book: Option<Uuid>, cx: &mut Context<Self>) {
+        self.note_task = None;
         self.rename = None;
         self.drop_target = None;
         self.generation += 1;
@@ -137,14 +280,15 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.save_then(window, cx, move |this, window, cx| {
-            this.load_note(id, anchor, window, cx)
-        });
+        if !self.busy {
+            self.load_note(id, anchor, false, window, cx);
+        }
     }
     pub(super) fn load_note(
         &mut self,
         id: DocumentId,
         anchor: Option<String>,
+        refresh_directory: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -152,20 +296,36 @@ impl Workspace {
             return;
         };
         self.remember_position(window, cx);
-        self.clear_editor(cx);
         self.generation += 1;
         let generation = self.generation;
-        self.busy = true;
-        self.status = "正在打开笔记".into();
-        cx.spawn_in(window, async move |this, cx| {
+        self.busy = refresh_directory;
+        self.status.clear();
+        self.note_task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = request(&client, Command::OpenDocument { id: id.clone() }).await;
+            // Keep the current surface mounted while loading, and save any input
+            // received during that wait before replacing its session.
+            let ready = !matches!(result, Ok(Reply::Document(_))) || flush_drafts(cx).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.generation != generation {
                     return;
                 }
                 this.busy = false;
+                if !ready {
+                    this.status = "草稿尚未保存，请在编辑器中处理错误后重试".into();
+                    cx.notify();
+                    return;
+                }
                 match result {
-                    Ok(Reply::Document(snapshot)) => {
+                    Ok(Reply::Document(mut snapshot)) => {
+                        if let Some(saved) = this
+                            .editor
+                            .as_ref()
+                            .and_then(|editor| editor.read(cx).saved_snapshot())
+                            && saved.id() == snapshot.id()
+                            && saved.revision() > snapshot.revision()
+                        {
+                            snapshot = saved.clone();
+                        }
                         this.preferences.recent.retain(|key| key != &id);
                         this.preferences.recent.insert(0, id.clone());
                         this.preferences.recent.truncate(100);
@@ -182,10 +342,28 @@ impl Workspace {
                         this.status.clear();
                         this.preferences.active_book = Some(id.notebook());
                         this.persist_preferences(window, cx);
+                        let needs_directory = refresh_directory
+                            || this.book != Some(id.notebook())
+                            || !this.nodes.iter().any(|node| node.id == id);
                         if this.book != Some(id.notebook()) {
                             this.book = Some(id.notebook());
                         }
-                        this.refresh(window, cx);
+                        if needs_directory {
+                            this.refresh(window, cx);
+                        } else {
+                            if let Some(node) = this.nodes.iter_mut().find(|node| node.id == id) {
+                                let snapshot = this.snapshot.as_ref().unwrap();
+                                node.title = snapshot.content().title().to_owned();
+                                node.revision = snapshot.revision();
+                            }
+                            this.tree.update(cx, |tree, cx| {
+                                let key = id.note().to_string().into();
+                                if tree.selected_item().is_none_or(|item| item.id != key) {
+                                    tree.reveal_item(&key, ScrollStrategy::Nearest, cx);
+                                    tree.set_selected_index(tree.index_of(&key), cx);
+                                }
+                            });
+                        }
                         if let Some(anchor) = anchor {
                             this.follow_anchor(&anchor, window, cx);
                         }
@@ -195,8 +373,7 @@ impl Workspace {
                 }
                 cx.notify();
             });
-        })
-        .detach();
+        }));
         cx.notify();
     }
     pub(super) fn open_reader(&mut self, _: &mut Window, cx: &mut Context<Self>) {
@@ -290,12 +467,12 @@ impl Workspace {
                             WorkspaceReply::Node(node)
                                 if !node.folder && (refresh_note || this.snapshot.is_none()) =>
                             {
-                                this.load_note(node.id, None, window, cx);
+                                this.load_note(node.id, None, true, window, cx);
                                 return;
                             }
                             WorkspaceReply::Transferred { id, complete } => {
                                 if complete {
-                                    this.load_note(id, None, window, cx);
+                                    this.load_note(id, None, true, window, cx);
                                     return;
                                 } else {
                                     this.status =

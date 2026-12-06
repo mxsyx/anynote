@@ -12,7 +12,7 @@ impl Workspace {
         let mut outline = div().flex().flex_col().gap_1();
         outline = outline.child(
             Button::new("workspace-outline-title")
-                .focus_ring(false)
+                .track_focus(&self.outline_focus)
                 .small()
                 .ghost()
                 .w_full()
@@ -94,6 +94,7 @@ impl Workspace {
         }
         div()
             .id("workspace-inspector")
+            .track_focus(&self.outline_region_focus)
             .test_support()
             .flex()
             .flex_col()

@@ -219,7 +219,12 @@ impl SettingsView {
             return;
         }
         let shortcut = &shortcuts::ALL[ix];
-        match shortcuts::validate(shortcut, &event.keystroke, cx) {
+        let Some(owner) = self.owner.upgrade() else {
+            return;
+        };
+        let validation =
+            shortcuts::validate(shortcut, &event.keystroke, &owner.read(cx).preferences, cx);
+        match validation {
             Ok(key) => {
                 let _ = self.owner.update(cx, |owner, cx| {
                     if key == shortcut.default_key() {
@@ -534,7 +539,13 @@ impl SettingsView {
                             .items_center()
                             .justify_between()
                             .gap_3()
-                            .child(div().flex_shrink_0().child(shortcut.label))
+                            .child(div().flex_1().min_w_0().child(shortcut.label))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(shortcut.scope_label()),
+                            )
                             .child(
                                 div()
                                     .min_w_0()
@@ -573,6 +584,19 @@ impl SettingsView {
                                 )
                             })
                         })
+                }))
+                .child(Self::divider(cx))
+                .child(Self::section("正文导航（固定）", cx))
+                .children(shortcuts::NAVIGATION.iter().map(|(label, mac, other)| {
+                    let keys = shortcuts::navigation_keys(mac, other)
+                        .split(" / ")
+                        .map(|key| shortcuts::display(key.to_owned(), cx))
+                        .collect::<Vec<_>>()
+                        .join(" / ");
+                    Self::row(
+                        label,
+                        div().text_color(cx.theme().muted_foreground).child(keys),
+                    )
                 }))
                 .into_any_element(),
             Page::About => div()

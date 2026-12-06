@@ -119,6 +119,7 @@ fn flush_documents(cx: &mut App, close: bool, mut current: Option<&mut Window>) 
                     FlushState::Failed
                 } else if editor.board.is_some()
                     || editor.is_composing()
+                    || editor.title_is_composing(window, cx)
                     || editor.images.importing
                     || editor.state.save.as_ref().is_some_and(|s| s.dirty())
                 {
@@ -209,7 +210,18 @@ pub(super) async fn request(client: &BackendClient, command: Command) -> Service
     }
 }
 impl DocumentEditor {
-    fn restore_session(&mut self, snapshot: DocumentSnapshot, cx: &mut Context<Self>) {
+    fn restore_session(
+        &mut self,
+        snapshot: DocumentSnapshot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.title.update(cx, |input, cx| {
+            input.set_value(snapshot.content().title().to_owned(), window, cx);
+        });
+        if !self.embedded {
+            window.set_window_title(&format!("Anynote · {}", snapshot.content().title()));
+        }
         if cx.try_global::<RuntimeSessions>().is_none() {
             cx.set_global(RuntimeSessions::default());
         }
@@ -236,7 +248,7 @@ impl DocumentEditor {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut editor = Self::with_host(snapshot.content().body().to_owned(), true, window, cx);
-        editor.restore_session(snapshot, cx);
+        editor.restore_session(snapshot, window, cx);
         editor
     }
     pub(crate) fn saved_snapshot(&self) -> Option<&DocumentSnapshot> {
@@ -248,7 +260,7 @@ impl DocumentEditor {
         cx: &mut Context<Self>,
     ) -> Self {
         let mut editor = Self::new(snapshot.content().body().to_owned(), window, cx);
-        editor.restore_session(snapshot, cx);
+        editor.restore_session(snapshot, window, cx);
         if let Some(resource) = editor
             .state
             .save
@@ -297,7 +309,7 @@ impl DocumentEditor {
         })
     }
     fn save_copy(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.saving || self.is_composing() {
+        if self.saving || self.is_composing() || self.title_is_composing(window, cx) {
             return;
         }
         let Some(client) = cx
@@ -439,6 +451,9 @@ impl DocumentEditor {
         } else {
             return;
         }
+        self.debounce_save(window, cx);
+    }
+    pub(super) fn debounce_save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.debounce_task = Some(cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(session::SAVE_DELAY).await;
             let _ = this.update_in(cx, |this, window, cx| this.pump_save(false, window, cx));
@@ -449,7 +464,9 @@ impl DocumentEditor {
         self.pump_save(true, window, cx);
     }
     fn finish_pending_input(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_composing() && !window.finish_composition() {
+        if (self.is_composing() || self.title_is_composing(window, cx))
+            && !window.finish_composition()
+        {
             self.error = Some("请先完成当前输入，再关闭笔记".into());
             cx.notify();
         }
@@ -486,6 +503,7 @@ impl DocumentEditor {
     }
     fn complete_flush(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.is_composing()
+            || self.title_is_composing(window, cx)
             || self.images.importing
             || self.state.save.as_ref().is_some_and(|s| s.dirty())
         {
@@ -510,7 +528,7 @@ impl DocumentEditor {
             self.park_session(cx);
             self.reset_images(window, cx);
             self.expanded_blocks.clear();
-            self.restore_session(snapshot, cx);
+            self.restore_session(snapshot, window, cx);
             self.layout.reset(self.state.projection.rows.len());
             self.layout.scroll_to(ListOffset::default());
             self.rekey();
@@ -524,7 +542,9 @@ impl DocumentEditor {
         if self.board.is_some() {
             return;
         }
-        let composing = self.is_composing() || self.images.importing;
+        self.observe_title(cx);
+        let composing =
+            self.is_composing() || self.title_is_composing(window, cx) || self.images.importing;
         let force = force || self.flush_requested;
         if composing {
             if let Some(save) = &mut self.state.save {
@@ -625,6 +645,10 @@ impl DocumentEditor {
                         ErrorCode::InvalidRequest,
                     ),
                     Err(error) => save.fail(pending.epoch(), pending.generation(), error.code()),
+                }
+                if !this.embedded {
+                    window
+                        .set_window_title(&format!("Anynote · {}", save.base().content().title()));
                 }
                 if save.retry_needed() {
                     this.reconcile_save(false, window, cx);

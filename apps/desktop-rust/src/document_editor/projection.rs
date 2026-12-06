@@ -4,6 +4,7 @@ use anynote_editor::{
     model::{BlockId, Document},
     structure::{NodeKind, Structure, StructureNode},
 };
+use markdown::mdast::AlignKind;
 use std::ops::Range;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -27,6 +28,7 @@ pub(super) struct Leaf {
     pub quote: bool,
     pub marker: Option<String>,
     pub task: Option<(Vec<usize>, bool)>,
+    pub alignment: AlignKind,
 }
 impl Leaf {
     pub fn source_at(&self, byte: usize) -> usize {
@@ -70,6 +72,7 @@ impl Projection {
         leaf.runs.clear();
         leaf.scalars.clear();
         leaf.task = None;
+        leaf.alignment = AlignKind::None;
         leaf.marker = None;
         let row_ix = self.row_for(ix) + 1;
         self.leaves.insert(ix + 1, leaf);
@@ -152,6 +155,7 @@ impl Projection {
                     quote: false,
                     marker: None,
                     task: None,
+                    alignment: AlignKind::None,
                 });
                 result.rows.push(Row {
                     leaves: start..start + 1,
@@ -223,6 +227,7 @@ impl Projection {
                         quote: false,
                         marker: None,
                         task: None,
+                        alignment: AlignKind::None,
                     },
                 );
                 for row in result.rows.iter_mut().skip(row_ix) {
@@ -288,6 +293,7 @@ impl Projection {
                     quote,
                     marker,
                     task,
+                    alignment: AlignKind::None,
                 });
                 if node.kind() != &NodeKind::Cell {
                     self.rows.push(Row {
@@ -315,6 +321,7 @@ impl Projection {
                             None,
                             row.span().map_or(fallback, |s| s.end),
                         );
+                        self.leaves.last_mut().unwrap().alignment = node.alignments()[col];
                     }
                     self.rows.push(Row {
                         leaves: start..self.leaves.len(),
@@ -341,6 +348,7 @@ impl Projection {
                     quote,
                     marker,
                     task,
+                    alignment: AlignKind::None,
                 });
                 self.rows.push(Row {
                     leaves: ix..ix + 1,

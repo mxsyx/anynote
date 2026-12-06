@@ -41,7 +41,6 @@ export type RichBlockReason =
   | "escape"
   | "html"
   | "reference"
-  | "aligned-table"
   | "code-meta"
   | "budget"
   | "unsupported";
@@ -77,9 +76,7 @@ function inspect(
   while (stack.length) {
     const node = stack.pop()!;
     if (++count > 5000) return "budget";
-    if (node.type === "table") {
-      if (node.align?.some((a) => a != null)) return "aligned-table";
-    } else if (node.type === "code") {
+    if (node.type === "code") {
       if (node.meta) return "code-meta";
     } else if (!supported.has(node.type)) {
       if (node.type === "html") return "html";
@@ -122,7 +119,7 @@ export interface RichBlock {
  * Extension blocks are not editable; a body longer than 500KB is degraded as a
  * whole into a single non-editable opaque block; Markdown blocks outside the
  * {@link richSyntax} boundary (footnotes, escapes, HTML, reference links,
- * aligned tables, code with meta, …) keep source editing and carry a
+ * code with meta, …) keep source editing and carry a
  * {@link RichBlockReason} so the UI can explain the fallback.
  *
  * @param source Full Markdown body.

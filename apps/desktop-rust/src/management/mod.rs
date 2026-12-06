@@ -20,15 +20,7 @@ use std::time::Duration;
 use uuid::Uuid;
 actions!(management, [OpenManagement]);
 pub fn install_actions(cx: &mut App) {
-    cx.bind_keys([gpui_kit::KeyBinding::new(
-        if cfg!(target_os = "macos") {
-            "cmd-shift-b"
-        } else {
-            "ctrl-shift-b"
-        },
-        OpenManagement,
-        None,
-    )]);
+    crate::workspace::shortcuts::bind_defaults(cx, |s| s.id() == "app.backup");
     cx.on_action(|_: &OpenManagement, cx| {
         let _ = open(cx);
     });

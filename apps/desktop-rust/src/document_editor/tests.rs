@@ -234,7 +234,7 @@ fn bulk_projection_keeps_opaque_blocks_and_neighbor_source_offsets() {
     let mut state = DocumentSession::new(source.into());
     assert_eq!(
         state.projection.text,
-        "before\n\u{fffc}\n\u{fffc}\nnested\nafter"
+        "before\n\u{fffc}\na\nb\nc\nd\nnested\nafter"
     );
     assert_eq!(
         state
@@ -243,7 +243,7 @@ fn bulk_projection_keeps_opaque_blocks_and_neighbor_source_offsets() {
             .iter()
             .filter(|leaf| leaf.kind == NodeKind::Atom)
             .count(),
-        2
+        1
     );
     let start = state.projection.text.find("nested").unwrap();
     state.select(start, start + 6).unwrap();
@@ -254,7 +254,7 @@ fn bulk_projection_keeps_opaque_blocks_and_neighbor_source_offsets() {
     assert!(edited.ends_with("\n\nafter"));
     assert_eq!(
         state.projection.text,
-        "before\n\u{fffc}\n\u{fffc}\nchanged\nafter"
+        "before\n\u{fffc}\na\nb\nc\nd\nchanged\nafter"
     );
     state.command("undo").unwrap();
     assert_eq!(state.editor.document().source(), source);
@@ -916,6 +916,177 @@ mod ui {
         })
     }
     #[gpui_kit::test]
+    fn keyboard_navigation_word_delete_and_find_repeat(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "alpha 中文 beta alpha");
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let word_right = if cfg!(target_os = "macos") {
+                "alt-right"
+            } else {
+                "ctrl-right"
+            };
+            let word_select = if cfg!(target_os = "macos") {
+                "alt-shift-right"
+            } else {
+                "ctrl-shift-right"
+            };
+            let document_end = if cfg!(target_os = "macos") {
+                "cmd-down"
+            } else {
+                "ctrl-end"
+            };
+            let document_start = if cfg!(target_os = "macos") {
+                "cmd-up"
+            } else {
+                "ctrl-home"
+            };
+            window.press(document_start, cx);
+            window.press(word_right, cx);
+            assert_eq!(editor.read(cx).state.head, 5);
+            window.press(word_select, cx);
+            assert_eq!(editor.read(cx).state.range(), 5..6);
+            window.press(document_end, cx);
+            assert_eq!(editor.read(cx).state.head, editor.read(cx).text().len());
+            window.press(
+                if cfg!(target_os = "macos") {
+                    "alt-backspace"
+                } else {
+                    "ctrl-backspace"
+                },
+                cx,
+            );
+            assert_eq!(editor.read(cx).text(), "alpha 中文 beta ");
+            window.press(primary("cmd-z"), cx);
+            assert_eq!(editor.read(cx).text(), "alpha 中文 beta alpha");
+            window.press(document_start, cx);
+            window.press(
+                if cfg!(target_os = "macos") {
+                    "cmd-shift-down"
+                } else {
+                    "ctrl-shift-end"
+                },
+                cx,
+            );
+            assert_eq!(
+                editor.read(cx).state.range(),
+                0..editor.read(cx).text().len()
+            );
+            window.press(document_start, cx);
+            window.press(
+                if cfg!(target_os = "macos") {
+                    "cmd-f"
+                } else {
+                    "ctrl-f"
+                },
+                cx,
+            );
+            window.input("alpha", cx);
+            window.press("enter", cx);
+            assert_eq!(editor.read(cx).state.range(), 0..5);
+            assert!(editor.read(cx).focus.is_focused(window));
+            window.press("f3", cx);
+            let end = editor.read(cx).text().len();
+            assert_eq!(editor.read(cx).state.range(), end - 5..end);
+            window.press("f3", cx);
+            assert_eq!(editor.read(cx).state.range(), 0..5);
+            window.press("shift-f3", cx);
+            assert_eq!(editor.read(cx).state.range(), end - 5..end);
+            editor.update(cx, |editor, cx| {
+                let result = editor.state.begin_or_update_composition(None, "中", 0..3);
+                editor.changed(result, window, cx);
+            });
+            let selection = editor.read(cx).state.range();
+            window.press(document_start, cx);
+            window.press("f3", cx);
+            assert_eq!(editor.read(cx).state.range(), selection);
+            assert!(editor.read(cx).is_composing());
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn formatting_shortcuts_preserve_text_and_undo(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "alpha");
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let primary = if cfg!(target_os = "macos") {
+                "cmd"
+            } else {
+                "ctrl"
+            };
+            for (key, expected) in [
+                ("shift-x", "~~alpha~~"),
+                ("e", "`alpha`"),
+                ("alt-1", "# alpha"),
+                ("alt-2", "## alpha"),
+                ("alt-3", "### alpha"),
+                ("alt-4", "#### alpha"),
+                ("alt-5", "##### alpha"),
+                ("alt-6", "###### alpha"),
+                ("shift-7", "1. alpha"),
+                ("shift-8", "- alpha"),
+                ("shift-9", "- [ ] alpha"),
+            ] {
+                window.press(&format!("{primary}-a"), cx);
+                window.press(&format!("{primary}-{key}"), cx);
+                assert_eq!(
+                    markdown::to_html(editor.read(cx).source()),
+                    markdown::to_html(expected),
+                    "{key}"
+                );
+                assert_eq!(editor.read(cx).text().trim(), "alpha");
+                window.press(&format!("{primary}-z"), cx);
+                assert_eq!(editor.read(cx).source(), "alpha");
+            }
+            window.press(&format!("{primary}-alt-2"), cx);
+            window.press(&format!("{primary}-alt-0"), cx);
+            assert_eq!(markdown::to_html(editor.read(cx).source()), "<p>alpha</p>");
+            window.press(&format!("{primary}-a"), cx);
+            window.press(&format!("{primary}-shift-k"), cx);
+            window.render_frame(cx);
+            assert!(window.try_find("apply-link").is_some());
+            assert_eq!(editor.read(cx).text().trim(), "alpha");
+            window.press("escape", cx);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn keyboard_page_navigation_moves_and_extends_selection(cx: &mut TestAppContext) {
+        let source = (0..100)
+            .map(|ix| format!("Paragraph {ix} with words"))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let (handle, editor) = open(cx, &source);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press("pagedown", cx);
+            for _ in 0..4 {
+                window.render_frame(cx);
+                window.simulate_next_frame(cx);
+            }
+            let head = editor.read(cx).state.head;
+            assert!(head > 0);
+            assert!(editor.read(cx).state.range().is_empty());
+            window.press("shift-pagedown", cx);
+            for _ in 0..4 {
+                window.render_frame(cx);
+                window.simulate_next_frame(cx);
+            }
+            assert_eq!(editor.read(cx).state.anchor, head);
+            assert!(editor.read(cx).state.head > head);
+            window.press("pageup", cx);
+            for _ in 0..4 {
+                window.render_frame(cx);
+                window.simulate_next_frame(cx);
+            }
+            assert!(editor.read(cx).state.range().is_empty());
+            assert_eq!(editor.read(cx).source(), source);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
     fn native_enter_and_prefix_conversion_keep_blank_rows(cx: &mut TestAppContext) {
         let (handle, editor) = open(cx, "Hello");
         cx.update_window(handle, |_, window, cx| {
@@ -1035,6 +1206,7 @@ mod ui {
     #[gpui_kit::test]
     fn toolbar_styles_reflow_geometry_and_replace_through_controls(cx: &mut TestAppContext) {
         let (handle, editor) = open(cx, "alpha alpha");
+        cx.simulate_window_resize(handle, size(px(1440.), px(600.)));
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             let before = {
@@ -1263,7 +1435,7 @@ mod ui {
             });
             window.render_frame(cx);
             window.click("selection-strike", cx);
-            assert_eq!(editor.read(cx).text(), "alpha");
+            assert_eq!(editor.read(cx).text().trim(), "alpha");
             assert!(
                 editor.read(cx).state.projection.leaves[0]
                     .runs
@@ -1291,7 +1463,7 @@ mod ui {
                 window.click(id, cx);
                 window.render_frame(cx);
                 assert!(editor.read(cx).source().starts_with(prefix));
-                assert_eq!(editor.read(cx).text(), "alpha");
+                assert_eq!(editor.read(cx).text().trim(), "alpha");
                 assert_eq!(window.find("document-content").focused(), Some(true));
                 window.press(primary("cmd-z"), cx);
                 assert_eq!(editor.read(cx).source(), "alpha");
@@ -1553,6 +1725,157 @@ mod ui {
             );
             assert!(!editor.read(cx).dragging_selection);
             assert!(editor.read(cx).drag_position.is_none());
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn aligned_pricing_table_clipboard_renders_and_roundtrips(cx: &mut TestAppContext) {
+        let source = include_str!("../../../../tests/fixtures/markdown/pricing-table.md");
+        let (handle, editor) = open(cx, "before");
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(primary("cmd-a"), cx);
+            cx.write_to_clipboard(ClipboardItem::new_string(source.into()));
+            window.press(primary("cmd-v"), cx);
+            let view = editor.read(cx);
+            assert!(view.error.is_none(), "{:?}", view.error);
+            assert_eq!(view.undo_steps(), 1);
+            assert!(!view.text().contains('\u{fffc}'));
+            let rows = view
+                .state
+                .projection
+                .rows
+                .iter()
+                .filter(|row| row.table.is_some());
+            assert_eq!(rows.count(), 5);
+            for value in ["$67,400", "$6,740", "$84,250", "$337,000"] {
+                assert!(view.text().contains(value));
+            }
+            let saved = view.source().to_owned();
+            assert!(saved.contains("| --- | ---: | ---: |"));
+            let reopened = DocumentSession::new(saved.clone());
+            assert_eq!(reopened.projection.text, view.text());
+            window.press(primary("cmd-a"), cx);
+            window.press(primary("cmd-c"), cx);
+            window.press(primary("cmd-v"), cx);
+            assert_eq!(editor.read(cx).source(), saved);
+            window.press(primary("cmd-z"), cx);
+            assert_eq!(editor.read(cx).source(), "before");
+            window.press(primary("cmd-shift-z"), cx);
+            assert_eq!(editor.read(cx).source(), saved);
+            window.press(
+                if cfg!(target_os = "macos") {
+                    "cmd-home"
+                } else {
+                    "ctrl-home"
+                },
+                cx,
+            );
+        })
+        .unwrap();
+        for width in [1200., 480.] {
+            cx.simulate_window_resize(handle, size(px(width), px(1600.)));
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                let view = editor.read(cx);
+                let frame = view.geometry.borrow();
+                let mut cells = 0;
+                let table_rows = view
+                    .state
+                    .projection
+                    .rows
+                    .iter()
+                    .filter(|row| row.table.is_some())
+                    .map(|row| {
+                        window
+                            .find(("table-scroll", view.keys[row.leaves.start]))
+                            .bounds()
+                    })
+                    .collect::<Vec<_>>();
+                for rows in table_rows.windows(2) {
+                    assert!(
+                        (rows[0].bottom() - rows[1].top()).abs() < px(1.),
+                        "table rows must be contiguous: {rows:?}"
+                    );
+                }
+                for (ix, leaf) in view.state.projection.leaves.iter().enumerate() {
+                    if leaf.kind != NodeKind::Cell {
+                        continue;
+                    }
+                    let geometry = &frame.leaves[&view.keys[ix]];
+                    assert!(geometry.bounds().size.height > px(0.));
+                    if leaf.text.starts_with('$') {
+                        assert_eq!(view.paragraph_style(ix).1, TextAlign::Right);
+                        let end = geometry.position_for_index(leaf.text.len());
+                        assert!(
+                            (end.x - geometry.bounds().right()).abs() < px(1.),
+                            "{}: end={end:?}, bounds={:?}",
+                            leaf.text,
+                            geometry.bounds()
+                        );
+                        let start = geometry.position_for_index(0);
+                        assert!(start.x > geometry.bounds().left());
+                        assert_eq!(
+                            geometry.index_for_position(point(
+                                start.x,
+                                start.y + geometry.line_height() / 2.
+                            )),
+                            0
+                        );
+                    }
+                    cells += 1;
+                }
+                assert_eq!(cells, 15);
+            })
+            .unwrap();
+        }
+    }
+
+    #[gpui_kit::test]
+    fn aligned_table_wrapped_cells_keep_carets_on_text(cx: &mut TestAppContext) {
+        let source = "| center | right |\n| :---: | ---: |\n| the quick brown fox jumps over the lazy dog | the quick brown fox jumps over the lazy dog |\n| | |";
+        let (handle, editor) = open(cx, source);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let view = editor.read(cx);
+            let frame = view.geometry.borrow();
+            for (ix, leaf) in view.state.projection.leaves.iter().enumerate() {
+                if leaf.kind != NodeKind::Cell {
+                    continue;
+                }
+                let geometry = &frame.leaves[&view.keys[ix]];
+                for byte in 0..=leaf.text.len() {
+                    let caret = geometry.position_for_index(byte);
+                    let hit = geometry
+                        .index_for_position(point(caret.x, caret.y + geometry.line_height() / 2.));
+                    assert_eq!(
+                        geometry.position_for_index(hit),
+                        caret,
+                        "{}: byte={byte}, hit={hit}",
+                        leaf.text
+                    );
+                }
+                if leaf.text.starts_with("the quick") {
+                    assert!(geometry.bounds().size.height > geometry.line_height());
+                    let start = geometry.position_for_index(0);
+                    let end = (0..=leaf.text.len())
+                        .map(|byte| geometry.position_for_index(byte))
+                        .take_while(|caret| caret.y == start.y)
+                        .last()
+                        .unwrap();
+                    let bounds = geometry.bounds();
+                    match leaf.alignment {
+                        markdown::mdast::AlignKind::Center => {
+                            assert!(((start.x + end.x) / 2. - bounds.center().x).abs() < px(1.))
+                        }
+                        markdown::mdast::AlignKind::Right => {
+                            assert!((end.x - bounds.right()).abs() < px(1.))
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+            }
         })
         .unwrap();
     }
@@ -1862,7 +2185,7 @@ mod ui {
         let (window, editor) = open(cx, "original");
         cx.update_window(window, |_, window, cx| {
             editor.update(cx, |e, cx| {
-                e.state.save = Some(session::SaveController::new(snapshot("original")));
+                e.switch_document(snapshot("original"), window, cx);
                 e.state.source_edit(0..8, "draft").unwrap();
                 let generation = e.state.editor.document().generation();
                 let save = e.state.save.as_mut().unwrap();
@@ -1902,7 +2225,7 @@ mod ui {
         let (window, editor) = open(cx, "start");
         cx.update_window(window, |_, window, cx| {
             editor.update(cx, |e, cx| {
-                e.state.save = Some(session::SaveController::new(snapshot("start")));
+                e.switch_document(snapshot("start"), window, cx);
                 e.state
                     .begin_or_update_composition(Some(0..5), "中文", 6..6)
                     .unwrap();

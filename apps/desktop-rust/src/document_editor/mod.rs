@@ -23,6 +23,7 @@ pub(crate) use saving::{cancel_quit, has_notebook_window};
 #[cfg(test)]
 mod tests;
 mod theme;
+mod title;
 pub(crate) use theme::canvas as canvas_color;
 
 use anynote_core::protocol::text_style::StyleProperty;
@@ -61,26 +62,7 @@ impl RunCommand {
 
 pub fn install_actions(cx: &mut App) {
     crate::board::install_actions(cx);
-    for (mac, other, command) in [
-        ("cmd-s", "ctrl-s", "save"),
-        ("cmd-b", "ctrl-b", "bold"),
-        ("cmd-i", "ctrl-i", "italic"),
-        ("cmd-u", "ctrl-u", "underline"),
-        ("cmd-f", "ctrl-f", "find"),
-        ("cmd-alt-f", "ctrl-h", "find"),
-        ("cmd-z", "ctrl-z", "undo"),
-        ("cmd-shift-z", "ctrl-shift-z", "redo"),
-    ] {
-        cx.bind_keys([KeyBinding::new(
-            if cfg!(target_os = "macos") {
-                mac
-            } else {
-                other
-            },
-            RunCommand::new(command),
-            Some("AnyNoteDocument"),
-        )]);
-    }
+    crate::workspace::shortcuts::bind_defaults(cx, |s| s.id().starts_with("document."));
 }
 
 /// One document, history and save controller back the native editor.
@@ -110,6 +92,7 @@ pub struct DocumentEditor {
     slash_first: Option<String>,
     slash_start: Option<usize>,
     search: Entity<InputState>,
+    title: Entity<InputState>,
     show_search: bool,
     replacement: Entity<InputState>,
     error: Option<String>,
@@ -173,6 +156,7 @@ impl DocumentEditor {
             slash_first: None,
             slash_start: None,
             search: cx.new(|cx| InputState::new(window, cx).placeholder("查找正文")),
+            title: cx.new(|cx| InputState::new(window, cx).placeholder("无标题")),
             show_search: false,
             replacement: cx.new(|cx| InputState::new(window, cx).placeholder("替换为")),
             error: None,
@@ -201,6 +185,7 @@ impl DocumentEditor {
             },
         ));
         this.rekey();
+        this.install_title(window, cx);
         this.install_lifecycle(window, cx);
         this
     }
@@ -429,12 +414,19 @@ impl DocumentEditor {
     }
 
     fn run(&mut self, action: &RunCommand, window: &mut Window, cx: &mut Context<Self>) {
+        if self.title.focus_handle(cx).is_focused(window) && action.name != "save" {
+            return;
+        }
         if self.board.is_some() {
             return;
         }
         self.stop_video(cx);
         if action.name == "find" {
             self.toggle_search(window, cx);
+            return;
+        }
+        if matches!(action.name.as_str(), "findNext" | "findPrevious") {
+            self.find_match(action.name == "findPrevious", window, cx);
             return;
         }
         if action.name == "video" {
@@ -598,8 +590,14 @@ impl DocumentEditor {
         let mut paragraph = Paragraph::default();
         let composing = self.state.composing_leaf(ix);
         let completed = leaf.task.as_ref().is_some_and(|(_, checked)| *checked);
+        let table_header = leaf.kind == NodeKind::Cell
+            && self.state.projection.rows[self.state.projection.row_for(ix)]
+                .table
+                .as_ref()
+                .is_some_and(|(_, _, row, _, _)| *row == 0);
         let base_mark = TextMark {
             strikethrough: completed,
+            bold: table_header,
             ..Default::default()
         };
         if composing {
@@ -655,7 +653,7 @@ impl DocumentEditor {
         let render_context = theme::text_context(cx);
         let foreground = if completed {
             cx.theme().muted_foreground
-        } else if matches!(leaf.kind, NodeKind::Heading(_)) {
+        } else if table_header || matches!(leaf.kind, NodeKind::Heading(_)) {
             cx.theme().foreground
         } else {
             render_context.style().foreground()
@@ -770,6 +768,7 @@ impl DocumentEditor {
                 |view| view.px_6(),
             )
             .when(leaf.task.is_some(), |view| view.py_1())
+            .when(row.table.is_some(), |view| view.py_0())
             .w_full()
             .when(leaf.indent > 0, |div| {
                 div.pl(rems(2.5 + leaf.indent as f32))
@@ -835,16 +834,24 @@ impl DocumentEditor {
                 .entry((*block, path.clone()))
                 .or_default()
                 .clone();
-            let mut cells = div().flex().items_stretch().w(rems(12. * *columns as f32));
-            for leaf_ix in row.leaves {
+            let mut cells = div()
+                .flex()
+                .items_stretch()
+                .w_full()
+                .min_w(rems(12. * *columns as f32))
+                .when(row_ix + 1 < *row_count, |view| {
+                    view.border_b_1().border_color(cx.theme().border)
+                });
+            for (column, leaf_ix) in row.leaves.enumerate() {
                 cells = cells.child(
                     div()
                         .id(("cell", self.keys[leaf_ix]))
-                        .w(rems(12.))
-                        .flex_shrink_0()
-                        .border_1()
-                        .border_color(cx.theme().border)
-                        .p_2()
+                        .flex_1()
+                        .min_w_0()
+                        .px_3()
+                        .py_3()
+                        .when(column == 0, |view| view.pl_0())
+                        .when(column + 1 == *columns, |view| view.pr_0())
                         .child(self.render_leaf(leaf_ix, window, cx)),
                 );
             }
@@ -946,12 +953,7 @@ impl DocumentEditor {
                 ),
             );
             content = content.child(
-                icon_button(
-                    ("export-source-block", key),
-                    IconName::Download,
-                    "导出原文",
-                )
-                .on_click(
+                icon_button(("export-source-block", key), IconName::Download, "导出原文").on_click(
                     cx.listener(move |this, _, window, cx| this.export_block(block, window, cx)),
                 ),
             );
@@ -1091,6 +1093,9 @@ impl Render for DocumentEditor {
                                 .w_full()
                                 .max_w(this.body_width())
                                 .mx_auto()
+                                .when(ix == 0 && this.state.save.is_some(), |row| {
+                                    row.child(this.render_title(window, cx))
+                                })
                                 .child(this.render_row(ix, window, cx)),
                         )
                         .into_any_element()
@@ -1178,42 +1183,6 @@ impl Render for DocumentEditor {
                         |view| view.px_3().py_4(),
                     )
                     .bg(theme::canvas(cx))
-                    .when(self.images.active.is_none(), |view| {
-                        view.when_some(self.state.save.as_ref(), |view, save| {
-                            view.child(
-                                div()
-                                    .w_full()
-                                    .max_w(self.body_width())
-                                    .mx_auto()
-                                    .bg(cx.theme().background)
-                                    .border_t_1()
-                                    .border_x_1()
-                                    .border_color(cx.theme().border)
-                                    .rounded_t(cx.theme().radius_2xl())
-                                    .id("document-title")
-                                    .test_support()
-                                    .px_10()
-                                    .pt_10()
-                                    .pb_4()
-                                    .when(
-                                        window.viewport_size().width < window.rem_size() * 70.,
-                                        |view| view.px_6().pt_4(),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_size(rems(1.875))
-                                            .when(
-                                                window.viewport_size().width
-                                                    >= window.rem_size() * 90.,
-                                                |title| title.text_size(rems(2.125)),
-                                            )
-                                            .line_height(relative(1.25))
-                                            .font_weight(FontWeight::BOLD)
-                                            .child(save.base().content().title().to_owned()),
-                                    ),
-                            )
-                        })
-                    })
                     .child(
                         div()
                             .id("document-content")
@@ -1222,15 +1191,10 @@ impl Render for DocumentEditor {
                             .max_w(self.body_width())
                             .mx_auto()
                             .bg(cx.theme().background)
-                            .border_x_1()
-                            .border_b_1()
+                            .border_1()
                             .border_color(cx.theme().border)
-                            .rounded_b(cx.theme().radius_2xl())
+                            .rounded(cx.theme().radius_2xl())
                             .shadow_sm()
-                            .when(
-                                self.images.active.is_some() || self.state.save.is_none(),
-                                |view| view.border_t_1().rounded_t(cx.theme().radius_2xl()),
-                            )
                             .flex()
                             .flex_col()
                             .role(Role::MultilineTextInput)

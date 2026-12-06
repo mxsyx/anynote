@@ -138,6 +138,7 @@ impl Workspace {
                 cx,
             ))
             .accessibility_label(format!("切换笔记本：{title}"))
+            .tooltip_with_action("切换笔记本", &SwitchNotebook, Some("AnyNoteWorkspace"))
             .w_full()
             .min_w_0()
             .child(
@@ -178,23 +179,17 @@ impl Workspace {
                             }),
                     );
                 }
-                let create = owner.clone();
-                let open = owner.clone();
                 menu = menu
                     .separator()
                     .item(
                         Self::notebook_menu_item("新建笔记本")
                             .icon(IconName::Plus)
-                            .on_click(move |_, window, cx| {
-                                let _ = create.update(cx, |this, cx| this.create_book(window, cx));
-                            }),
+                            .action(Box::new(NewBook)),
                     )
                     .item(
                         Self::notebook_menu_item("打开笔记本")
                             .icon(IconName::FolderOpen)
-                            .on_click(move |_, window, cx| {
-                                let _ = open.update(cx, |this, cx| this.pick(true, window, cx));
-                            }),
+                            .action(Box::new(OpenBook)),
                     );
                 if active.is_some() {
                     let rename = owner.clone();
@@ -256,11 +251,10 @@ impl Workspace {
             .ghost()
             .child(gpui_kit::component::Icon::new(IconName::PanelLeft).size(rems(14. / 16.)))
             .accessibility_label(label)
-            .tooltip(label)
+            .tooltip_with_action(label, &ToggleSidebar, Some("AnyNoteWorkspace"))
             .on_click(cx.listener(|this, _, window, cx| {
-                this.sidebar_visible = !this.sidebar_visible;
+                this.toggle_sidebar(window, cx);
                 this.sidebar_focus.focus(window, cx);
-                cx.notify();
             }))
     }
 
@@ -385,7 +379,11 @@ impl Workspace {
                             .ghost()
                             .child(Icon::new(IconName::Cloud).size(rems(18. / 16.)))
                             .accessibility_label("备份与恢复")
-                            .tooltip("备份与恢复")
+                            .tooltip_with_action(
+                                "备份与恢复",
+                                &crate::management::OpenManagement,
+                                None,
+                            )
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.backup_focus.focus(window, cx);
                                 crate::management::open_dialog(window, cx);
@@ -400,7 +398,7 @@ impl Workspace {
                             .ghost()
                             .child(Icon::new(IconName::Settings).size(rems(18. / 16.)))
                             .accessibility_label("设置")
-                            .tooltip("设置")
+                            .tooltip_with_action("设置", &Settings, None)
                             .on_click(cx.listener(|this, _, window, cx| this.settings(window, cx))),
                     ),
             )
@@ -523,7 +521,7 @@ impl Workspace {
                             .ghost()
                             .child(Icon::new(IconName::FolderPlus).size(rems(14. / 16.)))
                             .accessibility_label("新建目录")
-                            .tooltip("新建目录")
+                            .tooltip_with_action("新建目录", &NewFolder, Some("AnyNoteWorkspace"))
                             .disabled(self.busy)
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.create_folder(window, cx)),
@@ -538,7 +536,7 @@ impl Workspace {
                             .ghost()
                             .child(Icon::new(IconName::Plus).size(rems(14. / 16.)))
                             .accessibility_label("新建笔记")
-                            .tooltip("新建笔记")
+                            .tooltip_with_action("新建笔记", &NewNote, None)
                             .disabled(self.busy)
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.create_note(window, cx)),
@@ -548,6 +546,7 @@ impl Workspace {
         content = content.child(
             div()
                 .id("workspace-note-tree")
+                .track_focus(&self.tree_region_focus)
                 .test_support()
                 .flex_1()
                 .min_h_0()
@@ -622,7 +621,7 @@ impl Workspace {
                                                         })
                                                     });
                                                 if !composing {
-                                                    this.cancel_rename(window, cx);
+                                                    this.cancel_rename(true, window, cx);
                                                     cx.stop_propagation();
                                                 }
                                             });
@@ -825,14 +824,7 @@ impl Workspace {
                 })
                 .on_click(move |_, window, cx| {
                     let _ = owner_trash.update(cx, |this, cx| {
-                        this.mutate(
-                            WorkspaceCommand::Trash {
-                                id: id.clone(),
-                                restore,
-                            },
-                            window,
-                            cx,
-                        )
+                        this.trash_node(id.clone(), restore, window, cx);
                     });
                 }),
             );
@@ -949,16 +941,15 @@ impl Workspace {
                                 } else {
                                     "专注模式"
                                 })
-                                .tooltip(if self.focus_mode {
-                                    "退出专注模式（Esc）"
-                                } else {
-                                    "专注模式"
-                                })
+                                .tooltip_with_action(
+                                    "专注模式",
+                                    &ToggleFocusMode,
+                                    Some("AnyNoteWorkspace"),
+                                )
                                 .selected(self.focus_mode)
                                 .toggled(self.focus_mode)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.focus_mode = !this.focus_mode;
-                                    cx.notify();
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_focus_mode(window, cx)
                                 })),
                         )
                         .child(self.document_actions(cx))
@@ -971,15 +962,18 @@ impl Workspace {
                                 .ghost()
                                 .child(crate::assets::toolbar_icon(IconName::PanelRight))
                                 .accessibility_label("切换大纲")
-                                .tooltip("显示 / 隐藏大纲")
+                                .tooltip_with_action(
+                                    "显示 / 隐藏大纲",
+                                    &ToggleOutline,
+                                    Some("AnyNoteWorkspace"),
+                                )
                                 .selected(self.inspector_visible)
                                 .disabled(
                                     self.focus_mode
                                         || window.viewport_size().width < window.rem_size() * 70.,
                                 )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.inspector_visible = !this.inspector_visible;
-                                    cx.notify();
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.toggle_outline(window, cx)
                                 })),
                         )
                         .pr_3(),
@@ -1004,7 +998,14 @@ impl Workspace {
                     .min_h_0()
                     .min_w_0()
                     .bg(crate::document_editor::canvas_color(cx))
-                    .child(div().flex_1().min_w_0().min_h_0().child(content))
+                    .child(
+                        div()
+                            .track_focus(&self.document_region_focus)
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .child(content),
+                    )
                     .when(
                         self.snapshot.is_some()
                             && side_panel
@@ -1130,16 +1131,28 @@ impl Render for Workspace {
             .size_full()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
-            .on_action(cx.listener(|this, _: &NewBook, window, cx| this.create_book(window, cx)))
+            .on_action(cx.listener(|this, _: &NewBook, window, cx| {
+                if this.layout_shortcut_available(window, cx) {
+                    this.create_book(window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &NewNote, window, cx| this.create_note(window, cx)))
             .on_action(
                 cx.listener(|this, _: &NewFolder, window, cx| this.create_folder(window, cx)),
             )
-            .on_action(cx.listener(|this, _: &OpenBook, window, cx| this.pick(true, window, cx)))
+            .on_action(cx.listener(|this, _: &OpenBook, window, cx| {
+                if this.layout_shortcut_available(window, cx) {
+                    this.pick(true, window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &SearchNotes, window, cx| {
                 this.open_search(window, cx);
             }))
-            .on_action(cx.listener(|this, _: &OpenTrash, window, cx| this.open_trash(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenTrash, window, cx| {
+                if this.layout_shortcut_available(window, cx) {
+                    this.open_trash(window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &Settings, window, cx| this.settings(window, cx)))
             .on_action(
                 cx.listener(|this, _: &ImportFiles, window, cx| this.pick(false, window, cx)),
@@ -1147,6 +1160,40 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &Refresh, window, cx| this.refresh(window, cx)))
             .on_action(cx.listener(|this, _: &CloseNote, window, cx| {
                 this.close_note(window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &RenameSelected, window, cx| {
+                if this.rename.is_none()
+                    && !window.has_active_dialog(cx)
+                    && let Some(node) = this.selected(cx)
+                {
+                    this.rename_node(node.id, window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &TrashSelected, window, cx| {
+                if this.rename.is_none()
+                    && !window.has_active_dialog(cx)
+                    && let Some(node) = this.selected(cx)
+                {
+                    this.trash_node(node.id, false, window, cx);
+                }
+            }))
+            .on_action(
+                cx.listener(|this, _: &ToggleSidebar, window, cx| this.toggle_sidebar(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ToggleOutline, window, cx| this.toggle_outline(window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ToggleFocusMode, window, cx| {
+                this.toggle_focus_mode(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SwitchNotebook, window, cx| {
+                this.switch_notebook_menu(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FocusNextRegion, window, cx| {
+                this.focus_region(false, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &FocusPreviousRegion, window, cx| {
+                this.focus_region(true, window, cx)
             }))
             .on_action(cx.listener(|this, _: &TreeFirst, _, cx| {
                 this.tree.update(cx, |tree, cx| {

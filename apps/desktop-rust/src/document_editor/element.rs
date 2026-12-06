@@ -415,12 +415,75 @@ impl DocumentEditor {
         self.state
             .select(if extend { self.state.anchor } else { next }, next)
     }
+    fn line_edge(&self, backward: bool, window: &Window) -> usize {
+        let (ix, at) = self.state.projection.at(self.state.head);
+        let leaf = &self.state.projection.leaves[ix];
+        if self.geometry_valid(window)
+            && let Some(geometry) = self.geometry.borrow().leaves.get(&self.keys[ix])
+        {
+            let position = geometry.position_for_index(at);
+            let x = if backward {
+                geometry.bounds().left()
+            } else {
+                geometry.bounds().right()
+            };
+            return leaf.logical.start
+                + geometry.index_for_position(point(x, position.y + geometry.line_height() / 2.));
+        }
+        if backward {
+            leaf.logical.start
+        } else {
+            leaf.logical.end
+        }
+    }
+
+    fn move_page(&mut self, down: bool, extend: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let bounds = self.geometry.borrow().bounds;
+        let caret = self
+            .caret_bounds(window)
+            .map(|b| b.center())
+            .unwrap_or(bounds.center());
+        let before = self.layout.logical_scroll_top();
+        let distance = (bounds.size.height - window.rem_size() * 2.).max(window.rem_size());
+        self.layout
+            .scroll_by(if down { distance } else { -distance });
+        self.reveal_selection = false;
+        let revision = self.view_revision;
+        let owner = cx.weak_entity();
+        // Virtualized rows need one paint after scrolling before hit testing the new page.
+        window.on_next_frame(move |window, _cx| {
+            window.on_next_frame(move |window, cx| {
+                let _ = owner.update(cx, |this, cx| {
+                    if this.view_revision != revision
+                        || this.is_composing()
+                        || !this.focus.is_focused(window)
+                    {
+                        return;
+                    }
+                    let next = if before == this.layout.logical_scroll_top() {
+                        if down { this.text().len() } else { 0 }
+                    } else {
+                        this.hit(caret, window).unwrap_or(this.state.head)
+                    };
+                    let result = this
+                        .state
+                        .select(if extend { this.state.anchor } else { next }, next);
+                    this.changed(result, window, cx);
+                });
+            });
+        });
+        cx.notify();
+    }
+
     pub(super) fn key_down(
         &mut self,
         event: &KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.focus.is_focused(window) {
+            return;
+        }
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
         if self.is_composing() {
@@ -465,6 +528,49 @@ impl DocumentEditor {
         } else {
             modifiers.control
         };
+        let word = if cfg!(target_os = "macos") {
+            modifiers.alt
+        } else {
+            modifiers.control
+        };
+        let document_edge = primary && matches!(key, "home" | "end")
+            || cfg!(target_os = "macos") && primary && matches!(key, "up" | "down");
+        let line_edge = cfg!(target_os = "macos") && primary && matches!(key, "left" | "right");
+        if document_edge || line_edge {
+            let backward = matches!(key, "home" | "up" | "left");
+            let next = if document_edge {
+                if backward { 0 } else { self.text().len() }
+            } else {
+                self.line_edge(backward, window)
+            };
+            let result = self.state.select(
+                if modifiers.shift {
+                    self.state.anchor
+                } else {
+                    next
+                },
+                next,
+            );
+            self.changed(result, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if word && matches!(key, "left" | "right" | "backspace" | "delete") {
+            let backward = matches!(key, "left" | "backspace");
+            let result = if matches!(key, "backspace" | "delete") {
+                self.state.delete_word(backward)
+            } else {
+                self.state.move_horizontal(backward, modifiers.shift, true)
+            };
+            self.changed(result, window, cx);
+            cx.stop_propagation();
+            return;
+        }
+        if matches!(key, "pageup" | "pagedown") && !primary && !modifiers.alt {
+            self.move_page(key == "pagedown", modifiers.shift, window, cx);
+            cx.stop_propagation();
+            return;
+        }
         if primary {
             match key {
                 "a" => {
@@ -495,13 +601,7 @@ impl DocumentEditor {
             ),
             "up" | "down" => self.vertical(key == "down", modifiers.shift, window),
             "home" | "end" => {
-                let (ix, _) = self.state.projection.at(self.state.head);
-                let leaf = &self.state.projection.leaves[ix];
-                let next = if key == "home" {
-                    leaf.logical.start
-                } else {
-                    leaf.logical.end
-                };
+                let next = self.line_edge(key == "home", window);
                 self.state.select(
                     if modifiers.shift {
                         self.state.anchor

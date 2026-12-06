@@ -619,3 +619,214 @@ fn find_replace_card_keeps_editor_actions_and_responsive_placement(cx: &mut Test
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn shortcut_regions_skip_hidden_panels_and_tree_commands_keep_scope(cx: &mut TestAppContext) {
+    use gpui_kit::Focusable;
+    let (handle, workspace) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::shell::install_actions(cx);
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(1600.), px(900.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            |window, cx| cx.new(|cx| Workspace::new(window, cx)),
+        )
+        .unwrap()
+    });
+    cx.update_window(handle, |_, window, cx| {
+        let id = DocumentId::new(Uuid::new_v4(), Uuid::new_v4());
+        workspace.update(cx, |view, cx| {
+            let snapshot = anynote_core::document_session::DocumentSnapshot::new(
+                id.clone(),
+                1,
+                Uuid::new_v4(),
+                anynote_core::document_session::DocumentContent::new(
+                    "Title".into(),
+                    "# Heading\n\nBody".into(),
+                ),
+            );
+            view.editor = Some(cx.new(|cx| {
+                crate::document_editor::DocumentEditor::embedded(snapshot.clone(), window, cx)
+            }));
+            view.snapshot = Some(snapshot);
+            view.book = Some(id.notebook());
+            view.nodes = vec![Entry::new(id.clone(), "Title".into())];
+            view.rebuild_tree(cx);
+            view.tree
+                .update(cx, |tree, cx| tree.set_selected_index(Some(0), cx));
+        });
+        window.render_frame(cx);
+        let editor = workspace.read(cx).editor.clone().unwrap();
+        editor.read(cx).focus_handle(cx).focus(window, cx);
+        let primary = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        window.press(&format!("{primary}-\\"), cx);
+        assert!(!workspace.read(cx).sidebar_visible);
+        window.press(&format!("{primary}-\\"), cx);
+        assert!(workspace.read(cx).sidebar_visible);
+        window.press(&format!("{primary}-alt-l"), cx);
+        assert!(!workspace.read(cx).inspector_visible);
+        window.press(&format!("{primary}-alt-l"), cx);
+        assert!(workspace.read(cx).inspector_visible);
+        window.press(&format!("{primary}-shift-f"), cx);
+        window.render_frame(cx);
+        assert!(workspace.read(cx).focus_mode);
+        assert!(window.try_find("workspace-notebooks").is_none());
+        window.press(&format!("{primary}-shift-p"), cx);
+        for _ in 0..3 {
+            window.simulate_next_frame(cx);
+            window.render_frame(cx);
+        }
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let primary = if cfg!(target_os = "macos") {
+            "cmd"
+        } else {
+            "ctrl"
+        };
+        let editor = workspace.read(cx).editor.clone().unwrap();
+        assert!(!workspace.read(cx).focus_mode);
+        assert!(window.try_find("新建笔记本").is_some());
+        window.press("escape", cx);
+        window.render_frame(cx);
+        editor.read(cx).focus_handle(cx).focus(window, cx);
+        window.press("f6", cx);
+        assert!(workspace.read(cx).outline_focus.is_focused(window));
+        window.press(&format!("{primary}-alt-l"), cx);
+        assert!(editor.read(cx).focus_handle(cx).is_focused(window));
+        window.press(&format!("{primary}-alt-l"), cx);
+        window.render_frame(cx);
+        window.press("f6", cx);
+        assert!(workspace.read(cx).outline_focus.is_focused(window));
+        window.press("f6", cx);
+        assert!(
+            workspace
+                .read(cx)
+                .tree_region_focus
+                .contains_focused(window, cx)
+        );
+        window.press("f6", cx);
+        assert!(editor.read(cx).focus_handle(cx).is_focused(window));
+        window.press("shift-f6", cx);
+        window.press("f2", cx);
+        assert_eq!(
+            &workspace.read(cx).rename.as_ref().unwrap().id,
+            workspace.read(cx).snapshot.as_ref().unwrap().id()
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.press("delete", cx);
+        assert!(workspace.read(cx).rename.is_some());
+        window.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        assert!(workspace.read(cx).rename.is_none());
+        window.press(
+            if cfg!(target_os = "macos") {
+                "cmd-shift-n"
+            } else {
+                "ctrl-shift-n"
+            },
+            cx,
+        );
+        assert!(
+            workspace
+                .read(cx)
+                .rename
+                .as_ref()
+                .unwrap()
+                .pending
+                .as_ref()
+                .unwrap()
+                .folder
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.press("escape", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        let editor = workspace.read(cx).editor.clone().unwrap();
+        workspace.update(cx, |view, cx| {
+            view.sidebar_visible = false;
+            view.inspector_visible = false;
+            cx.notify();
+        });
+        window.render_frame(cx);
+        editor.read(cx).focus_handle(cx).focus(window, cx);
+        window.press("f6", cx);
+        assert!(editor.read(cx).focus_handle(cx).is_focused(window));
+        window.press("f2", cx);
+        assert!(workspace.read(cx).rename.is_none());
+        window.remove_window();
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn shortcut_aliases_rebind_restore_and_reserve_navigation(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::shell::install_actions(cx);
+        let mut prefs = anynote_core::workspace::Preferences::default();
+        for shortcut in super::shortcuts::ALL {
+            let key =
+                gpui_kit::Keystroke::parse_with_os(&shortcut.default_key(), cx.platform_info().os)
+                    .unwrap();
+            assert!(
+                super::shortcuts::validate(shortcut, &key, &prefs, cx).is_ok(),
+                "{}: {:?}",
+                shortcut.id,
+                super::shortcuts::validate(shortcut, &key, &prefs, cx)
+            );
+        }
+
+        let shortcut = super::shortcuts::ALL
+            .iter()
+            .find(|s| s.id == "note.search")
+            .unwrap();
+        let key =
+            gpui_kit::Keystroke::parse_with_os(&shortcut.default_key(), cx.platform_info().os)
+                .unwrap();
+        assert!(super::shortcuts::validate(shortcut, &key, &prefs, cx).is_ok());
+        let reserved = gpui_kit::Keystroke::parse_with_os(
+            if cfg!(target_os = "macos") {
+                "alt-right"
+            } else {
+                "ctrl-right"
+            },
+            cx.platform_info().os,
+        )
+        .unwrap();
+        assert!(super::shortcuts::validate(shortcut, &reserved, &prefs, cx).is_err());
+        prefs
+            .shortcuts
+            .insert("document.find.next".into(), "ctrl-alt-g".into());
+        super::shortcuts::apply(&prefs, cx);
+        let count = cx.key_bindings().borrow().bindings().len();
+        super::shortcuts::apply(&prefs, cx);
+        assert_eq!(cx.key_bindings().borrow().bindings().len(), count);
+        prefs.shortcuts.clear();
+        super::shortcuts::apply(&prefs, cx);
+        assert!(super::shortcuts::validate(shortcut, &key, &prefs, cx).is_ok());
+    });
+}

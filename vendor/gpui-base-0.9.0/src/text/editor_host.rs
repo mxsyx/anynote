@@ -28,7 +28,7 @@ use std::{cell::RefCell, collections::HashMap, ops::Range, rc::Rc, sync::Arc};
 use gpui::{
     AnyElement, App, Bounds, ClickEvent, ElementId, HighlightStyle, Hsla, ImageSource,
     InteractiveElement as _, IntoElement as _, ParentElement as _, Pixels, Point, SharedString,
-    SharedUri, TextLayout, Window, WrappedLineLayout, div, point, px,
+    SharedUri, TextAlign, TextLayout, Window, WrappedLineLayout, div, point, px,
 };
 use unicode_segmentation::UnicodeSegmentation as _;
 
@@ -280,24 +280,24 @@ struct Collector {
 }
 
 impl EditorSink for Collector {
-    fn report(&self, key: u64, layout: &TextLayout) {
+    fn report(&self, key: u64, layout: &TextLayout, align: TextAlign) {
         self.pieces
             .borrow_mut()
-            .insert(key, vec![Piece::Whole(LayoutSnapshot::new(layout))]);
+            .insert(key, vec![Piece::Whole(LayoutSnapshot::new(layout, align))]);
     }
 
     fn begin_pieces(&self, key: u64) {
         self.pieces.borrow_mut().insert(key, Vec::new());
     }
 
-    fn report_text_piece(&self, key: u64, start: usize, layout: &TextLayout) {
+    fn report_text_piece(&self, key: u64, start: usize, layout: &TextLayout, align: TextAlign) {
         self.pieces
             .borrow_mut()
             .entry(key)
             .or_default()
             .push(Piece::Text {
                 start,
-                layout: LayoutSnapshot::new(layout),
+                layout: LayoutSnapshot::new(layout, align),
             });
     }
 
@@ -330,16 +330,44 @@ struct LayoutSnapshot {
     line_height: Pixels,
     text: SharedString,
     lines: Vec<Arc<WrappedLineLayout>>,
+    row_offsets: Vec<Pixels>,
 }
 
 impl LayoutSnapshot {
-    fn new(layout: &TextLayout) -> Self {
+    fn new(layout: &TextLayout, align: TextAlign) -> Self {
+        let lines: Vec<_> = layout.line_layouts().into_iter().collect();
+        let mut row_offsets = Vec::new();
+        // Shaped line positions are left-aligned; painting shifts each wrapped row.
+        // Capture the same shifts so carets and hit testing follow the glyphs.
+        if align != TextAlign::Left {
+            for line in &lines {
+                let mut start = Pixels::ZERO;
+                for end in line
+                    .wrap_boundaries
+                    .iter()
+                    .map(|boundary| {
+                        line.unwrapped_layout.runs[boundary.run_ix].glyphs[boundary.glyph_ix]
+                            .position
+                            .x
+                    })
+                    .chain([line.unwrapped_layout.width])
+                {
+                    row_offsets.push(super::inline::aligned_row_left(
+                        align,
+                        layout.bounds().size.width,
+                        end - start,
+                    ));
+                    start = end;
+                }
+            }
+        }
         Self {
             bounds: layout.bounds(),
             len: layout.len(),
             line_height: layout.line_height(),
             text: layout.text().into(),
-            lines: layout.line_layouts().into_iter().collect(),
+            lines,
+            row_offsets,
         }
     }
 
@@ -358,18 +386,26 @@ impl LayoutSnapshot {
     fn line_layouts(&self) -> &[Arc<WrappedLineLayout>] {
         &self.lines
     }
+    fn row_offset(&self, row: usize) -> Pixels {
+        self.row_offsets.get(row).copied().unwrap_or_default()
+    }
 
     fn position_for_index(&self, index: usize) -> Option<Point<Pixels>> {
         let mut origin = self.bounds.origin;
         let mut start = 0;
+        let mut row = 0;
         for line in &self.lines {
             if index <= start + line.len() {
                 return line
                     .position_for_index(index - start, self.line_height)
-                    .map(|p| origin + p);
+                    .map(|mut p| {
+                        p.x += self.row_offset(row + (p.y / self.line_height).round() as usize);
+                        origin + p
+                    });
             }
             start += line.len() + 1;
             origin.y += line.size(self.line_height).height;
+            row += line.wrap_boundaries.len() + 1;
         }
         None
     }
@@ -641,21 +677,36 @@ fn whole_index_at(layout: &LayoutSnapshot, at: Point<Pixels>) -> usize {
     let mut top = bounds.top();
     let mut start = 0;
     let lines = layout.line_layouts();
+    let mut row = 0;
     for (ix, line) in lines.iter().enumerate() {
         let height = line.size(line_height).height.max(line_height);
         let is_last = ix + 1 == lines.len();
         if at.y < top + height || is_last {
-            let local = point(
-                (at.x - bounds.left()).max(px(0.)),
-                (at.y - top).clamp(px(0.), (height - px(1.)).max(px(0.))),
-            );
-            let index = match line.closest_index_for_position(local, line_height) {
+            let y = (at.y - top).clamp(px(0.), (height - px(1.)).max(px(0.)));
+            let shift = layout.row_offset(row + (y / line_height) as usize);
+            let local = point((at.x - bounds.left() - shift).max(px(0.)), y);
+            let mut index = match line.closest_index_for_position(local, line_height) {
                 Ok(ix) | Err(ix) => ix,
             };
+            // GPUI rounds any x past the final glyph's origin to the line end.
+            // Compare the final grapheme too, including fractional alignment offsets.
+            if index == line.len()
+                && let Some((previous, _)) = layout.text()[start..start + index]
+                    .grapheme_indices(true)
+                    .next_back()
+                && let Some(previous_point) = line.position_for_index(previous, line_height)
+                && let Some(end_point) = line.position_for_index(index, line_height)
+                && previous_point.y <= local.y
+                && local.y < previous_point.y + line_height
+                && (previous_point.x - local.x).abs() < (end_point.x - local.x).abs()
+            {
+                index = previous;
+            }
             return start + index;
         }
         top += height;
         start += line.len() + 1;
+        row += line.wrap_boundaries.len() + 1;
     }
     0
 }
@@ -1190,9 +1241,9 @@ mod tests {
     }
 
     impl EditorSink for Recorder {
-        fn report(&self, _: u64, _: &TextLayout) {}
+        fn report(&self, _: u64, _: &TextLayout, _: TextAlign) {}
         fn begin_pieces(&self, _: u64) {}
-        fn report_text_piece(&self, _: u64, _: usize, _: &TextLayout) {}
+        fn report_text_piece(&self, _: u64, _: usize, _: &TextLayout, _: TextAlign) {}
         fn report_box_piece(&self, _: u64, _: Range<usize>, _: Bounds<Pixels>) {}
         fn report_empty_piece(&self, _: u64, _: usize, _: Bounds<Pixels>) {}
         fn backgrounds(&self, key: u64) -> Vec<(Range<usize>, Hsla)> {

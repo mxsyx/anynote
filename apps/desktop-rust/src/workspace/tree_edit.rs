@@ -95,6 +95,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.note_task = None;
         self.sidebar_visible = true;
         self.focus_mode = false;
         let input = cx.new(|cx| {
@@ -140,7 +141,12 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn cancel_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn cancel_rename(
+        &mut self,
+        restore_focus: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.rename.as_ref().is_some_and(|rename| rename.saving) {
             return;
         }
@@ -151,7 +157,9 @@ impl Workspace {
         if creating {
             self.rebuild_tree(cx);
         }
-        self.tree.update(cx, |tree, cx| tree.focus(window, cx));
+        if restore_focus {
+            self.tree.update(cx, |tree, cx| tree.focus(window, cx));
+        }
         cx.notify();
     }
 
@@ -195,7 +203,7 @@ impl Workspace {
                 .any(|node| node.id == id && node.title == title)
         {
             let next = self.rename.as_mut().and_then(|rename| rename.next.take());
-            self.cancel_rename(window, cx);
+            self.cancel_rename(restore_focus, window, cx);
             if let Some(id) = next {
                 self.open_note(id, None, window, cx);
             }
@@ -262,15 +270,15 @@ impl Workspace {
                                 });
                             }
                             if let Some(next) = next {
-                                this.load_note(next, None, window, cx);
+                                this.load_note(next, None, false, window, cx);
                             } else if created_note {
-                                this.load_note(saved_id, None, window, cx);
+                                this.load_note(saved_id, None, false, window, cx);
                             } else if this
                                 .snapshot
                                 .as_ref()
                                 .is_some_and(|snapshot| snapshot.id() == &id)
                             {
-                                this.load_note(id, None, window, cx);
+                                this.load_note(id, None, false, window, cx);
                             } else {
                                 this.refresh(window, cx);
                             }

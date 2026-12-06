@@ -39,3 +39,54 @@ fn outline_uses_parsed_headings_and_navigates_without_editing(cx: &mut TestAppCo
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+fn title_aligns_with_body_and_composition_keeps_body_unchanged(cx: &mut TestAppContext) {
+    use anynote_core::document_session::*;
+    use gpui_kit::test::TestInput;
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        install_actions(cx);
+    });
+    let snapshot = DocumentSnapshot::new(
+        DocumentId::new(uuid::Uuid::new_v4(), uuid::Uuid::new_v4()),
+        1,
+        uuid::Uuid::new_v4(),
+        DocumentContent::new("Note".into(), "Body text".into()),
+    );
+    let (window, editor) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
+            cx.new(|cx| DocumentEditor::from_snapshot(snapshot, w, cx))
+        })
+        .unwrap()
+    });
+    for width in [1440., 720., 400.] {
+        cx.simulate_window_resize(window, size(px(width), px(600.)));
+        cx.update_window(window, |_, w, cx| {
+            w.render_frame(cx);
+            let title = w.find("document-title-input").bounds();
+            let view = editor.read(cx);
+            let frame = view.geometry.borrow();
+            let body = frame.leaves[&view.keys[0]].bounds();
+            assert_eq!(title.left(), body.left());
+            assert!(title.bottom() < body.top());
+            assert!(title.right() <= w.find("document-content").bounds().right());
+        })
+        .unwrap();
+    }
+    cx.update_window(window, |_, w, cx| {
+        w.click("document-title-input", cx);
+        w.press("secondary-a", cx);
+        let title = editor.read(cx).title.clone();
+        let bounds = w.find("document-title-input").bounds();
+        let mut input = TestInput::new(ElementInputHandler::new(bounds, title), w);
+        input.compose_text(None, "候选", None, cx);
+        assert!(input.marked_text_range(cx).is_some());
+        assert_eq!(editor.read(cx).source(), "Body text");
+        input.commit_text("确认标题", cx);
+        assert!(input.marked_text_range(cx).is_none());
+        assert_eq!(editor.read(cx).title.read(cx).value().as_str(), "确认标题");
+        assert_eq!(editor.read(cx).source(), "Body text");
+    })
+    .unwrap();
+}

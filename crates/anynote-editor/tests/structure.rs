@@ -301,12 +301,7 @@ fn opaque_atoms_move_paste_select_and_delete_without_rewriting_payload() {
 
 #[test]
 fn unsafe_stale_invalid_and_composing_commands_are_atomic() {
-    for source in [
-        "| x |\n| :- |",
-        "a \\* b",
-        "<div>html</div>",
-        "[x][ref]\n\n[ref]: https://x",
-    ] {
+    for source in ["a \\* b", "<div>html</div>", "[x][ref]\n\n[ref]: https://x"] {
         let e = editor(source);
         assert!(matches!(
             Structure::for_block(e.document(), e.document().blocks()[0].id()),
@@ -500,6 +495,57 @@ fn multi_cell_paste_expands_once_and_preserves_other_cells() {
         structure(&e)
             .paste_cells(&[0], CellAddress::new(0, 0), &[vec!["a".into()], vec![]], 1)
             .is_err()
+    );
+    undo_all(&mut e, source);
+}
+
+#[test]
+fn aligned_table_edits_preserve_column_alignment_and_history() {
+    let source =
+        "| 计费情形 | 单价 | 总费用 |\n| :--- | :---: | ---: |\n| 普通输入 | $10 | $67,400 |";
+    let mut e = editor(source);
+    let t = structure(&e)
+        .replace_text(
+            &[0, 1, 2],
+            0..7,
+            TextUnit::Utf8,
+            "$84,250",
+            Marks::default(),
+            0,
+        )
+        .unwrap();
+    apply(&mut e, t);
+    assert!(e.document().source().contains("| :--- | :---: | ---: |"));
+    let t = structure(&e).insert_column(&[0], 1, 1).unwrap();
+    apply(&mut e, t);
+    assert!(
+        e.document()
+            .source()
+            .contains("| :--- | --- | :---: | ---: |")
+    );
+    let t = structure(&e).delete_column(&[0], 0, 2).unwrap();
+    apply(&mut e, t);
+    assert!(e.document().source().contains("| --- | :---: | ---: |"));
+    let t = structure(&e)
+        .paste_cells(
+            &[0],
+            CellAddress::new(1, 2),
+            &[vec!["$50".into(), "$337,000".into()]],
+            3,
+        )
+        .unwrap();
+    apply(&mut e, t);
+    assert!(
+        e.document()
+            .source()
+            .contains("| --- | :---: | ---: | --- |")
+    );
+    let t = structure(&e).insert_row(&[0], 2, 4).unwrap();
+    apply(&mut e, t);
+    assert!(
+        e.document()
+            .source()
+            .contains("| --- | :---: | ---: | --- |")
     );
     undo_all(&mut e, source);
 }

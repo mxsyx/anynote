@@ -16,6 +16,7 @@ pub(super) enum SaveStatus {
 pub(super) struct SaveController {
     epoch: Uuid,
     base: DocumentSnapshot,
+    title: String,
     generation: u64,
     saved_generation: u64,
     due: Instant,
@@ -31,6 +32,7 @@ impl SaveController {
     pub fn new(base: DocumentSnapshot) -> Self {
         Self {
             epoch: Uuid::new_v4(),
+            title: base.content().title().to_owned(),
             base,
             generation: 0,
             saved_generation: 0,
@@ -48,6 +50,7 @@ impl SaveController {
         &self.base
     }
     pub fn accept_builtin(&mut self, snapshot: DocumentSnapshot, generation: u64) {
+        self.title = snapshot.content().title().to_owned();
         self.base = snapshot;
         self.generation = generation;
         self.saved_generation = generation;
@@ -60,8 +63,25 @@ impl SaveController {
     }
     pub fn dirty(&self) -> bool {
         self.generation != self.saved_generation
+            || self.title != self.base.content().title()
             || self.pending.is_some()
             || self.media_generation != self.saved_media_generation
+    }
+    pub fn observe_title(&mut self, title: &str, now: Instant) -> bool {
+        let title = title.trim();
+        let title = if title.is_empty() { "无标题" } else { title };
+        if self.title == title {
+            return false;
+        }
+        self.title = title.to_owned();
+        self.due = now + SAVE_DELAY;
+        if matches!(
+            self.status,
+            SaveStatus::Saved | SaveStatus::Dirty | SaveStatus::WaitingForInput
+        ) {
+            self.status = SaveStatus::Dirty;
+        }
+        true
     }
     pub fn observe(&mut self, generation: u64, now: Instant) -> bool {
         if generation == self.generation {
@@ -102,7 +122,7 @@ impl SaveController {
             self.base.id().clone(),
             self.base.revision(),
             self.base.head(),
-            self.base.content().with_body(body.into()),
+            DocumentContent::new(self.title.clone(), body.into()),
         )
         .with_primary_image(self.base.primary_image());
         let request = SaveDocument::new(self.epoch, self.generation, draft).with_resources(
@@ -251,6 +271,27 @@ mod tests {
             ),
         )
     }
+    #[test]
+    fn title_edits_survive_inflight_save_and_reconcile_without_body_edits() {
+        let mut save = SaveController::new(initial());
+        let now = Instant::now();
+        assert!(save.observe_title("First title", now));
+        assert!(save.prepare("start", false, false, now).is_none());
+        let first = save.prepare("start", false, true, now).unwrap();
+        assert_eq!(first.snapshot().content().title(), "First title");
+        assert!(save.observe_title("Second title", now));
+        assert!(save.reconcile(first.epoch(), ack(&first).snapshot().clone()));
+        assert!(save.dirty());
+        let second = save.prepare("start", false, true, now).unwrap();
+        assert_eq!(second.snapshot().content().title(), "Second title");
+        assert_eq!(second.snapshot().content().body(), "start");
+        assert!(save.acknowledge(&ack(&second)));
+        assert!(!save.dirty());
+        save.observe_title("   ", now);
+        let empty = save.prepare("start", false, true, now).unwrap();
+        assert_eq!(empty.snapshot().content().title(), "无标题");
+    }
+
     #[test]
     fn debounce_serial_ack_keeps_newer_input_dirty() {
         let mut s = SaveController::new(initial());

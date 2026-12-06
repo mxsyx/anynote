@@ -1,8 +1,5 @@
 use super::markdown::{Directive, parse_blocks};
-use markdown::{
-    ParseOptions,
-    mdast::{AlignKind, Node},
-};
+use markdown::{ParseOptions, mdast::Node};
 use regex::Regex;
 use std::{ops::Range, sync::LazyLock};
 
@@ -20,7 +17,6 @@ pub enum OpaqueReason {
     Escape,
     Html,
     Reference,
-    AlignedTable,
     CodeMeta,
     Budget,
     Unsupported,
@@ -34,7 +30,6 @@ impl OpaqueReason {
             Self::Escape => "escape",
             Self::Html => "html",
             Self::Reference => "reference",
-            Self::AlignedTable => "aligned-table",
             Self::CodeMeta => "code-meta",
             Self::Budget => "budget",
             Self::Unsupported => "unsupported",
@@ -139,9 +134,6 @@ fn inspect(root: &Node, source: &str) -> Option<OpaqueReason> {
             return Some(OpaqueReason::Budget);
         }
         match node {
-            Node::Table(table) if table.align.iter().any(|a| *a != AlignKind::None) => {
-                return Some(OpaqueReason::AlignedTable);
-            }
             Node::Code(code) if code.meta.as_ref().is_some_and(|s| !s.is_empty()) => {
                 return Some(OpaqueReason::CodeMeta);
             }

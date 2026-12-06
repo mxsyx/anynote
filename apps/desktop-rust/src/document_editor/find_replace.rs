@@ -37,6 +37,29 @@ impl DocumentEditor {
         }
     }
 
+    pub(super) fn find_match(
+        &mut self,
+        previous: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_composing() {
+            return;
+        }
+        if self.search.read(cx).value().is_empty() {
+            if !self.show_search {
+                self.toggle_search(window, cx);
+            } else {
+                self.search.update(cx, |input, cx| input.focus(window, cx));
+            }
+        } else if previous {
+            self.find_previous(window, cx);
+        } else {
+            let query = self.search.read(cx).value().to_string();
+            self.find_text(&query, window, cx);
+        }
+    }
+
     fn find_previous(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.search.read(cx).value().to_string();
         if query.is_empty() || self.is_composing() {
@@ -70,6 +93,8 @@ impl DocumentEditor {
         let disabled = self.is_composing() || matches == 0;
         div()
             .id("find-replace")
+            .key_context("AnyNoteDocument")
+            .on_action(cx.listener(Self::run))
             .test_support()
             .flex()
             .flex_col()
@@ -118,6 +143,11 @@ impl DocumentEditor {
                     )
                     .child(
                         icon_button("find-previous", IconName::ChevronUp, "查找上一个")
+                            .tooltip_with_action(
+                                "查找上一个",
+                                &RunCommand::new("findPrevious"),
+                                Some("AnyNoteDocument"),
+                            )
                             .disabled(disabled)
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.find_previous(window, cx)),
@@ -125,6 +155,11 @@ impl DocumentEditor {
                     )
                     .child(
                         icon_button("find-next", IconName::ChevronDown, "查找下一个")
+                            .tooltip_with_action(
+                                "查找下一个",
+                                &RunCommand::new("findNext"),
+                                Some("AnyNoteDocument"),
+                            )
                             .disabled(disabled)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let query = this.search.read(cx).value().to_string();

@@ -1,6 +1,7 @@
 use super::{StructureError, StructureResult};
 use crate::inline::{Marks, Run, encode_fragment, flatten_children, normalize};
 use anynote_core::protocol::rich::MarkdownNode as Ast;
+use markdown::mdast::AlignKind;
 use std::ops::Range;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,6 +28,7 @@ pub struct StructureNode {
     pub(super) runs: Vec<Run>,
     pub(super) code: String,
     pub(super) raw: String,
+    pub(super) alignments: Vec<AlignKind>,
     pub(super) span: Option<Range<usize>>,
 }
 impl StructureNode {
@@ -38,6 +40,9 @@ impl StructureNode {
     }
     pub fn runs(&self) -> &[Run] {
         &self.runs
+    }
+    pub fn alignments(&self) -> &[AlignKind] {
+        &self.alignments
     }
     pub fn text(&self) -> String {
         if matches!(self.kind, NodeKind::Code { .. }) {
@@ -67,12 +72,18 @@ impl StructureNode {
         Ok(node)
     }
     pub(super) fn new(kind: NodeKind, children: Vec<Self>) -> Self {
+        let alignments = if kind == NodeKind::Table {
+            vec![AlignKind::None; children.first().map_or(0, |row| row.children.len())]
+        } else {
+            vec![]
+        };
         Self {
             kind,
             children,
             runs: Vec::new(),
             code: String::new(),
             raw: String::new(),
+            alignments,
             span: None,
         }
     }
@@ -152,13 +163,15 @@ impl StructureNode {
             result.children.push(empty);
         }
         // Rectangularize ragged rows without discarding overflow cell contents.
-        if result.kind == NodeKind::Table {
+        if let Ast::Table(table) = ast {
             let columns = result
                 .children
                 .iter()
                 .map(|r| r.children.len())
                 .max()
                 .unwrap_or(0);
+            result.alignments = table.align.clone();
+            result.alignments.resize(columns, AlignKind::None);
             for row in &mut result.children {
                 row.children
                     .resize_with(columns, || Self::new(NodeKind::Cell, vec![]));
@@ -178,6 +191,7 @@ impl StructureNode {
             runs: self.runs.clone(),
             code: self.code.clone(),
             raw: self.raw.clone(),
+            alignments: self.alignments.clone(),
             span: None,
         }
     }
@@ -269,9 +283,15 @@ fn render_at(
                 path.pop();
                 if ix == 0 {
                     result.text.push_str(nl);
-                    result
-                        .text
-                        .push_str(&format!("|{}", " --- |".repeat(columns)));
+                    result.text.push('|');
+                    for alignment in &node.alignments {
+                        result.text.push_str(match alignment {
+                            AlignKind::None => " --- |",
+                            AlignKind::Left => " :--- |",
+                            AlignKind::Center => " :---: |",
+                            AlignKind::Right => " ---: |",
+                        });
+                    }
                 }
             }
         }

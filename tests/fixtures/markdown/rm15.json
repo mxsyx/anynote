@@ -309,7 +309,7 @@
         {
           "start": 0,
           "end": 18,
-          "reason": "aligned-table"
+          "reason": null
         }
       ]
     }

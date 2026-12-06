@@ -7,7 +7,7 @@ mod reading;
 mod render;
 mod search;
 mod settings;
-mod shortcuts;
+pub(crate) mod shortcuts;
 mod theme;
 mod trash;
 mod tree_edit;
@@ -61,7 +61,15 @@ actions!(
         SearchNext,
         SearchFirst,
         SearchLast,
-        OpenSearchResult
+        OpenSearchResult,
+        RenameSelected,
+        TrashSelected,
+        FocusNextRegion,
+        FocusPreviousRegion,
+        ToggleSidebar,
+        ToggleOutline,
+        ToggleFocusMode,
+        SwitchNotebook
     ]
 );
 
@@ -106,26 +114,12 @@ pub fn install_actions(cx: &mut App) {
     cx.on_action(|_: &OpenTrash, cx| in_workspace(cx, |this, w, cx| this.open_trash(w, cx)));
     cx.on_action(|_: &SearchNotes, cx| in_workspace(cx, |this, w, cx| this.open_search(w, cx)));
 
-    fn key(mac: &'static str, other: &'static str) -> &'static str {
-        if cfg!(target_os = "macos") {
-            mac
-        } else {
-            other
-        }
-    }
-    cx.bind_keys([
-        KeyBinding::new(key("cmd-n", "ctrl-n"), NewNote, None),
-        KeyBinding::new(
-            key("cmd-o", "ctrl-o"),
-            ImportFiles,
-            Some("AnyNoteWorkspace"),
-        ),
-        KeyBinding::new(key("cmd-p", "ctrl-p"), SearchNotes, None),
-        KeyBinding::new(key("cmd-k", "ctrl-k"), SearchNotes, None),
-        KeyBinding::new(key("cmd-,", "ctrl-,"), Settings, None),
-        KeyBinding::new(key("cmd-shift-o", "ctrl-shift-o"), ImportFiles, None),
-        KeyBinding::new(key("cmd-r", "ctrl-r"), Refresh, None),
-    ]);
+    shortcuts::bind_defaults(cx, |s| {
+        s.id.starts_with("note.")
+            || s.id.starts_with("folder.")
+            || s.id.starts_with("workspace.")
+            || s.id == "app.settings"
+    });
     cx.bind_keys([
         KeyBinding::new("up", SearchPrevious, Some("NoteSearch")),
         KeyBinding::new("down", SearchNext, Some("NoteSearch")),
@@ -145,6 +139,10 @@ pub struct Workspace {
     notebook_focus: FocusHandle,
     sidebar_focus: FocusHandle,
     backup_focus: FocusHandle,
+    tree_region_focus: FocusHandle,
+    document_region_focus: FocusHandle,
+    outline_region_focus: FocusHandle,
+    outline_focus: FocusHandle,
     books: Vec<Book>,
     book: Option<Uuid>,
     nodes: Vec<Entry>,
@@ -155,6 +153,7 @@ pub struct Workspace {
     snapshot: Option<DocumentSnapshot>,
     editor: Option<Entity<DocumentEditor>>,
     editor_subscription: Option<Subscription>,
+    note_task: Option<Task<()>>,
     reader: Entity<TextViewState>,
     pending_anchor: Option<String>,
     pending_position: Option<ReadingPosition>,
@@ -217,6 +216,10 @@ impl Workspace {
             notebook_focus: cx.focus_handle().tab_stop(true),
             sidebar_focus: cx.focus_handle().tab_stop(true),
             backup_focus: cx.focus_handle().tab_stop(true),
+            tree_region_focus: cx.focus_handle(),
+            document_region_focus: cx.focus_handle(),
+            outline_region_focus: cx.focus_handle(),
+            outline_focus: cx.focus_handle().tab_stop(true),
             books: vec![],
             book: None,
             nodes: vec![],
@@ -227,6 +230,7 @@ impl Workspace {
             snapshot: None,
             editor: None,
             editor_subscription: None,
+            note_task: None,
             reading_extensions: reading::extensions(),
             reader: cx.new(|cx| TextViewState::markdown("", cx)),
             pending_anchor: None,
@@ -310,6 +314,7 @@ impl Workspace {
         if self.busy {
             return;
         }
+        self.note_task = None;
         let Some(client) = self.client(cx) else {
             self.status = "后端不可用".into();
             return;

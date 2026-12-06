@@ -32,8 +32,13 @@ impl DocumentEditor {
     }
 
     pub(super) fn paragraph_style(&self, ix: usize) -> (f32, TextAlign, f32) {
-        let mut result = (1.75, TextAlign::Left, 0.);
         let leaf = &self.state.projection.leaves[ix];
+        let alignment = match leaf.alignment {
+            markdown::mdast::AlignKind::Center => TextAlign::Center,
+            markdown::mdast::AlignKind::Right => TextAlign::Right,
+            _ => TextAlign::Left,
+        };
+        let mut result = (1.75, alignment, 0.);
         let style = if leaf.text.is_empty() && ix == self.state.projection.at(self.state.head).0 {
             Some(self.state.marks.style())
         } else {
