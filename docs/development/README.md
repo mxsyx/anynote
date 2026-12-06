@@ -19,7 +19,7 @@
 
 - [功能与操作验收清单](RUST-MIGRATION-INVENTORY.md)：固定功能范围与工具所需的操作分组。
 - [原生回归与性能](RUST-NATIVE-REGRESSION.md)：跨层回归入口、性能预算和证据边界。
-- [三平台设备验收](RUST-DEVICE-ACCEPTANCE.md)：平台批次、真实窗口及人工操作要求。
+- [macOS / Linux设备验收](RUST-DEVICE-ACCEPTANCE.md)：平台批次、真实窗口及人工操作要求。
 - [物理盘与灾难恢复](RUST-DISASTER-ACCEPTANCE.md)：物理故障、便携恢复和独立设备验证。
 - [真实云验收](RUST-CLOUD-ACCEPTANCE.md)：受控部署、故障注入与真实老化接续。
 - [公网下载验收](RUST-NETWORK-ACCEPTANCE.md)：DNS/TLS 环境准备与实际连接边界验证。

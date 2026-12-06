@@ -6,7 +6,7 @@
       "external_detach_retains_files_and_preferences_survive_reconnect"
     ],
     "legacy_entry": "test:bookshelf",
-    "remaining": "真实三平台重启/失联卷"
+    "remaining": "真实macOS / Linux重启/失联卷"
   },
   {
     "id": "INV-02",
@@ -163,7 +163,7 @@
       "binary_process_probe_does_not_initialize_window_system"
     ],
     "legacy_entry": "test:desktop",
-    "remaining": "三平台生命周期/唤醒/设备"
+    "remaining": "macOS / Linux生命周期/唤醒/设备"
   },
   {
     "id": "INV-21",
@@ -172,7 +172,7 @@
       "connection_secret_separation_and_retry_after"
     ],
     "legacy_entry": "test:desktop",
-    "remaining": "三平台凭据锁定/恢复"
+    "remaining": "macOS / Linux凭据锁定/恢复"
   },
   {
     "id": "INV-22",

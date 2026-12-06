@@ -61,11 +61,7 @@ impl PdfBackend {
                         .unwrap()
                         .parent()
                         .unwrap()
-                        .join(if cfg!(windows) {
-                            "anynote-desktop.exe"
-                        } else {
-                            "anynote-desktop"
-                        })
+                        .join("anynote-desktop")
                 }),
             root.clone(),
         )

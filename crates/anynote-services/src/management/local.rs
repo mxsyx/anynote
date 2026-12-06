@@ -74,7 +74,7 @@ impl Manager<'_> {
                             },
                         )
                         .action(
-                            format!("恢复 {name}…"),
+                            format!("恢复 {name}"),
                             LocalRestore {
                                 target: target.clone(),
                                 notebook: id,
@@ -161,7 +161,7 @@ impl Manager<'_> {
                 }
                 if !p.files.is_empty() {
                     r = r.action(
-                        "隔离这些快照…",
+                        "隔离这些快照",
                         CleanupApply {
                             notebook,
                             plan: p.id,
@@ -197,7 +197,7 @@ impl Manager<'_> {
                             plan: plan.clone(),
                         },
                     )
-                    .action("永久删除隔离快照…", CleanupPurge { notebook, plan }),
+                    .action("永久删除隔离快照", CleanupPurge { notebook, plan }),
                     Err(e) => {
                         return Ok(Outcome::new(
                             TaskStatus::Failed,

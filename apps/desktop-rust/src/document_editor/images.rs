@@ -353,7 +353,7 @@ impl DocumentEditor {
                                 })),
                         )
                         .child(
-                            icon_button(("resize-image", key), IconName::Scaling, "显示宽度…")
+                            icon_button(("resize-image", key), IconName::Scaling, "显示宽度")
                                 .on_click(cx.listener(move |this, _, w, cx| {
                                     this.resize_image(block, w, cx)
                                 })),

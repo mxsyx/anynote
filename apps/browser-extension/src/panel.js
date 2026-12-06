@@ -256,7 +256,7 @@ $("export").onclick = async () => {
   render();
   try {
     const capture = await freeze();
-    status("正在生成采集包…");
+    status("正在生成采集包");
     worker = new Worker(new URL("./package-worker.js", import.meta.url), {
       type: "module",
     });

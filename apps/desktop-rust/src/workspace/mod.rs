@@ -206,7 +206,7 @@ async fn call(client: &BackendClient, command: WorkspaceCommand) -> ServiceResul
 impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.set_global(WorkspaceWindow(window.window_handle(), cx.weak_entity()));
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("搜索笔记…"));
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder("搜索笔记"));
         let tree = cx.new(|cx| TreeState::new(cx));
         let focus = cx.focus_handle().tab_stop(true);
         focus.focus(window, cx);
@@ -321,7 +321,7 @@ impl Workspace {
                 return;
             }
             self.busy = true;
-            self.status = "正在重新连接…".into();
+            self.status = "正在重新连接".into();
             cx.notify();
             cx.spawn_in(window, async move |this, cx| {
                 let result = client.reconnect().recv().await;
@@ -344,7 +344,7 @@ impl Workspace {
             return;
         }
         self.busy = true;
-        self.status = "正在加载…".into();
+        self.status = "正在加载".into();
         let generation = self.generation;
         let book = self.book;
         let load_preferences = !self.preferences_loaded;

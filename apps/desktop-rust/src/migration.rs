@@ -89,7 +89,7 @@ impl Render for MigrationView {
             .child(
                 Button::new("migration-choose-clone")
                     .focus_ring(false)
-                    .label("选择副本并校验…")
+                    .label("选择副本并校验")
                     .disabled(self.busy)
                     .on_click(cx.listener(|this, _, window, cx| this.choose_clone(window, cx))),
             )

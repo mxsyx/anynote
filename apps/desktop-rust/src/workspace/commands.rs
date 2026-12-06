@@ -74,7 +74,7 @@ impl Workspace {
             return;
         }
         self.busy = true;
-        self.status = "正在保存草稿…".into();
+        self.status = "正在保存草稿".into();
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             if !flush_drafts(cx).await {
@@ -157,7 +157,7 @@ impl Workspace {
         self.generation += 1;
         let generation = self.generation;
         self.busy = true;
-        self.status = "正在打开笔记…".into();
+        self.status = "正在打开笔记".into();
         cx.spawn_in(window, async move |this, cx| {
             let result = request(&client, Command::OpenDocument { id: id.clone() }).await;
             let _ = this.update_in(cx, |this, window, cx| {
@@ -236,7 +236,7 @@ impl Workspace {
         self.operation =
             matches!(command, WorkspaceCommand::Transfer { .. }).then(|| command.clone());
         self.busy = true;
-        self.status = "正在处理…".into();
+        self.status = "正在处理".into();
         let deleted_book = match &command {
             WorkspaceCommand::DeleteBook { book } => Some(*book),
             _ => None,

@@ -426,10 +426,10 @@ fn cleanup_requires_review_and_keeps_cancel_inside_main_dialog(cx: &mut TestAppC
     })
     .unwrap();
     spin(cx, window, |w, _| {
-        !w.find_all_by_label("隔离这些快照…").is_empty()
+        !w.find_all_by_label("隔离这些快照").is_empty()
     });
     cx.update_window(window, |_, w, cx| {
-        media_ui::click_label(w, "隔离这些快照…", cx)
+        media_ui::click_label(w, "隔离这些快照", cx)
     })
     .unwrap();
     spin(cx, window, |w, _| {
@@ -445,7 +445,7 @@ fn cleanup_requires_review_and_keeps_cancel_inside_main_dialog(cx: &mut TestAppC
     assert!(snapshots.join("1.anynote").exists());
     spin(cx, window, |w, _| !w.find_all_by_label("诊断").is_empty());
     cx.update_window(window, |_, w, cx| {
-        media_ui::click_label(w, "隔离这些快照…", cx)
+        media_ui::click_label(w, "隔离这些快照", cx)
     })
     .unwrap();
     spin(cx, window, |w, _| {

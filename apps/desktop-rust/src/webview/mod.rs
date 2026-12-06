@@ -42,23 +42,8 @@ pub(crate) fn builder() -> wry::WebViewBuilder<'static> {
         .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)
         .with_drag_drop_handler(|_| true)
 }
-pub(crate) fn platform_check() -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    if std::env::var("GPUI_DISABLE_DIRECT_COMPOSITION")
-        .ok()
-        .as_deref()
-        != Some("1")
-    {
-        return Err(
-            "系统查看器需要以 GPUI_DISABLE_DIRECT_COMPOSITION=1 启动；当前 Windows 后端尚未完成设备验证"
-                .into(),
-        );
-    }
-    Ok(())
-}
 impl MediaHost {
     pub fn external(card: &VideoCard, window: &mut Window, cx: &mut App) -> Result<Self, String> {
-        platform_check()?;
         let slot = Slot::acquire()?;
         let embed = card.embed().ok_or("此链接不支持嵌入播放")?;
         let allowed = embed.clone();
@@ -83,7 +68,6 @@ impl MediaHost {
         window: &mut Window,
         cx: &mut App,
     ) -> Result<(Self, async_channel::Receiver<policy::Message>), String> {
-        platform_check()?;
         let slot = Slot::acquire()?;
         let session = Rc::new(RefCell::new(LocalSession::new(binding)));
         let url = session.borrow().page_url();

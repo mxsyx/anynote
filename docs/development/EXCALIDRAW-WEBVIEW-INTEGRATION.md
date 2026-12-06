@@ -20,7 +20,7 @@ Excalidraw 恢复场景时会规范化空绑定数组等字段；快照先使用
 
 JS、CSS、字体和第三方许可证通过生成的静态资源索引编入 Rust 二进制。npm 包未携带的 Excalidraw 许可证及字体声明保存在 `whiteboard/licenses/`，构建时合并进内嵌 `THIRD_PARTY_NOTICES.txt`。运行时只依赖各平台的系统 WebView，不包含 Node/Electron。发行检查新增内嵌白板资源检查，CI 和发行构建安装 Node。Excalidraw 的字体声明仍有被 CSP 阻止的远程回退；本地字体随包，未放开远程字体地址。
 
-Linux 使用项目现有 X11/XWayland 宿主。Windows 的临时白板窗口也遵循 `GPUI_DISABLE_DIRECT_COMPOSITION=1` 启动约束。WebView 在保存等待时隐藏，在失败后重新显示；复制场景后显式归还原生输入焦点。
+Linux 使用项目现有 X11/XWayland 宿主。WebView 在保存等待时隐藏，在失败后重新显示；复制场景后显式归还原生输入焦点。
 
 ## 验证
 
@@ -35,16 +35,16 @@ cargo clippy --locked -p anynote-desktop --all-targets --all-features -- -D warn
 
 本次 Linux 系统 WebKitGTK + Xvfb 生产入口验证通过 **18 项检查**（`tmp/whiteboard-session/20261114-200503/report.json`）：正文先保存、资源加载、原生拖绘、撤销/重做、取消不提交、空场景预览、正在输入的文本直接 Ctrl+S 保存、保存重开严格一致、系统剪贴板导入绑定图形与图片、嵌图分离/复用/恢复、冲突不覆盖且保留草稿、正常退出。早期运行暴露的复制后原生焦点问题及空绑定字段重开差异已修正；驱动的控件状态和分块读取错误也已修正。
 
-定向单元与后台保存测试、桌面 all-targets/all-features Clippy（零警告）、Rust 格式与依赖边界、13 项发行脚本测试和 18 项发行验收脚本测试均通过；本地 `--release-check` 返回 `whiteboard=passed`。这些是本地构建与合成发行测试，不代表签名发行包或三平台设备验收。
+定向单元与后台保存测试、桌面 all-targets/all-features Clippy（零警告）、Rust 格式与依赖边界、13 项发行脚本测试和 18 项发行验收脚本测试均通过；本地 `--release-check` 返回 `whiteboard=passed`。这些是本地构建与合成发行测试，不代表签名发行包或macOS / Linux设备验收。
 
 运行报告、截图及隔离笔记本位于 `tmp/whiteboard-session/`，可删除；该目录不是长期记录。后台定向测试覆盖原子提交、精确重试、历史图片、资源冲突、复制、归档及 Markdown 导出。新增单元测试验证自定义资源 ID 丢失后的正确复用与伪造 ID 不被采纳。
 
 ## 尚待验收
 
-- macOS WKWebView、Windows WebView2；真实桌面中文 IME、焦点、跨应用剪贴板、拖放、触控笔、多屏 DPI 与无障碍。
+- macOS WKWebView；真实桌面中文 IME、焦点、跨应用剪贴板、拖放、触控笔、多屏 DPI 与无障碍。
 - 复杂大场景、全部 Excalidraw 工具、长时间编辑和全进程内存；Xvfb 不代表 GPU 加速或物理设备验收。
 - GPUI 菜单/弹窗覆盖原生子 WebView 的平台限制；当前白板占用整个内容区，原生工具栏位于其外。
 - 图库跨会话持久化、SVG/选区导出及更多导出设置尚未接入。外部链接、在线图库、在线协作与 AI 服务未接入。
-- 系统引擎崩溃后的未保存草稿恢复，以及最终签名发行包的三平台离线验收。
+- 系统引擎崩溃后的未保存草稿恢复，以及最终签名发行包的macOS / Linux离线验收。
 
 当前真实桌面 200% 缩放自动输入的缺口保留在原型验证记录中，不能以本次 Xvfb 结果宣称已解决。

@@ -32,7 +32,7 @@ python3 scripts/rust-regression.py --stages tests,boundary,formats,interop,recov
 - **无头 GPUI**：复用实际组件和真实 Rust 后端子进程，测试 pointer/keyboard/Actions、保存回执、修订资源和状态。没有 DOM、CDP、React selector。
 - **真实窗口探针**：`regression_probe` 使用生产编辑器和 Kit 原生事件分发。测量终点是同步 draw，不是 GPU/compositor present；只能验证原生窗口与控件路径，不能证明物理键盘、系统 IME、读屏或真实屏幕呈现延时。
 - **系统 WebView**：复用 RM27 `webview_probe` 的本地 bridge、Range、bounds、显隐、关闭与资源撤销；检查 JSON 的 requested/completed 都是 100 且 failure 为空。无远端播放。
-- **进程采样**：采集主进程及观察到的后代 RSS、可执行文件和 fd；macOS fd 来自 lsof，Linux 来自 `/proc`。Windows 通过 `Win32_Process` 采集 WorkingSetSize 和 HandleCount，分别记为 `rss_bytes`、`open_handles`，不把内核句柄计作 fd。缺失的采样记 unavailable。系统拥有/重新挂接的 WebView 进程、显存及全部任务/订阅不在完整观测范围内，报告保持 incomplete。对照旧版 110% 预算须有同机基线；首用分配包含在整段趋势里，增长提示不是泄漏定论。
+- **进程采样**：采集主进程及观察到的后代 RSS、可执行文件和 fd；macOS fd 来自 lsof，Linux 来自 `/proc`。缺失的采样记 unavailable。系统拥有/重新挂接的 WebView 进程、显存及全部任务/订阅不在完整观测范围内，报告保持 incomplete。对照旧版 110% 预算须有同机基线；首用分配包含在整段趋势里，增长提示不是泄漏定论。
 - **运行包**：`payload` 阶段复用 RM36 的文件清单、摘要、架构、旧宿主扫描及 `--release-check`，记录 manifest 身份；该检查不自动赋予 RM37 最终候选资格，也不等于 GUI 全生命周期采样。
 
 ## 动作、断言与语料
@@ -63,7 +63,7 @@ python3 scripts/rust-regression.py --stages tests,boundary,formats,interop,recov
 | 搜索 / 反链 IPC p95         | 各 < 500 ms   |
 | 保存正文回读及 UI 回执 p95  | < 150 ms      |
 
-同时记录尾延迟、最长停顿、并发负载回执、进程 RSS/句柄及未观测资源。同步 draw 不等于实际呈现，部分指标达标不能抵消主线程停顿或缺失的设备证据。性能任务见 [F009](../../TODO.md#f009)，三平台性能与资源验收见 [F029](../../TODO.md#f029)。
+同时记录尾延迟、最长停顿、并发负载回执、进程 RSS/句柄及未观测资源。同步 draw 不等于实际呈现，部分指标达标不能抵消主线程停顿或缺失的设备证据。性能任务见 [F009](../../TODO.md#f009)，macOS / Linux性能与资源验收见 [F029](../../TODO.md#f029)。
 
 单次回归结果、诊断栈、构建摘要与批次历史放入 `tmp/` 或受控发行证据包，不在本文记录。
 

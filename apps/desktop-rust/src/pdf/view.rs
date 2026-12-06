@@ -119,7 +119,6 @@ impl PdfView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        crate::webview::platform_check()?;
         let url = server.url().to_owned();
         let allowed = url.clone();
         let (send, receive) = async_channel::bounded(4);
@@ -263,7 +262,7 @@ impl Render for PdfView {
                             .focus_ring(false)
                             .small()
                             .ghost()
-                            .label("导出原件…")
+                            .label("导出原件")
                             .disabled(self.exporting)
                             .on_click(cx.listener(|this, _, window, cx| this.export(window, cx))),
                     )

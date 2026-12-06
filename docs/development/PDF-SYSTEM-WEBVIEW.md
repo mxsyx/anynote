@@ -35,6 +35,6 @@ target/debug/examples/pdf_webview_probe tmp/pdf-webview/manual.json geometry.pdf
 
 数据源单元测试验证完整字节、区间/尾部 Range、HEAD、非法范围/方法/来源/路径与关闭撤销；真实后台集成测试比对原文件字节。流式导出单元测试验证读取失败、取消保留目标和成功导出。它们不验证系统文件选择器或 PDF 实际呈现。
 
-Linux 可用 Xvfb 复现系统 WebKitGTK 页面及交互，但不作为物理设备、GPU 性能或无障碍验收。Windows WebView2、macOS WKWebView 与目标 Linux 设备分别执行以上流程。未完成项统一记录在 [F022](../../TODO.md#f022)、[F025](../../TODO.md#f025) 和 [F029](../../TODO.md#f029)，不以加载事件或编译成功代替实际验证。
+Linux 可用 Xvfb 复现系统 WebKitGTK 页面及交互，但不作为物理设备、GPU 性能或无障碍验收。macOS WKWebView 与目标 Linux 设备分别执行以上流程。未完成项统一记录在 [F022](../../TODO.md#f022)、[F025](../../TODO.md#f025) 和 [F029](../../TODO.md#f029)，不以加载事件或编译成功代替实际验证。
 
 发行包不再下载、签名或携带 PDFium。`--release-check` 的 `pdfViewer=system-webview` 是实现声明，不是 PDF 呈现通过标记。最终候选仍须按 [发行复核](RUST-RELEASE-ACCEPTANCE.md) 验证。

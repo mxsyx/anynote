@@ -61,8 +61,6 @@ pub(super) fn paper(cx: &mut App) {
 pub(super) fn symbol_font() -> &'static str {
     if cfg!(target_os = "macos") {
         "Apple Symbols"
-    } else if cfg!(target_os = "windows") {
-        "Segoe UI Symbol"
     } else {
         "Symbola"
     }

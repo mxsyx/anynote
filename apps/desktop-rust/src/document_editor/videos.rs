@@ -59,7 +59,8 @@ impl DocumentEditor {
         self.stop_video(cx);
         let generation = self.state.editor.document().generation();
         let epoch = self.state.save.as_ref().unwrap().epoch();
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("https://…"));
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("https://example.com/video.mp4"));
         let feedback = Rc::new(RefCell::new(None::<String>));
         let owner = cx.weak_entity();
         window.open_dialog(cx, move |dialog, _, _| {

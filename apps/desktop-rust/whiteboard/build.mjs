@@ -31,7 +31,7 @@ if (
   readFileSync(installed, "utf8") !== lock
 ) {
   execFileSync(
-    process.platform === "win32" ? "npm.cmd" : "npm",
+    "npm",
     [
       "ci",
       "--ignore-scripts",
@@ -41,7 +41,7 @@ if (
       "--cache",
       join(root, "tmp/npm-cache"),
     ],
-    { cwd: work, stdio: "inherit", shell: process.platform === "win32" },
+    { cwd: work, stdio: "inherit" },
   );
   writeFileSync(installed, lock);
 }

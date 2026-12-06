@@ -323,20 +323,6 @@ fn volume_fixtures_network_fat32_space_identity_and_waiting_disk() {
             .require_local(0, 0)
             .is_err()
     );
-    for name in ["NTFS", "exFAT"] {
-        assert!(
-            volume::windows_volume(name, "volume-guid", 7, 3, "E:\\".into(), 100)
-                .unwrap()
-                .require_local(5 << 30, 100)
-                .is_ok()
-        );
-    }
-    assert!(
-        volume::windows_volume("NTFS", "", 0, 4, "Z:\\".into(), 100)
-            .unwrap()
-            .require_local(0, 0)
-            .is_err()
-    );
     let f = Fixture::new();
     let mut low = f.target.volume.clone();
     low.available_bytes = 0;
@@ -531,24 +517,7 @@ fn manifest_rejects_duplicate_files_bad_sizes_and_preserves_ordered_repeated_chu
 }
 
 #[test]
-fn windows_volume_fixture_and_linux_bind_mount_do_not_claim_physical_independence() {
-    let fixtures: Vec<Value> = serde_json::from_str(include_str!(
-        "../../../tests/fixtures/volume/windows/volumes.json"
-    ))
-    .unwrap();
-    for f in fixtures {
-        let volume = volume::windows_volume(
-            f["filesystem"].as_str().unwrap(),
-            f["guid"].as_str().unwrap(),
-            f["serial"].as_u64().unwrap() as u32,
-            f["driveType"].as_u64().unwrap() as u32,
-            f["mount"].as_str().unwrap().into(),
-            f["availableBytes"].as_u64().unwrap(),
-        )
-        .unwrap();
-        assert_eq!(volume.remote, f["remote"]);
-        assert_eq!(volume.maximum_file_bytes, f["maximumFileBytes"].as_u64());
-    }
+fn linux_bind_mount_does_not_claim_physical_independence() {
     let mounts = include_str!("../../../tests/fixtures/volume/linux/mountinfo.txt");
     let root = volume::linux_mountinfo(mounts, Path::new("/data"), 1).unwrap();
     let bind = volume::linux_mountinfo(mounts, Path::new("/same-device/data"), 1).unwrap();

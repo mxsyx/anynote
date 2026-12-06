@@ -53,7 +53,6 @@ class BuildOutputTests(unittest.TestCase):
                 release.prepare_output(output)
             self.assertEqual((output / 'keep').read_text(), 'retained')
 
-    @unittest.skipIf(os.name == 'nt', 'symlink creation requires Windows privileges')
     def test_default_output_symlink_does_not_delete_destination(self):
         destination = self.root / 'data'
         destination.mkdir()
@@ -97,7 +96,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_wrong_architecture_and_schema(self):
         with self.assertRaisesRegex(ValueError, 'wrong target'):
-            n.verify(self.payload, 'win-x64')
+            n.verify(self.payload, 'mac-arm64')
         report = copy.deepcopy(self.report)
         report['notebook_schema'] = 999
         with self.assertRaisesRegex(ValueError, 'schema'):
@@ -107,7 +106,7 @@ class ReleaseTests(unittest.TestCase):
             n.verify(self.payload)
 
     def test_old_host_added_file_and_symlink_rejected(self):
-        for name in ['electron', 'node.exe', 'app.asar', 'quickjs.dll']:
+        for name in ['electron', 'node', 'app.asar', 'quickjs.so']:
             path = self.resources / name
             path.write_bytes(b'not allowed')
             with self.assertRaisesRegex(ValueError, 'old host'):
@@ -118,17 +117,13 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'inventory mismatch'):
             n.verify(self.payload)
         path.unlink()
-        if os.name != 'nt':
-            path.symlink_to(self.binary)
-            with self.assertRaisesRegex(ValueError, 'symlink'):
-                n.verify(self.payload)
+        path.symlink_to(self.binary)
+        with self.assertRaisesRegex(ValueError, 'symlink'):
+            n.verify(self.payload)
 
     def test_credentials_fail_closed(self):
-        for target in ['mac-arm64', 'win-x64']:
-            with self.assertRaisesRegex(ValueError, 'missing signing'):
-                n.credentials(target, {})
-        with self.assertRaisesRegex(ValueError, 'invalid Windows'):
-            n.credentials('win-x64', {'ANYNOTE_WIN_CERT_SHA1': 'bad', 'ANYNOTE_WIN_TIMESTAMP_URL': 'http://example.invalid'})
+        with self.assertRaisesRegex(ValueError, 'missing signing'):
+            n.credentials('mac-arm64', {})
 
     def test_signature_failure_is_fatal_before_install(self):
         self.destination.mkdir()

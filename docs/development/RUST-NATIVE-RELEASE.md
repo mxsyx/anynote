@@ -18,10 +18,9 @@ python3 scripts/test-rust-release.py
 
 `pnpm package` / `package:release` 转发到 Python 入口，分别生成应用目录和安装包，默认均写入 `targets/`，不加时间戳。该目录仅用于打包产物，每次打包会删除其中的旧内容；显式 `--output` 指定其他目录时仍要求目录尚不存在。打包需 Python ≥3.12、`rust-toolchain.toml` 锁定的 Rust 及本平台工具。先 `cargo fetch --locked`，之后 Cargo 构建/依赖清单强制 `--locked --offline`。
 
-配置唯一来源为 `apps/desktop-rust/native/release.json`。候选矩阵为 macOS arm64/x64、Windows MSVC x64、Linux GNU x64。构建必须在对应原生架构 runner 上执行。版本核对根 Cargo/package.json，标签构建额外核对 `v<version>`。
+配置唯一来源为 `apps/desktop-rust/native/release.json`。候选矩阵为 macOS arm64、Linux GNU x64。构建必须在对应原生架构 runner 上执行。版本核对根 Cargo/package.json，标签构建额外核对 `v<version>`。
 
 - macOS：`.app/Contents/MacOS/anynote-desktop`，`hdiutil` 生成/校验 DMG。
-- Windows：NSIS 每用户安装，沿用 `app.anynote.desktop` 推导出的旧卸载 GUID；`dumpbin` 保存动态依赖，MSVC WebView2 loader 静态链接，系统 WebView2 Runtime 单独预装。
 - Linux：AppDir `usr/bin` 中放程序，AppRun 直接启动 Rust；appimagetool 和 type2 runtime 的下载地址、asset ID、SHA-256 均锁定。上游 continuous 资产变化时下载校验失败，必须评审新 pin，不能自动接受新哈希。生成后解包并再次核对文件与资源自检。
 
 系统依赖、离线边界和数据路径详见 [原生安装条件](../features/NATIVE-INSTALL.md)。Release 构建默认使用 `~/Documents/Anynote/`，显式 `ANYNOTE_RUST_STATE_DIR` 可覆盖；Debug 构建使用仓库根目录的 `.anynote-dev/`。安装不迁移旧 `anynote-rust`、Electron userData 或外部笔记本，正式接管保持 RM14 门控。
@@ -47,12 +46,11 @@ python3 scripts/rust-release.py verify <Anynote.app> --signed --health
 ```
 
 - macOS：本机钥匙串中已有 Developer ID Application 身份，设置 `ANYNOTE_MAC_SIGN_IDENTITY`、`ANYNOTE_MAC_TEAM_ID`、`ANYNOTE_NOTARY_PROFILE`；非默认钥匙串可设 `ANYNOTE_MAC_KEYCHAIN`。签整个 app。启用 hardened runtime 和时间戳；签名验证固定 Apple trust anchor 和 Team ID。ZIP 提交 `notarytool --wait` 必须返回 `Accepted`，app staple/validate 后再生成 DMG，DMG 再签名、公证和 staple/validate。
-- Windows：用户证书库已有证书，设置 `ANYNOTE_WIN_CERT_SHA1`、`ANYNOTE_WIN_TIMESTAMP_URL`。先签 DLL，再编译固定 hash、签主程序；NSIS `!uninstfinalize` 签卸载程序，最后签安装器。每次都执行 Authenticode 验证并核对预期 thumbprint；缺配置、错误签名或签名工具失败均终止。
 - Linux：仅提供内容校验和，`--sign` 明确拒绝；发布者签名策略见 F019，可选自动更新见 [F032](FUTURE-TODO.md#f032)，由 F017 确认首发范围。CI 不把 Linux 校验和标记为已签名。
 
-手动 `release.yml` 的 `sign=true` 使用 `release` environment：`identity.py` 在 runner 临时目录从 base64 P12 导入证书；Mac 用临时 keychain 和 Apple ID/app-specific password 建 notary profile，Windows 用 CurrentUser/My。`always` 步骤删除临时身份；密码、证书与命令 repr 不写报告。配置字段见 [发行凭据](RELEASE-CREDENTIALS.md)。
+手动 `release.yml` 的 `sign=true` 使用 `release` environment：`identity.py` 在 runner 临时目录从 base64 P12 导入证书；Mac 用临时 keychain 和 Apple ID/app-specific password 建 notary profile。`always` 步骤删除临时身份；密码、证书与命令 repr 不写报告。配置字段见 [发行凭据](RELEASE-CREDENTIALS.md)。
 
-Apple 接口遵循 [公证流程](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)，NSIS 卸载签名使用其 [编译期签名钩子](https://nsis.sourceforge.io/Docs/Chapter5.html#uninstfinalize)。
+Apple 接口遵循 [公证流程](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)。
 
 ## 安装升级及失败回退
 
@@ -64,12 +62,12 @@ python3 scripts/rust-release.py install <payload> <destination> \
 
 目录安装事务先校验清单/身份，复制到目标同卷临时目录，运行自检；可选 `--notebook` 调用现有 `ReadonlyNotebook::open` 拒绝不支持 schema，不另写宽松检查。然后旧安装改名 `.previous`，激活候选并再次自检；外置清单与旧目录一起保留，后检失败将候选及清单移到 `.failed`、恢复匹配的旧目录和清单。发生回退重命名失败时保留 install-lock，要求人工核对。崩溃锁和已有 previous/failed 不自动清理。它只安装二进制目录，不停止用户进程、不迁移或恢复数据库。
 
-Windows NSIS 使用同样的候选预检/旧目录保留/后检回退流程；候选与 previous 遗留时拒绝覆盖，非应用目录不接管，卸载保留数据。Mac Finder 拖放和直接替换 AppImage 属于手动复制，不具备此处的脚本事务保证；用上述目录安装入口可验证回退。后台自动更新的范围单独见 [F032](FUTURE-TODO.md#f032)。
+Mac Finder 拖放和直接替换 AppImage 属于手动复制，不具备此处的脚本事务保证；用上述目录安装入口可验证回退。后台自动更新的范围单独见 [F032](FUTURE-TODO.md#f032)。
 
 ## CI 与验收边界
 
 - `rust.yml`：fmt、all-targets/all-features clippy、仓库依赖边界、原生测试、Xvfb 真实窗口/键盘/剪贴板/对话框及打包失败路径测试。
 - `retained.yml`：RM30 浏览器/Worker 隔离构建和 Rust/TS 互通，作为独立可复用 workflow。
-- `release.yml`：依赖上述检查，四架构原生构建、资源扫描、安装/升级/schema/篡改回归；上传候选安装器和证据，**不创建 GitHub Release、不部署**。macOS runner 用当前支持的 `macos-15` / `macos-15-intel`。
+- `release.yml`：依赖上述检查，macOS arm64 / Linux x64 原生构建、资源扫描、安装/升级/schema/篡改回归；上传候选安装器和证据，**不创建 GitHub Release、不部署**。macOS runner 用当前支持的 `macos-15`（arm64）。
 
 构建与本地资源检查不能替代真实 Developer ID/公证/Authenticode、各目标平台安装、hosted CI、干净设备离线首用/卸载或正式原路径接管。逐项要求见 [发行复核](RUST-RELEASE-ACCEPTANCE.md)。

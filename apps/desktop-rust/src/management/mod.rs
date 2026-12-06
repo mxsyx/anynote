@@ -136,7 +136,7 @@ impl ManagementView {
             overview: Report::default(),
             selected: None,
             diagnostics: None,
-            status: "正在读取任务历史…".into(),
+            status: "正在读取任务历史".into(),
             submitting: false,
             polling: false,
             task_page: 0,
@@ -297,7 +297,7 @@ impl ManagementView {
             return;
         };
         self.submitting = true;
-        self.status = "正在提交…".into();
+        self.status = "正在提交".into();
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let result = request(&client, command).await;

@@ -142,12 +142,12 @@ impl ManagementView {
             .border_color(cx.theme().border);
         if cloud {
             add = add
-                .child(self.form_button(FormKind::Connection, "添加云连接…", cx))
-                .child(self.form_button(FormKind::Cloud, "添加备份目标…", cx));
+                .child(self.form_button(FormKind::Connection, "添加云连接", cx))
+                .child(self.form_button(FormKind::Cloud, "添加备份目标", cx));
         } else {
             add = add
-                .child(self.form_button(FormKind::Local, "添加目标…", cx))
-                .child(self.form_button(FormKind::ConnectLocal, "连接已有磁盘…", cx));
+                .child(self.form_button(FormKind::Local, "添加目标", cx))
+                .child(self.form_button(FormKind::ConnectLocal, "连接已有磁盘", cx));
         }
         if narrow {
             add = add.flex_row();
@@ -284,7 +284,7 @@ impl ManagementView {
                         },
                         cx,
                     ))
-                    .child(self.form_button(FormKind::EditLocal, "修改范围…", cx));
+                    .child(self.form_button(FormKind::EditLocal, "修改范围", cx));
                 vec![]
             }
             ChoiceKind::CloudTarget => {
@@ -297,7 +297,7 @@ impl ManagementView {
                         },
                         cx,
                     ))
-                    .child(self.form_button(FormKind::Retention, "保留策略…", cx));
+                    .child(self.form_button(FormKind::Retention, "保留策略", cx));
                 vec![
                     Operation::CloudStatus {
                         target: target.clone(),
@@ -432,7 +432,7 @@ impl ManagementView {
             .child(header);
         if let Some(job) = job {
             if job.task().status().is_active() {
-                return view.child("正在读取备份…");
+                return view.child("正在读取备份");
             }
             if job.task().status() != TaskStatus::Completed {
                 return view.child(job.report().summary().to_owned());
@@ -497,7 +497,7 @@ impl ManagementView {
                             "management-restore-version-{index}"
                         )))
                         .track_focus(&restore_focus)
-                        .label("恢复…")
+                        .label("恢复")
                         .disabled(self.submitting)
                         .on_click(cx.listener(
                             move |this, _, window, cx| {
@@ -572,7 +572,7 @@ impl ManagementView {
             return body
                 .child(
                     Button::new("management-restore-archive")
-                        .label("选择归档文件…")
+                        .label("选择归档文件")
                         .on_click(
                             cx.listener(|this, _, window, cx| this.restore_archive(window, cx)),
                         ),
@@ -600,9 +600,9 @@ impl ManagementView {
             body = body.child(self.versions_view(&choice, cx));
         } else {
             body = body.child(if self.restore_source == RestoreSource::Cloud {
-                self.form_button(FormKind::Connection, "添加云连接…", cx)
+                self.form_button(FormKind::Connection, "添加云连接", cx)
             } else {
-                self.form_button(FormKind::ConnectLocal, "连接已有磁盘…", cx)
+                self.form_button(FormKind::ConnectLocal, "连接已有磁盘", cx)
             });
         }
         body.child(

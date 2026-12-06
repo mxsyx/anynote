@@ -103,7 +103,7 @@ try {
     metadata.target_directory,
     "debug",
     "examples",
-    process.platform === "win32" ? "network_probe.exe" : "network_probe",
+    "network_probe",
   );
   report.binarySha256 = hash(readFileSync(binary));
   let baseline;

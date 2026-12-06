@@ -949,7 +949,7 @@ impl DocumentEditor {
                 icon_button(
                     ("export-source-block", key),
                     IconName::Download,
-                    "导出原文…",
+                    "导出原文",
                 )
                 .on_click(
                     cx.listener(move |this, _, window, cx| this.export_block(block, window, cx)),

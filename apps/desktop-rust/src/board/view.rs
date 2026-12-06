@@ -82,11 +82,7 @@ impl Focusable for BoardView {
 impl BoardView {
     pub fn new(scene: Scene, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let token = Uuid::new_v4();
-        let origin = if cfg!(target_os = "windows") {
-            format!("http://anynote-board.{token}")
-        } else {
-            format!("anynote-board://{token}")
-        };
+        let origin = format!("anynote-board://{token}");
         let page = format!("{origin}/index.html");
         let allowed = page.clone();
         let expected_origin = origin.clone();

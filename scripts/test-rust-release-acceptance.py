@@ -35,11 +35,11 @@ class AcceptanceTests(unittest.TestCase):
 
     def candidate(self, target='mac-arm64'):
         cfg = n.CONFIG['targets'][target]
-        payload = 'Anynote.app' if target.startswith('mac-') else 'Anynote' if target.startswith('win-') else 'Anynote.AppDir'
+        payload = 'Anynote.app' if target.startswith('mac-') else 'Anynote.AppDir'
         manifest = self.write(target + '/' + payload + n.MANIFEST, {
             'format': 'anynote.native-payload.v1', 'app_id': n.CONFIG['app_id'], 'version': n.version(),
             'target': target, 'profile': 'release', 'notebook_schema': n.CONFIG['notebook_schema']})
-        suffix = '.dmg' if target.startswith('mac-') else '.exe' if target.startswith('win-') else '.AppImage'
+        suffix = '.dmg' if target.startswith('mac-') else '.AppImage'
         artifact = self.root / target / ('installer' + suffix)
         artifact.write_bytes(b'synthetic fixture, never real acceptance')
         return self.write(target + '/candidate.json', {
@@ -48,7 +48,7 @@ class AcceptanceTests(unittest.TestCase):
             'profile': 'release', 'signature': 'verified', 'ci': {
                 'server': 'https://github.com', 'repository': 'fixture/repo', 'run_id': '123', 'attempt': '1',
                 'workflow': 'fixture', 'sha': self.source['commit'],
-                'runner_os': {'macos': 'macOS', 'windows': 'Windows', 'linux': 'Linux'}[cfg['os']],
+                'runner_os': {'macos': 'macOS', 'linux': 'Linux'}[cfg['os']],
                 'runner_arch': {'aarch64': 'ARM64', 'x86_64': 'X64'}[cfg['arch']]},
             'payload_manifest_sha256': n.digest(manifest),
             'artifact': {'name': artifact.name, 'sha256': n.digest(artifact), 'size': artifact.stat().st_size},
@@ -202,8 +202,6 @@ class AcceptanceTests(unittest.TestCase):
                 a.validate_evidence(modified, self.root, candidates)
 
     def test_evidence_cannot_traverse_symlink(self):
-        if os.name == 'nt':
-            self.skipTest('Windows symlink privilege is not assumed')
         (self.root / 'link').symlink_to(n.ROOT, target_is_directory=True)
         with self.assertRaises(ValueError):
             a.relative_file(self.root, 'link/Cargo.toml')

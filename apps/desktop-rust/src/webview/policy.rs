@@ -91,11 +91,7 @@ pub struct LocalSession {
 impl LocalSession {
     pub fn new(binding: Binding) -> Self {
         let host = binding.view_id.simple().to_string();
-        let origin = if cfg!(target_os = "windows") {
-            format!("http://anynote-view.{host}")
-        } else {
-            format!("anynote-view://{host}")
-        };
+        let origin = format!("anynote-view://{host}");
         Self {
             binding,
             token: Uuid::new_v4(),

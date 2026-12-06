@@ -50,7 +50,6 @@ impl SecretStore for OsSecretStore {
 pub enum LegacyBackend<'a> {
     LinuxSecretService { application: &'a str },
     MacKeychain { service: &'a str, account: &'a str },
-    Windows { local_state: &'a [u8] },
     Unsupported,
 }
 
@@ -123,87 +122,7 @@ pub fn decrypt_legacy(
             );
             decrypt_cbc(ciphertext, &password, 1003, b"v10")
         }
-        #[cfg(target_os = "windows")]
-        LegacyBackend::Windows { local_state } => windows_decrypt(ciphertext, local_state),
         _ => Err(MigrationError::Unsupported),
-    }
-}
-
-#[cfg(target_os = "windows")]
-fn windows_decrypt(ciphertext: &[u8], local_state: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
-    use base64::Engine;
-    if local_state.len() > 4 * 1024 * 1024
-        || ciphertext.len() < 31
-        || !ciphertext.starts_with(b"v10")
-    {
-        return Err(MigrationError::Unsupported);
-    }
-    let state: serde_json::Value =
-        serde_json::from_slice(local_state).map_err(|_| MigrationError::InvalidData)?;
-    let encoded = state["os_crypt"]["encrypted_key"]
-        .as_str()
-        .ok_or(MigrationError::InvalidData)?;
-    let wrapped = base64::engine::general_purpose::STANDARD
-        .decode(encoded)
-        .map_err(|_| MigrationError::InvalidData)?;
-    let key = dpapi_unprotect(
-        wrapped
-            .strip_prefix(b"DPAPI")
-            .ok_or(MigrationError::Unsupported)?,
-    )?;
-    decrypt_gcm(ciphertext, &key)
-}
-
-#[cfg(any(target_os = "windows", test))]
-fn decrypt_gcm(ciphertext: &[u8], key: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
-    use aes_gcm::{Aes256Gcm, KeyInit, Nonce, aead::Aead};
-    if ciphertext.len() < 31 || !ciphertext.starts_with(b"v10") {
-        return Err(MigrationError::Unsupported);
-    }
-    let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| MigrationError::InvalidData)?;
-    cipher
-        .decrypt(Nonce::from_slice(&ciphertext[3..15]), &ciphertext[15..])
-        .map(Zeroizing::new)
-        .map_err(|_| MigrationError::CredentialUnavailable)
-}
-
-#[cfg(target_os = "windows")]
-#[allow(unsafe_code)]
-fn dpapi_unprotect(encrypted: &[u8]) -> Result<Zeroizing<Vec<u8>>> {
-    use windows::Win32::{
-        Foundation::{HLOCAL, LocalFree},
-        Security::Cryptography::{
-            CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptUnprotectData,
-        },
-    };
-    let input = CRYPT_INTEGER_BLOB {
-        cbData: encrypted
-            .len()
-            .try_into()
-            .map_err(|_| MigrationError::Budget)?,
-        pbData: encrypted.as_ptr().cast_mut(),
-    };
-    let mut output = CRYPT_INTEGER_BLOB::default();
-    // DPAPI owns output until LocalFree; copy and wipe it before releasing the allocation.
-    unsafe {
-        CryptUnprotectData(
-            &input,
-            None,
-            None,
-            None,
-            None,
-            CRYPTPROTECT_UI_FORBIDDEN,
-            &mut output,
-        )
-        .map_err(|_| MigrationError::CredentialUnavailable)?;
-        if output.pbData.is_null() {
-            return Err(MigrationError::CredentialUnavailable);
-        }
-        let slice = std::slice::from_raw_parts_mut(output.pbData, output.cbData as usize);
-        let result = Zeroizing::new(slice.to_vec());
-        zeroize::Zeroize::zeroize(slice);
-        let _ = LocalFree(Some(HLOCAL(output.pbData.cast())));
-        Ok(result)
     }
 }
 
@@ -330,7 +249,6 @@ mod tests {
         for vector in vectors {
             let mut encrypted = hex(&vector["ciphertext"]);
             let decrypt = |bytes: &[u8]| match vector["platform"].as_str().unwrap() {
-                "windows" => decrypt_gcm(bytes, &hex(&vector["key"])),
                 "macos" => decrypt_cbc(
                     bytes,
                     vector["password"].as_str().unwrap().as_bytes(),

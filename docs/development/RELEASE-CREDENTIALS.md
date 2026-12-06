@@ -2,12 +2,11 @@
 
 预检入口为 `python3 scripts/rust-release.py credentials`，也可使用 `pnpm run test:release:credentials`。它只检查字段格式/存在性，真实证书与权限必须用原生签名流程验证。完整调用与验收边界见 [Rust 原生发行](RUST-NATIVE-RELEASE.md)。
 
-| 平台    | 本机签名环境                                                                                              | CI 额外配置                                                                                                                                                         |
-| ------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| macOS   | `ANYNOTE_MAC_SIGN_IDENTITY`、`ANYNOTE_MAC_TEAM_ID`、`ANYNOTE_NOTARY_PROFILE`；可选 `ANYNOTE_MAC_KEYCHAIN` | secrets：`ANYNOTE_MAC_CERTIFICATE_B64`、`ANYNOTE_MAC_CERTIFICATE_PASSWORD`、`ANYNOTE_MAC_SIGN_IDENTITY`、`APPLE_TEAM_ID`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD` |
-| Windows | CurrentUser/My 中的证书、`ANYNOTE_WIN_CERT_SHA1`、`ANYNOTE_WIN_TIMESTAMP_URL`                             | secrets：`ANYNOTE_WIN_CERTIFICATE_B64`、`ANYNOTE_WIN_CERTIFICATE_PASSWORD`、`ANYNOTE_WIN_CERT_SHA1`；variable：`ANYNOTE_WIN_TIMESTAMP_URL`（HTTPS RFC3161 服务）    |
+| 平台  | 本机签名环境                                                                                              | CI 额外配置                                                                                                                                                         |
+| ----- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS | `ANYNOTE_MAC_SIGN_IDENTITY`、`ANYNOTE_MAC_TEAM_ID`、`ANYNOTE_NOTARY_PROFILE`；可选 `ANYNOTE_MAC_KEYCHAIN` | secrets：`ANYNOTE_MAC_CERTIFICATE_B64`、`ANYNOTE_MAC_CERTIFICATE_PASSWORD`、`ANYNOTE_MAC_SIGN_IDENTITY`、`APPLE_TEAM_ID`、`APPLE_ID`、`APPLE_APP_SPECIFIC_PASSWORD` |
 
-CI P12 采用 base64 编码；仅导入 runner 临时钥匙串/证书库，always 步骤清理，不存储在工件或仓库。`release-credentials.yml` 为 presence/格式预检；`release.yml` 手动 `sign=true` 才调用实签/公证，仍不发布。缺失任何预期身份或验证失败都停止构建，不降级为“已签名”。Linux 的签名命令边界见 [原生发行](RUST-NATIVE-RELEASE.md#签名与公证)。
+CI P12 采用 base64 编码；仅导入 runner 临时钥匙串，always 步骤清理，不存储在工件或仓库。`release-credentials.yml` 为 presence/格式预检；`release.yml` 手动 `sign=true` 才调用实签/公证，仍不发布。缺失任何预期身份或验证失败都停止构建，不降级为“已签名”。Linux 的签名命令边界见 [原生发行](RUST-NATIVE-RELEASE.md#签名与公证)。
 
 ## 预检与真实身份验证
 
@@ -19,7 +18,7 @@ python3 scripts/rust-release.py credentials
 
 ## 真实验收与证据
 
-凭据与发行签名配置就绪后，在对应 Windows/macOS runner 上执行真实打包与身份核验。记录安装包和更新产物的 SHA-256、签名者/证书指纹、时间戳、验证工具及退出码；macOS 还需公证请求 ID、服务结果以及 staple/系统验证结果。使用实际验证输出，不以配置字段或校验和推断身份。
+凭据与发行签名配置就绪后，在对应 macOS runner 上执行真实打包与身份核验。记录安装包和更新产物的 SHA-256、签名者/证书指纹、时间戳、验证工具及退出码；macOS 还需公证请求 ID、服务结果以及 staple/系统验证结果。使用实际验证输出，不以配置字段或校验和推断身份。
 
 每次验收至少记录：
 

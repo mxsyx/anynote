@@ -79,7 +79,7 @@ impl ManagementView {
                         .text_color(cx.theme().muted_foreground)
                         .child(
                             job.map(|j| j.report().summary().to_owned())
-                                .unwrap_or_else(|| "正在执行…".into()),
+                                .unwrap_or_else(|| "正在执行".into()),
                         ),
                 );
             }
@@ -87,7 +87,7 @@ impl ManagementView {
                 row = row.child(
                     Button::new(SharedString::from(format!("management-cancel-{id}")))
                         .label(if job.is_some_and(JobDetails::cancel_requested) {
-                            "正在取消…"
+                            "正在取消"
                         } else {
                             "取消"
                         })
@@ -165,7 +165,7 @@ impl ManagementView {
             .child(
                 Button::new("management-integrity")
                     .track_focus(&self.trigger("management-integrity", cx))
-                    .label("选择笔记本并检查…")
+                    .label("选择笔记本并检查")
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.form(FormKind::Integrity, window, cx)
                     })),
@@ -188,7 +188,7 @@ impl ManagementView {
             .child(
                 Button::new("management-cleanup")
                     .track_focus(&self.trigger("management-cleanup", cx))
-                    .label("预览清理…")
+                    .label("预览清理")
                     .on_click(
                         cx.listener(|this, _, window, cx| this.form(FormKind::Cleanup, window, cx)),
                     ),
@@ -272,7 +272,7 @@ impl ManagementView {
                         div()
                             .flex()
                             .gap_2()
-                            .child(Button::new("diagnostics-export").label("导出…").on_click(
+                            .child(Button::new("diagnostics-export").label("导出").on_click(
                                 cx.listener(|this, _, window, cx| {
                                     this.export_diagnostics(window, cx)
                                 }),
@@ -280,7 +280,7 @@ impl ManagementView {
                             .child(
                                 Button::new("diagnostics-clear")
                                     .track_focus(&self.trigger("diagnostics-clear", cx))
-                                    .label("清空…")
+                                    .label("清空")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.focus_trigger("diagnostics-clear", window, cx);
                                         this.return_focus = window.focused(cx);
@@ -337,7 +337,7 @@ impl ManagementView {
             }
             view = view.child(self.pagination(diagnostics.events().len(), 15, cx));
         } else {
-            view = view.child("正在读取诊断记录…");
+            view = view.child("正在读取诊断记录");
         }
         view.child(
             div()

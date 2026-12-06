@@ -103,6 +103,21 @@ impl Render for DragNode {
 }
 
 impl Workspace {
+    fn notebook_menu_item(label: impl Into<SharedString>) -> PopupMenuItem {
+        let label = label.into();
+        PopupMenuItem::element(move |_, _| {
+            div()
+                .id(label.clone())
+                .test_support()
+                .aria_label(label.clone())
+                .flex()
+                .flex_1()
+                .h_8()
+                .items_center()
+                .child(label.clone())
+        })
+    }
+
     fn notebook_switcher(&self, cx: &mut Context<Self>) -> AnyElement {
         let owner = cx.weak_entity();
         let books = self.books.clone();
@@ -142,8 +157,7 @@ impl Workspace {
                     .action_context(notebook_focus.clone())
                     .min_w(window.rem_size() * 14.)
                     .max_w(window.rem_size() * 24.)
-                    .check_side(gpui_kit::component::Side::Right)
-                    .label("切换笔记本");
+                    .check_side(gpui_kit::component::Side::Right);
                 for book in &books {
                     let owner = owner.clone();
                     let id = book.id;
@@ -155,7 +169,7 @@ impl Workspace {
                         book.title.clone()
                     };
                     menu = menu.item(
-                        PopupMenuItem::new(label)
+                        Self::notebook_menu_item(label)
                             .checked(Some(id) == active)
                             .disabled(book.unavailable)
                             .on_click(move |_, window, cx| {
@@ -169,14 +183,14 @@ impl Workspace {
                 menu = menu
                     .separator()
                     .item(
-                        PopupMenuItem::new("新建笔记本…")
+                        Self::notebook_menu_item("新建笔记本")
                             .icon(IconName::Plus)
                             .on_click(move |_, window, cx| {
                                 let _ = create.update(cx, |this, cx| this.create_book(window, cx));
                             }),
                     )
                     .item(
-                        PopupMenuItem::new("打开笔记本")
+                        Self::notebook_menu_item("打开笔记本")
                             .icon(IconName::FolderOpen)
                             .on_click(move |_, window, cx| {
                                 let _ = open.update(cx, |this, cx| this.pick(true, window, cx));
@@ -185,7 +199,7 @@ impl Workspace {
                 if active.is_some() {
                     let rename = owner.clone();
                     menu = menu.separator().item(
-                        PopupMenuItem::new("笔记本设置")
+                        Self::notebook_menu_item("笔记本设置")
                             .icon(IconName::Settings)
                             .on_click(move |_, window, cx| {
                                 let _ = rename.update(cx, |this, cx| this.edit_book(window, cx));
@@ -193,7 +207,7 @@ impl Workspace {
                     );
                     let delete = owner.clone();
                     menu = menu.separator().item(
-                        PopupMenuItem::new("删除笔记本")
+                        Self::notebook_menu_item("删除笔记本")
                             .icon(
                                 gpui_kit::component::Icon::new(IconName::Trash)
                                     .text_color(cx.theme().danger),
@@ -214,7 +228,7 @@ impl Workspace {
                     let detach = owner.clone();
                     let id = book.id;
                     menu = menu.item(
-                        PopupMenuItem::new(format!("取消登记“{}”", book.title)).on_click(
+                        Self::notebook_menu_item(format!("取消登记“{}”", book.title)).on_click(
                             move |_, window, cx| {
                                 let _ = detach.update(cx, |this, cx| {
                                     this.mutate(WorkspaceCommand::Detach { book: id }, window, cx);
@@ -296,7 +310,7 @@ impl Workspace {
                                     .text_xs()
                                     .font_weight(FontWeight::NORMAL)
                                     .text_color(cx.theme().muted_foreground)
-                                    .child("搜索笔记…"),
+                                    .child("搜索笔记"),
                             )
                             .child(
                                 div()
@@ -370,8 +384,8 @@ impl Workspace {
                             .p_0()
                             .ghost()
                             .child(Icon::new(IconName::Cloud).size(rems(18. / 16.)))
-                            .accessibility_label("备份与恢复…")
-                            .tooltip("备份与恢复…")
+                            .accessibility_label("备份与恢复")
+                            .tooltip("备份与恢复")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.backup_focus.focus(window, cx);
                                 crate::management::open_dialog(window, cx);
@@ -385,8 +399,8 @@ impl Workspace {
                             .p_0()
                             .ghost()
                             .child(Icon::new(IconName::Settings).size(rems(18. / 16.)))
-                            .accessibility_label("设置…")
-                            .tooltip("设置…")
+                            .accessibility_label("设置")
+                            .tooltip("设置")
                             .on_click(cx.listener(|this, _, window, cx| this.settings(window, cx))),
                     ),
             )
@@ -402,7 +416,7 @@ impl Workspace {
             .gap_4()
             .p_6()
             .child(div().text_xl().child(if self.busy {
-                "正在打开笔记本…"
+                "正在打开笔记本"
             } else if self.books.is_empty() {
                 "开始记录"
             } else {
@@ -426,7 +440,7 @@ impl Workspace {
                     .child(
                         Button::new("workspace-create-book")
                             .focus_ring(false)
-                            .label("新建笔记本…")
+                            .label("新建笔记本")
                             .disabled(self.busy)
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.create_book(window, cx)),
@@ -435,7 +449,7 @@ impl Workspace {
                     .child(
                         Button::new("workspace-attach")
                             .focus_ring(false)
-                            .label("打开笔记本…")
+                            .label("打开笔记本")
                             .disabled(self.busy)
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.pick(true, window, cx)),
@@ -451,7 +465,7 @@ impl Workspace {
         if snapshot.primary_pdf().is_none() && snapshot.primary_image().is_none() {
             return div().into_any_element();
         }
-        let label = "打开阅读器…";
+        let label = "打开阅读器";
         div()
             .flex()
             .items_center()
@@ -508,8 +522,8 @@ impl Workspace {
                             .p_0()
                             .ghost()
                             .child(Icon::new(IconName::FolderPlus).size(rems(14. / 16.)))
-                            .accessibility_label("新建目录…")
-                            .tooltip("新建目录…")
+                            .accessibility_label("新建目录")
+                            .tooltip("新建目录")
                             .disabled(self.busy)
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.create_folder_dialog(window, cx)

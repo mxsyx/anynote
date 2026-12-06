@@ -505,7 +505,7 @@ impl Render for ImageView {
                         Button::new("image-export")
                             .focus_ring(false)
                             .small()
-                            .label("导出原图…")
+                            .label("导出原图")
                             .disabled(disabled)
                             .on_click(cx.listener(|this, _, w, cx| this.export(w, cx))),
                     )
@@ -567,7 +567,7 @@ impl Render for ImageView {
                         Button::new("image-annotate")
                             .focus_ring(false)
                             .small()
-                            .label("添加批注…")
+                            .label("添加批注")
                             .disabled(
                                 disabled || self.selection.is_none() || self.scope != self.current,
                             )

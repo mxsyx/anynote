@@ -99,7 +99,7 @@ def dependencies(binary, target, output):
         if 'not found' in result:
             raise ValueError('unresolved Linux dynamic library')
     else:
-        result = n.run(['dumpbin', '/DEPENDENTS', binary], capture_output=True, text=True).stdout
+        raise ValueError('unsupported native release target')
     if n.FORBIDDEN.search(result):
         raise ValueError('forbidden native dependency')
     output.write_text(result)
@@ -129,8 +129,8 @@ def build(args):
     notarizations = []
     target = args.target
     cfg = n.CONFIG['targets'][target]
-    host = {'Darwin': 'macos', 'Linux': 'linux', 'Windows': 'windows'}[platform.system()]
-    arch = {'arm64': 'aarch64', 'AMD64': 'x86_64'}.get(platform.machine(), platform.machine())
+    host = {'Darwin': 'macos', 'Linux': 'linux'}[platform.system()]
+    arch = {'arm64': 'aarch64'}.get(platform.machine(), platform.machine())
     if (host, arch) != (cfg['os'], cfg['arch']):
         raise ValueError('build on the native target runner; cross builds are not accepted')
     version = n.version()
@@ -141,7 +141,7 @@ def build(args):
             raise ValueError('Linux signing is not enabled; use unsigned candidates until a release signing policy is approved')
         n.credentials(target)
     out = prepare_output(args.output)
-    payload = out / ('Anynote.app' if host == 'macos' else 'Anynote.AppDir' if host == 'linux' else 'Anynote')
+    payload = out / ('Anynote.app' if host == 'macos' else 'Anynote.AppDir')
     binary, resources = n.locations(payload, target)
     binary.parent.mkdir(parents=True)
     resources.mkdir(parents=True, exist_ok=True)
@@ -176,8 +176,6 @@ def build(args):
             n.run(['xcrun', 'stapler', 'staple', payload])
             n.run(['xcrun', 'stapler', 'validate', payload])
             archive.unlink()
-    elif host == 'windows' and args.sign:
-        n.sign(binary, target)
     elif host == 'linux':
         (payload / 'AppRun').write_text('#!/bin/sh\nHERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nexec "$HERE/usr/bin/anynote-desktop" "$@"\n')
         (payload / 'AppRun').chmod(0o755)
@@ -206,14 +204,6 @@ def build(args):
                 n.run(['xcrun', 'stapler', 'validate', artifact])
             n.run(['hdiutil', 'verify', artifact])
             shutil.rmtree(image_dir)
-        elif host == 'windows':
-            artifact = out / (stem + '.exe')
-            compiler = shutil.which('makensis') or r'C:\Program Files (x86)\NSIS\makensis.exe'
-            signing = ['/DSIGN_UNINSTALLER', '/DPYTHON=' + sys.executable, '/DSIGN_SCRIPT=' + str(n.ROOT / 'scripts/rust-release.py')] if args.sign else []
-            n.run([compiler, *signing, '/DPAYLOAD=' + str(payload), '/DOUTPUT=' + str(artifact), '/DVERSION=' + version,
-                   n.ROOT / 'scripts/release/windows.nsi'])
-            if args.sign:
-                n.sign(artifact, target)
         else:
             artifact = out / (stem + '.AppImage')
             appimagetool, runtime = tool('appimagetool', out), tool('runtime', out)
@@ -246,8 +236,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     package = commands.add_parser('build')
-    host_target = {'Darwin': 'mac', 'Linux': 'linux', 'Windows': 'win'}[platform.system()] + '-' + ('arm64' if platform.machine() in ('arm64', 'aarch64') else 'x64')
-    package.add_argument('--target', default=host_target, choices=n.CONFIG['targets'])
+    host = {'Darwin': 'macos', 'Linux': 'linux'}.get(platform.system())
+    arch = {'arm64': 'aarch64'}.get(platform.machine(), platform.machine())
+    host_target = next((name for name, cfg in n.CONFIG['targets'].items()
+                        if (cfg['os'], cfg['arch']) == (host, arch)), None)
+    package.add_argument('--target', default=host_target, choices=n.CONFIG['targets'], required=host_target is None)
     package.add_argument('--output', type=Path, default=n.ROOT / 'targets')
     package.add_argument('--profile', choices=['dev', 'release'], default='release')
     package.add_argument('--dir', action='store_true')
@@ -257,9 +250,6 @@ def main():
     scan.add_argument('payload', type=Path)
     scan.add_argument('--signed', action='store_true')
     scan.add_argument('--health', action='store_true')
-    signer = commands.add_parser('sign-file')
-    signer.add_argument('file', type=Path)
-    signer.add_argument('--target', choices=n.CONFIG['targets'], required=True)
     preflight = commands.add_parser('credentials')
     preflight.add_argument('--target', choices=n.CONFIG['targets'])
     install = commands.add_parser('install')
@@ -278,10 +268,8 @@ def main():
         if args.health:
             n.health(payload, report)
         print('Native payload verified')
-    elif args.command == 'sign-file':
-        n.sign(args.file, args.target)
     elif args.command == 'credentials':
-        for target in [args.target] if args.target else ['mac-arm64', 'win-x64']:
+        for target in [args.target] if args.target else ['mac-arm64']:
             n.credentials(target)
         print('configured; real signing/notarization not run')
     else:

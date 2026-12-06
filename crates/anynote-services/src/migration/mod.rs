@@ -632,7 +632,6 @@ fn path_identity(path: &Path) -> Result<String> {
     }
     #[cfg(not(unix))]
     {
-        // Native Windows directory/file identity qualification remains in RM32.
         let _ = metadata;
         Err(Error("PLATFORM_IDENTITY_UNQUALIFIED"))
     }

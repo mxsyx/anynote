@@ -48,36 +48,9 @@ class Reporting(unittest.TestCase):
 
     def test_observed_forbidden_runtime_fails_and_missing_resources_stay_incomplete(self):
         self.assertEqual(regression.resources([])["status"], "incomplete")
-        for name in ("/usr/bin/node", r"C:\Program Files\nodejs\node.exe", r"C:\Electron\electron.exe"):
+        for name in ("/usr/bin/node", "/usr/bin/nodejs", "/opt/electron/electron"):
             samples=[{"status":"measured","processes":[{"executable": name}]}]
             self.assertEqual(regression.resources(samples)["status"], "failed")
-
-    def test_windows_working_set_handles_and_descendant_scope(self):
-        rows = [
-            {"ProcessId": 10, "ParentProcessId": 1, "WorkingSetSize": "1024", "HandleCount": 8,
-             "ExecutablePath": r"C:\Anynote\anynote-desktop.exe", "Name": "anynote-desktop.exe"},
-            {"ProcessId": 20, "ParentProcessId": 10, "WorkingSetSize": "2048", "HandleCount": 9,
-             "ExecutablePath": None, "Name": "anynote-desktop.exe"},
-            {"ProcessId": 30, "ParentProcessId": 20, "WorkingSetSize": "4096", "HandleCount": 10,
-             "ExecutablePath": None, "Name": "msedgewebview2.exe"},
-            {"ProcessId": 40, "ParentProcessId": 1, "WorkingSetSize": "99999", "HandleCount": 100,
-             "ExecutablePath": None, "Name": "unrelated.exe"},
-        ]
-        with patch.object(regression.platform, "system", return_value="Windows"), \
-             patch.object(regression.subprocess, "check_output", return_value=json.dumps(rows)):
-            sample = regression.process_sample(10)
-            self.assertEqual(sample["status"], "measured")
-            self.assertEqual(sample["rss_bytes"], 7168)
-            self.assertEqual(sample["open_handles"], 27)
-            self.assertIsNone(sample["open_fds"])
-            self.assertEqual([p["pid"] for p in sample["processes"]], [10, 20, 30])
-            self.assertFalse(sample["processes"][1]["executable_path_available"])
-            self.assertEqual(regression.process_sample(99)["status"], "unavailable")
-            self.assertEqual(regression.executable_path(Path("target"), "examples/probe").name, "probe.exe")
-        rows[0]["WorkingSetSize"] = None
-        with patch.object(regression.platform, "system", return_value="Windows"), \
-             patch.object(regression.subprocess, "check_output", return_value=json.dumps(rows[0])):
-            self.assertEqual(regression.process_sample(10)["status"], "unavailable")
 
     def test_missing_or_invalid_probe_reports_fail(self):
         with tempfile.TemporaryDirectory(dir=regression.ROOT / "tmp") as directory:

@@ -5,11 +5,7 @@ use gpui_webview::WebView;
 use serde_json::{Value, json};
 use std::{borrow::Cow, fs, path::PathBuf, time::Duration};
 
-const ORIGIN: &str = if cfg!(target_os = "windows") {
-    "http://anynote-board.localhost"
-} else {
-    "anynote-board://localhost"
-};
+const ORIGIN: &str = "anynote-board://localhost";
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 struct Probe {

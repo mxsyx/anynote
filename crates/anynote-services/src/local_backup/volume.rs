@@ -85,26 +85,6 @@ pub fn linux_mountinfo(text: &str, path: &Path, available_bytes: u64) -> Result<
         .max_by_key(|v| v.mount_point.components().count())
         .ok_or_else(|| Error::new("VOLUME_UNKNOWN", "无法确定目标挂载点"))
 }
-/// Shared interpretation for the Windows API adapter and fixtures (DRIVE_REMOTE = 4).
-pub fn windows_volume(
-    filesystem: &str,
-    guid: &str,
-    serial: u32,
-    drive_type: u32,
-    mount: PathBuf,
-    available_bytes: u64,
-) -> Result<VolumeInfo> {
-    require(drive_type >= 2, "TARGET_OFFLINE", "等待磁盘连接")?;
-    Ok(VolumeInfo {
-        filesystem: filesystem.into(),
-        device_id: serial.to_string(),
-        volume_uuid: (!guid.is_empty()).then(|| guid.into()),
-        mount_point: mount,
-        available_bytes,
-        remote: drive_type == 4,
-        maximum_file_bytes: maximum(filesystem),
-    })
-}
 #[cfg(unix)]
 #[allow(unsafe_code, clippy::unnecessary_cast)]
 fn free_bytes(path: &Path) -> Result<u64> {
@@ -197,50 +177,6 @@ fn native(path: &Path) -> Result<VolumeInfo> {
         available_bytes: free_bytes(path)?,
     })
 }
-#[cfg(windows)]
-#[allow(unsafe_code)]
-fn native(path: &Path) -> Result<VolumeInfo> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows::{Win32::Storage::FileSystem::*, core::PCWSTR};
-    let p: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    let mut mount = vec![0u16; 32768];
-    let mut guid = vec![0u16; 128];
-    let mut filesystem = vec![0u16; 256];
-    let mut serial = 0;
-    let mut available = 0;
-    let err = |e: windows::core::Error| Error::new("VOLUME_UNKNOWN", e.to_string());
-    let drive_type;
-    // All buffers are owned, terminated and live throughout the synchronous API calls.
-    unsafe {
-        GetVolumePathNameW(PCWSTR(p.as_ptr()), &mut mount).map_err(err)?;
-        GetDiskFreeSpaceExW(PCWSTR(p.as_ptr()), Some(&mut available), None, None).map_err(err)?;
-        GetVolumeInformationW(
-            PCWSTR(mount.as_ptr()),
-            None,
-            Some(&mut serial),
-            None,
-            None,
-            Some(&mut filesystem),
-        )
-        .map_err(err)?;
-        drive_type = GetDriveTypeW(PCWSTR(mount.as_ptr()));
-        if drive_type != 4 {
-            GetVolumeNameForVolumeMountPointW(PCWSTR(mount.as_ptr()), &mut guid).map_err(err)?;
-        }
-    }
-    let text = |v: &[u16]| {
-        String::from_utf16_lossy(&v[..v.iter().position(|&c| c == 0).unwrap_or(v.len())])
-    };
-    windows_volume(
-        &text(&filesystem),
-        &text(&guid),
-        serial,
-        drive_type,
-        text(&mount).into(),
-        available,
-    )
-}
-
 /// Decode the fixed ATTR_VOL_UUID response without claiming a UUID when the filesystem omits it.
 pub fn macos_volume_uuid(bytes: &[u8]) -> Option<String> {
     if bytes.len() != 20 || u32::from_ne_bytes(bytes[..4].try_into().ok()?) != 20 {

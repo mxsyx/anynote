@@ -757,7 +757,7 @@ impl DocumentEditor {
             })
             .when(save.remote.is_some(), |bar| {
                 bar.child(
-                    icon_button("compare-remote", IconName::FileDiff, "查看已保存版本…").on_click(
+                    icon_button("compare-remote", IconName::FileDiff, "查看已保存版本").on_click(
                         cx.listener(|this, _, window, cx| {
                             let Some(remote) =
                                 this.state.save.as_ref().and_then(|s| s.remote.clone())

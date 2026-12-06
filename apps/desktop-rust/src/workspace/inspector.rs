@@ -135,8 +135,8 @@ impl Workspace {
                             .p_0()
                             .ghost()
                             .child(gpui_kit::component::Icon::new(IconName::Settings2).size_3p5())
-                            .accessibility_label("文档属性与统计…")
-                            .tooltip("文档属性与统计…")
+                            .accessibility_label("文档属性与统计")
+                            .tooltip("文档属性与统计")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.document_properties(window, cx)
                             })),

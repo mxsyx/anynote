@@ -34,7 +34,7 @@ Linux 需要图形会话、可用 Vulkan 驱动及窗口系统开发包。Fedora
 sudo dnf install clang cmake fontconfig-devel wayland-devel libxkbcommon-x11-devel libX11-devel libxcb-devel openssl-devel libzstd-devel vulkan-loader-devel
 ```
 
-Ubuntu 的开发包清单见 `.github/workflows/rust.yml`；macOS/Windows 使用对应原生 SDK 和编译器。系统 WebView 分别依赖 WKWebView、WebView2 和 WebKitGTK/GTK3，发行环境要求见 [安装说明](../features/NATIVE-INSTALL.md)。
+Ubuntu 的开发包清单见 `.github/workflows/rust.yml`；macOS 使用对应原生 SDK 和编译器。系统 WebView 分别依赖 WKWebView 和 WebKitGTK/GTK3，发行环境要求见 [安装说明](../features/NATIVE-INSTALL.md)。
 
 Debug 构建（包括 `npm run dev`、`npm run desktop`、`npm start` 和默认的 `cargo run`）使用编译时仓库根目录的 `.anynote-dev/`，不受启动工作目录影响。Release 构建默认使用用户主目录下的 `Documents/Anynote/`。`ANYNOTE_RUST_STATE_DIR` 优先于这两个默认路径，可用于隔离验证；后端子进程沿用主进程选定的目录。旧 `~/.local/share/anynote-rust/` 数据不会自动迁移；原路径接管和回退的剩余问题见 [F007](../../TODO.md#f007)。原生输入与生命周期探针也只使用隔离资料：
 

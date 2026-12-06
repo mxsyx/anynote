@@ -4,7 +4,6 @@ import argparse
 from datetime import datetime, timezone
 import hashlib
 import json
-import os
 import platform
 from pathlib import Path
 import shutil
@@ -113,9 +112,8 @@ def main():
     parser.add_argument("mode", choices=("prepare", "verify"))
     parser.add_argument("bundle", type=Path)
     parser.add_argument("--output", type=Path, help="new isolated verification directory")
-    suffix = ".exe" if os.name == "nt" else ""
-    parser.add_argument("--binary", type=Path, default=ROOT / f"target/debug/examples/local_backup_probe{suffix}")
-    parser.add_argument("--archive-binary", type=Path, default=ROOT / f"target/debug/examples/archive_probe{suffix}")
+    parser.add_argument("--binary", type=Path, default=ROOT / "target/debug/examples/local_backup_probe")
+    parser.add_argument("--archive-binary", type=Path, default=ROOT / "target/debug/examples/archive_probe")
     parser.add_argument("--device", help="Operator-assigned device label, never proof of independence")
     parser.add_argument("--expected-manifest-sha256", help="Digest recorded separately on the source device")
     args = parser.parse_args()

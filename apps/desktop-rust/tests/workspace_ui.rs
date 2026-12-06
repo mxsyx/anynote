@@ -141,7 +141,7 @@ fn notebook_toolbar_recent_search_and_trash_restore(cx: &mut TestAppContext) {
     .unwrap();
     cx.run_until_parked();
     cx.update_window(window, |_, w, cx| {
-        click_label(w, "回收站…", cx);
+        click_label(w, "回收站", cx);
     })
     .unwrap();
     let trash = format!("trash-{}", notes[0].id.note());
@@ -1392,7 +1392,7 @@ fn new_notebook_dialog_selection_validation_cancel_and_create(cx: &mut TestAppCo
     assert_eq!(books[0].color.to_lowercase(), "#33669980");
     cx.update_window(window, |_, w, cx| {
         w.click("workspace-notebooks", cx);
-        click_label(w, "新建笔记本…", cx);
+        click_label(w, "新建笔记本", cx);
     })
     .unwrap();
     spin(cx, window, |w, _| w.try_find("notebook-name").is_some());

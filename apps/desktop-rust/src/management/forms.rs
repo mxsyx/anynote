@@ -480,7 +480,7 @@ impl Render for Form {
             view = view
                 .child(
                     Button::new("management-pick-directory")
-                        .label("选择目录…")
+                        .label("选择目录")
                         .disabled(self.picking)
                         .on_click(cx.listener(|this, _, window, cx| this.pick(window, cx))),
                 )

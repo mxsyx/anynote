@@ -179,7 +179,7 @@ export function cloudPanel({ freeze, status, setBusy, openSettings }) {
     }
     if (value.next !== null) {
       const more = button(
-        "更多…",
+        "更多",
         async () => {
           more.remove();
           await tree(container, parent, value.next);
@@ -401,7 +401,7 @@ export function cloudPanel({ freeze, status, setBusy, openSettings }) {
             bytes = new Uint8Array(await blob.arrayBuffer());
           }
           if ((await sha256(bytes)) !== hash) throw Error("本地资源校验失败");
-          status("正在上传采集资源…");
+          status("正在上传采集资源");
           await json(`${path}/objects/${hash}`, { method: "PUT", bytes });
         }
         await json(path + "/commit", { method: "POST" });

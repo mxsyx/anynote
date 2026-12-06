@@ -65,19 +65,12 @@ def architecture(path):
         if header[:4] == b'\xcf\xfa\xed\xfe':
             machine = struct.unpack_from('<I', header, 4)[0]
             return ('macos', {0x1000007: 'x86_64', 0x100000C: 'aarch64'}.get(machine))
-        if header[:2] == b'MZ' and len(header) == 64:
-            stream.seek(struct.unpack_from('<I', header, 60)[0])
-            pe = stream.read(6)
-            if pe[:4] == b'PE\0\0':
-                return ('windows', {0x8664: 'x86_64', 0xAA64: 'aarch64'}.get(struct.unpack_from('<H', pe, 4)[0]))
     raise ValueError('not a supported native executable')
 
 
 def locations(payload, target):
     if target.startswith('mac-'):
         return payload / 'Contents/MacOS/anynote-desktop', payload / 'Contents/Resources'
-    if target.startswith('win-'):
-        return payload / 'anynote-desktop.exe', payload
     return payload / 'usr/bin/anynote-desktop', payload / 'usr/bin'
 
 
@@ -91,7 +84,7 @@ def files(payload):
             raise ValueError(f'old host in payload: {rel}')
         if path.is_file():
             result[rel] = {'sha256': digest(path), 'size': path.stat().st_size,
-                           'executable': bool(path.stat().st_mode & 0o111) if os.name != 'nt' else None}
+                           'executable': bool(path.stat().st_mode & 0o111)}
     return result
 
 
@@ -156,8 +149,6 @@ def health(payload, report):
 def credential_names(target):
     if target.startswith('mac-'):
         return ['ANYNOTE_MAC_SIGN_IDENTITY', 'ANYNOTE_MAC_TEAM_ID', 'ANYNOTE_NOTARY_PROFILE']
-    if target.startswith('win-'):
-        return ['ANYNOTE_WIN_CERT_SHA1', 'ANYNOTE_WIN_TIMESTAMP_URL']
     return []
 
 
@@ -166,9 +157,6 @@ def credentials(target, env=None):
     missing = [k for k in credential_names(target) if not env.get(k, '').strip()]
     if missing:
         raise ValueError('missing signing configuration: ' + ', '.join(missing))
-    if target.startswith('win-') and (not re.fullmatch('[A-Fa-f0-9]{40}', env['ANYNOTE_WIN_CERT_SHA1']) or
-                                      not env['ANYNOTE_WIN_TIMESTAMP_URL'].startswith('https://')):
-        raise ValueError('invalid Windows signing configuration')
     if target.startswith('mac-') and (not env['ANYNOTE_MAC_SIGN_IDENTITY'].startswith('Developer ID Application: ') or
                                       not re.fullmatch('[A-Z0-9]{10}', env['ANYNOTE_MAC_TEAM_ID'])):
         raise ValueError('invalid Developer ID identity/team')
@@ -180,12 +168,8 @@ def sign(path, target):
         keychain = ['--keychain', os.environ['ANYNOTE_MAC_KEYCHAIN']] if os.environ.get('ANYNOTE_MAC_KEYCHAIN') else []
         run(['codesign', '--force', '--timestamp', '--options', 'runtime', *keychain, '--sign', os.environ['ANYNOTE_MAC_SIGN_IDENTITY'], path])
         verify_signature(path, target)
-    elif target.startswith('win-'):
-        run(['signtool', 'sign', '/sha1', os.environ['ANYNOTE_WIN_CERT_SHA1'], '/fd', 'SHA256',
-             '/tr', os.environ['ANYNOTE_WIN_TIMESTAMP_URL'], '/td', 'SHA256', path])
-        verify_signature(path, target)
     else:
-        raise ValueError('Linux release signatures are detached checksums, not Authenticode')
+        raise ValueError('native code signing is only supported for macOS')
 
 
 def verify_signature(path, target):
@@ -195,16 +179,6 @@ def verify_signature(path, target):
             raise ValueError('expected Apple team is required')
         requirement = f'anchor apple generic and certificate leaf[subject.OU] = "{team}"'
         run(['codesign', '--verify', '--deep', '--strict', '-R', requirement, path], capture_output=True)
-    elif target.startswith('win-'):
-        thumbprint = os.environ.get('ANYNOTE_WIN_CERT_SHA1', '')
-        if not re.fullmatch('[A-Fa-f0-9]{40}', thumbprint):
-            raise ValueError('expected Windows signer is required')
-        run(['signtool', 'verify', '/pa', '/all', path], capture_output=True)
-        # Authenticode validity alone does not identify our publisher.
-        env = dict(os.environ, ANYNOTE_VERIFY_FILE=str(path), ANYNOTE_VERIFY_SIGNER=thumbprint)
-        run(['powershell', '-NoProfile', '-NonInteractive', '-Command',
-             '$s=Get-AuthenticodeSignature -LiteralPath $env:ANYNOTE_VERIFY_FILE; '
-             'if($s.Status -ne "Valid" -or $s.SignerCertificate.Thumbprint -ne $env:ANYNOTE_VERIFY_SIGNER){exit 1}'], env=env, capture_output=True)
     else:
         raise ValueError('verify the detached release manifest before Linux installation')
 

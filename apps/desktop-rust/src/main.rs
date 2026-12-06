@@ -1,5 +1,3 @@
-#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
-
 use anynote_desktop::{
     instance::{self, Instance},
     probe::{self, Probe},
@@ -67,7 +65,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 if args.next().is_some() {
                     return Err("--board-window accepts at most one scene path".into());
                 }
-                prepare_webview_backend()?;
                 #[cfg(target_os = "linux")]
                 let application = gpui_kit::platform::linux(gpui_kit::WindowingModes::X11);
                 #[cfg(not(target_os = "linux"))]
@@ -144,7 +141,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => return Err(format!("unknown argument: {}", arg.to_string_lossy()).into()),
         }
     }
-    prepare_webview_backend()?;
     let directory = state_directory()?;
     let Instance::Primary(_instance, activations) = instance::acquire(&directory)? else {
         return Ok(());
@@ -196,17 +192,5 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .detach();
     });
-    Ok(())
-}
-
-fn prepare_webview_backend() -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(target_os = "windows")]
-    if std::env::var("GPUI_DISABLE_DIRECT_COMPOSITION").as_deref() != Ok("1") {
-        let status = std::process::Command::new(std::env::current_exe()?)
-            .args(std::env::args_os().skip(1))
-            .env("GPUI_DISABLE_DIRECT_COMPOSITION", "1")
-            .status()?;
-        std::process::exit(status.code().unwrap_or(1));
-    }
     Ok(())
 }

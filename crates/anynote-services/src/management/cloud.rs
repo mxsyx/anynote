@@ -61,7 +61,7 @@ impl Manager<'_> {
                             format!("{} 字节 · 版本 {}", b.database_bytes, b.snapshot_seq),
                         )
                         .action(
-                            format!("恢复 {} · {}…", b.name, b.created_at),
+                            format!("恢复 {} · {}", b.name, b.created_at),
                             CloudRestore {
                                 connection: connection.clone(),
                                 notebook: b.notebook_id,
@@ -201,7 +201,7 @@ impl Manager<'_> {
                     );
                     if d.revoked == 0 {
                         r = r.action(
-                            format!("撤销 {}…", d.id),
+                            format!("撤销 {}", d.id),
                             RevokeDevice {
                                 connection: connection.clone(),
                                 device: d.id,
@@ -317,7 +317,7 @@ impl Manager<'_> {
                 .line("最新备份", &w.head);
                 if !w.owns(&t.identity) {
                     r = r.action(
-                        "接管云端写入…",
+                        "接管云端写入",
                         WriterTakeover {
                             target,
                             head: w.head,
@@ -374,7 +374,7 @@ impl Manager<'_> {
                         ),
                     );
                 } else {
-                    r = r.action("执行此清理计划…", RetentionApply { target, plan: p.id });
+                    r = r.action("执行此清理计划", RetentionApply { target, plan: p.id });
                 }
                 r
             }
@@ -400,7 +400,7 @@ impl Manager<'_> {
                 });
                 if let Some(p) = state.active_plan {
                     r = r.line("活动计划", &p.id).action(
-                        "恢复维护任务…",
+                        "恢复维护任务",
                         RetentionRecover {
                             target: target.clone(),
                             plan: p.id,
@@ -416,7 +416,7 @@ impl Manager<'_> {
                         && let Some(execution) = p.execution_id
                     {
                         r = r.action(
-                            "确认旧请求停止并释放锁…",
+                            "确认旧请求停止并释放锁",
                             ReleaseLegacyLock {
                                 target,
                                 plan: p.id,

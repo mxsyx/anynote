@@ -1,4 +1,3 @@
-#[cfg(unix)]
 use interprocess::local_socket::GenericFilePath;
 use interprocess::local_socket::{ListenerOptions, Name, Stream, prelude::*};
 use std::{
@@ -26,21 +25,10 @@ pub struct InstanceGuard {
 }
 
 fn socket_name(directory: &Path) -> io::Result<Name<'static>> {
-    #[cfg(unix)]
-    return directory
+    directory
         .join("desktop.instance.sock")
         .to_fs_name::<GenericFilePath>()
-        .map(Name::into_owned);
-    #[cfg(windows)]
-    {
-        use interprocess::local_socket::GenericNamespaced;
-        use std::hash::{Hash, Hasher};
-        let mut hash = std::collections::hash_map::DefaultHasher::new();
-        directory.hash(&mut hash);
-        format!("anynote.desktop.{:x}", hash.finish())
-            .to_ns_name::<GenericNamespaced>()
-            .map(Name::into_owned)
-    }
+        .map(Name::into_owned)
 }
 
 pub fn acquire(directory: &Path) -> io::Result<Instance> {

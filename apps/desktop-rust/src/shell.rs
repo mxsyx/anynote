@@ -372,7 +372,7 @@ impl Render for Shell {
                             .child(
                                 Button::new("open-document-editor")
                                     .focus_ring(false)
-                                    .label("新建笔记…")
+                                    .label("新建笔记")
                                     .on_click(|_, window, cx| {
                                         window.dispatch_action(Box::new(OpenDocumentEditor), cx)
                                     }),
@@ -380,7 +380,7 @@ impl Render for Shell {
                             .child(
                                 Button::new("open-last-document")
                                     .focus_ring(false)
-                                    .label("继续编辑…")
+                                    .label("继续编辑")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.open_document(true, window, cx)
                                     })),
@@ -388,7 +388,7 @@ impl Render for Shell {
                             .child(
                                 Button::new("choose-file")
                                     .focus_ring(false)
-                                    .label("选择文件…")
+                                    .label("选择文件")
                                     .disabled(self.picking)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.choose_file(&ChooseFile, window, cx)
@@ -397,7 +397,7 @@ impl Render for Shell {
                             .child(
                                 Button::new("edit-text")
                                     .focus_ring(false)
-                                    .label("编辑测试文本…")
+                                    .label("编辑测试文本")
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.edit_text(&EditText, window, cx)
                                     })),

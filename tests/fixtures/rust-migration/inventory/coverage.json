@@ -166,7 +166,7 @@
   {
     "id": "INV-20",
     "owners": ["RM02", "RM13", "RM32"],
-    "sourceAndExpectedBehavior": "| INV-20  | Electron `main.cts:25-116, 373-422`：单实例、再次启动聚焦、macOS 关闭所有窗口仍保留进程/再次激活窗口、最小窗口、外链系统打开、导航/权限限制、电源/网络状态                                                                                                                                                                                  | Rust 平台壳；实际 Windows/macOS/Linux 验证单实例/唤醒/休眠恢复/关闭退出、原生选择器取消、200% DPI、键盘焦点与辅助技术；在线状态仅为调度提示，实际请求错误仍需处理                                                                         |",
+    "sourceAndExpectedBehavior": "| INV-20  | Electron `main.cts:25-116, 373-422`：单实例、再次启动聚焦、macOS 关闭所有窗口仍保留进程/再次激活窗口、最小窗口、外链系统打开、导航/权限限制、电源/网络状态                                                                                                                                                                                  | Rust 平台壳；实际 macOS/Linux 验证单实例/唤醒/休眠恢复/关闭退出、原生选择器取消、200% DPI、键盘焦点与辅助技术；在线状态仅为调度提示，实际请求错误仍需处理                                                                         |",
     "referenceTests": ["tests/application-menu.test.ts"],
     "evidence": "source inventory; see baseline document for actual runs and unmeasured scenarios"
   },

@@ -112,7 +112,7 @@ impl DocumentEditor {
                             .child(div().line_height(rems(1.75)).child(body.value().to_owned())),
                     )
                     .child(
-                        icon_button(("edit-fields", key), IconName::SquarePen, "编辑字段…")
+                        icon_button(("edit-fields", key), IconName::SquarePen, "编辑字段")
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.edit_builtin(id, window, cx)
                             })),
@@ -176,7 +176,7 @@ impl DocumentEditor {
                 .child(block.title())
                 .child(content)
                 .child(
-                    icon_button(("edit-fields", key), IconName::SquarePen, "编辑字段…").on_click(
+                    icon_button(("edit-fields", key), IconName::SquarePen, "编辑字段").on_click(
                         cx.listener(move |this, _, window, cx| this.edit_builtin(id, window, cx)),
                     ),
                 )

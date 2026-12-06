@@ -1,6 +1,6 @@
 # Anynote
 
-本地优先的个人笔记应用，桌面使用 Rust + GPUI Kit. 浏览器采集扩展与 Cloudflare Worker 使用 TypeScript.
+本地优先的个人笔记应用，桌面使用 Rust + GPUI Kit，仅支持 macOS arm64（Apple Silicon）和 Linux x64，不再支持 Windows 或 Intel Mac。浏览器采集扩展与 Cloudflare Worker 使用 TypeScript.
 
 ## 开发
 

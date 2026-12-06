@@ -37,25 +37,7 @@ def budget(values, limit, minimum=20, inclusive=False, percentile="p95"):
 def process_sample(pid):
     system = platform.system()
     rows = {}
-    if system == "Windows":
-        command = (
-            "$ErrorActionPreference='Stop'; "
-            "[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); "
-            "@(Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,"
-            "WorkingSetSize,HandleCount,ExecutablePath,Name) | ConvertTo-Json -Compress"
-        )
-        content = subprocess.check_output(["powershell", "-NoProfile", "-NonInteractive", "-Command", command],
-                                          encoding="utf-8-sig", timeout=10)
-        data = json.loads(content)
-        for row in [data] if isinstance(data, dict) else data or []:
-            rows[int(row["ProcessId"])] = {
-                "pid": int(row["ProcessId"]), "parent": int(row["ParentProcessId"]),
-                "rss_bytes": int(row["WorkingSetSize"]) if row.get("WorkingSetSize") is not None else None,
-                "open_handles": int(row["HandleCount"]) if row.get("HandleCount") is not None else None,
-                "open_fds": None, "executable": row.get("ExecutablePath") or row["Name"],
-                "executable_path_available": bool(row.get("ExecutablePath")),
-            }
-    elif system in ("Darwin", "Linux"):
+    if system in ("Darwin", "Linux"):
         content = subprocess.check_output(["ps", "-axo", "pid=,ppid=,rss=,comm="], text=True, timeout=10)
         for line in content.splitlines():
             fields = line.split(None, 3)
@@ -97,25 +79,21 @@ def process_sample(pid):
 
 
 def terminate_tree(child):
-    if os.name == "posix":
-        import signal
+    import signal
+    try:
+        os.killpg(child.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        child.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+    finally:
+        # The leader may exit on SIGTERM while a worker ignores it.
         try:
-            os.killpg(child.pid, signal.SIGTERM)
+            os.killpg(child.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-        try:
-            child.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            pass
-        finally:
-            # The leader may exit on SIGTERM while a worker ignores it.
-            try:
-                os.killpg(child.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-    else:
-        subprocess.run(["taskkill", "/PID", str(child.pid), "/T", "/F"],
-                       check=True, capture_output=True, timeout=10)
     child.wait(timeout=5)
 
 
@@ -208,7 +186,7 @@ def resources(samples):
 
 
 def executable_path(directory, name):
-    return directory / (name + (".exe" if platform.system() == "Windows" else ""))
+    return directory / name
 
 
 def probe_report(path, stage):
@@ -270,7 +248,7 @@ def main():
     output.mkdir(parents=True)
     report = {"schema": 1, "environment": {"os": platform.platform(), "arch": platform.machine(),
               "python": platform.python_version(), "cpu": platform.processor(), "cache": "os_cache_retained", "build": "release" if args.release else "debug"},
-              "stages": [], "acceptance": "incomplete", "unmeasured_platforms": [p for p in ("Darwin", "Windows", "Linux") if p != platform.system()]}
+              "stages": [], "acceptance": "incomplete", "unmeasured_platforms": [p for p in ("Darwin", "Linux") if p != platform.system()]}
     for command, key in ((["git", "rev-parse", "HEAD"], "commit"), (["git", "status", "--short"], "dirty"), (["rustc", "--version"], "rustc")):
         report["environment"][key] = subprocess.check_output(command, cwd=ROOT, text=True).strip()
     report["environment"]["lock_sha256"] = hashlib.sha256((ROOT / "Cargo.lock").read_bytes()).hexdigest()

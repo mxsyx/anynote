@@ -33,12 +33,6 @@ jobs:
           - os: macos-15
             target: mac-arm64
             signing: mac
-          - os: macos-15-intel
-            target: mac-x64
-            signing: mac
-          - os: windows-2025
-            target: win-x64
-            signing: win
           - os: ubuntu-24.04
             target: linux-x64
             signing: none
@@ -57,11 +51,6 @@ jobs:
       - name: Linux dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y clang cmake libfontconfig-dev libwayland-dev libxkbcommon-x11-dev libx11-xcb-dev libssl-dev libzstd-dev libvulkan-dev libgtk-3-dev libwebkit2gtk-4.1-dev libfuse2t64
-      - uses: ilammy/msvc-dev-cmd@v1
-        if: runner.os == 'Windows'
-      - name: NSIS
-        if: runner.os == 'Windows'
-        run: choco install nsis --yes --no-progress
       - run: rustup show
       - run: cargo fetch --locked
       - run: python scripts/test-rust-release.py
@@ -75,16 +64,11 @@ jobs:
           ANYNOTE_MAC_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          ANYNOTE_WIN_CERTIFICATE_B64: ${{ secrets.ANYNOTE_WIN_CERTIFICATE_B64 }}
-          ANYNOTE_WIN_CERTIFICATE_PASSWORD: ${{ secrets.ANYNOTE_WIN_CERTIFICATE_PASSWORD }}
-          ANYNOTE_WIN_CERT_SHA1: ${{ secrets.ANYNOTE_WIN_CERT_SHA1 }}
       - name: Build and scan native candidate
         shell: bash
         env:
           ANYNOTE_MAC_SIGN_IDENTITY: ${{ secrets.ANYNOTE_MAC_SIGN_IDENTITY }}
           ANYNOTE_MAC_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          ANYNOTE_WIN_CERT_SHA1: ${{ secrets.ANYNOTE_WIN_CERT_SHA1 }}
-          ANYNOTE_WIN_TIMESTAMP_URL: ${{ vars.ANYNOTE_WIN_TIMESTAMP_URL }}
           SIGN: ${{ inputs.sign && matrix.signing != 'none' && 'true' || 'false' }}
         run: |
           args=()
@@ -96,7 +80,6 @@ jobs:
         run: |
           case '${{ matrix.signing }}' in
             mac) payload=Anynote.app ;;
-            win) payload=Anynote ;;
             *) payload=Anynote.AppDir ;;
           esac
           python scripts/test-native-payload.py "tmp/rm36/${{ matrix.target }}/$payload"
@@ -108,7 +91,6 @@ jobs:
           name: native-${{ matrix.target }}
           path: |
             tmp/rm36/${{ matrix.target }}/*.dmg
-            tmp/rm36/${{ matrix.target }}/*.exe
             tmp/rm36/${{ matrix.target }}/*.AppImage
             tmp/rm36/${{ matrix.target }}/*.manifest.json
             tmp/rm36/${{ matrix.target }}/candidate.json

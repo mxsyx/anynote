@@ -35,7 +35,7 @@
 | RM29 | 任务、诊断、备份与恢复管理页     |
 | RM30 | 保留TS端构建隔离与跨语言互通     |
 | RM31 | 原生自动化与性能回归             |
-| RM32 | 三平台普通设备验收批次           |
+| RM32 | macOS / Linux普通设备验收批次    |
 | RM33 | 物理盘、灾难与独立设备恢复       |
 | RM34 | 真实云互通、故障与老化           |
 | RM35 | 内置下载器公网边界验收           |
@@ -67,7 +67,6 @@ F020 保留既有大规模费用实验的延期边界；F031–F045 仅代表尚
 | F011 | 真实云故障、续传与长期调度      | RM34           | required      |
 | F012 | 云对象真实老化与回收            | RM34           | required      |
 | F013 | 浏览器笔记采集收尾              | RM12           | required      |
-| F014 | Windows 卷显示信息              | RM09           | required      |
 | F015 | 物理设备枚举与提示              | RM09           | required      |
 | F016 | 内置下载器公网边界验收          | RM35           | required      |
 | F017 | 确认首发边界                    | -              | required      |
@@ -77,12 +76,12 @@ F020 保留既有大规模费用实验的延期边界；F031–F045 仅代表尚
 | F021 | 最终候选证据与发布放行          | -              | orchestration |
 | F022 | 平台基础与原生底层能力          | RM32           | required      |
 | F023 | 跨平台业务、接管与数据闭环      | RM14,RM32      | required      |
-| F024 | 三平台凭据系统                  | RM13,RM32      | required      |
+| F024 | macOS / Linux凭据系统           | RM13,RM32      | required      |
 | F025 | 真实输入、无障碍与平台 UI       | RM18,RM19,RM32 | required      |
 | F026 | 物理盘身份、文件系统与性能组合  | RM33           | required      |
 | F027 | 实盘故障与断电耐久性            | RM33           | required      |
 | F028 | 独立干净设备恢复                | RM33           | required      |
-| F029 | 三平台性能与资源代表性          | RM31,RM32      | required      |
+| F029 | macOS / Linux性能与资源代表性   | RM31,RM32      | required      |
 | F030 | 最终签名包安装与交付验证        | RM32,RM36      | required      |
 | F031 | 崩溃草稿日志                    | -              | deferable     |
 | F032 | 自动更新                        | -              | deferable     |

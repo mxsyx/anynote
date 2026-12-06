@@ -74,11 +74,7 @@ fn main() {
         .unwrap()
         .parent()
         .unwrap()
-        .join(if cfg!(windows) {
-            "anynote-desktop.exe"
-        } else {
-            "anynote-desktop"
-        });
+        .join("anynote-desktop");
     let client = BackendClient::launch(binary, state.canonicalize().unwrap())
         .recv_blocking()
         .unwrap()
@@ -128,7 +124,7 @@ fn main() {
                     w.render_frame(cx);
                     match action {
                         "open" => {
-                            let at=w.find_all_by_label("编辑白板…")[0].bounds().center();
+                            let at=w.find_all_by_label("编辑白板")[0].bounds().center();
                             w.pointer_down(at,MouseButton::Left,cx);w.pointer_up(at,MouseButton::Left,cx);
                         },
                         "copy"|"save"|"cancel" => {

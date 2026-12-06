@@ -98,7 +98,6 @@ impl WritableNotebook {
                 }
             }
         }
-        // Declare the cleanup guard first so the output handle closes before deletion on Windows.
         let mut temporary = Temporary(None);
         let mut output = OpenOptions::new()
             .write(true)

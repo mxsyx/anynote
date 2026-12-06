@@ -185,7 +185,7 @@ impl ListDelegate for SearchResults {
             .map(|owner| {
                 let owner = owner.read(cx);
                 if owner.search_token.is_some() {
-                    "正在搜索…"
+                    "正在搜索"
                 } else if !owner.search_message.is_empty() {
                     ""
                 } else if owner.query.read(cx).value().trim().is_empty() {
@@ -296,7 +296,7 @@ impl Workspace {
         let count = if recent {
             "最近阅读".to_owned()
         } else if self.search_token.is_some() {
-            "正在搜索…".to_owned()
+            "正在搜索".to_owned()
         } else {
             format!("{} 个结果", self.hits.len())
         };

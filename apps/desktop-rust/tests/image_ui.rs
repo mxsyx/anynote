@@ -315,7 +315,7 @@ fn paste_width_reader_rotate_version_and_close_use_production_controls(cx: &mut 
     let source = cx.update(|cx| editor.read(cx).source().to_owned());
     assert!(anynote_editor::image::parse(source.trim()).is_some());
     cx.update_window(window, |_, w, cx| {
-        click_label(w, "显示宽度…", cx);
+        click_label(w, "显示宽度", cx);
         w.click("image-width-input", cx);
         w.input("320", cx);
         w.click("apply-image-width", cx);
@@ -463,7 +463,7 @@ fn paste_width_reader_rotate_version_and_close_use_production_controls(cx: &mut 
         panic!()
     };
     cx.update_window(window, |_, w, cx| {
-        click_label(w, "显示宽度…", cx);
+        click_label(w, "显示宽度", cx);
         w.click("image-width-input", cx);
         w.press(
             if cfg!(target_os = "macos") {

@@ -297,7 +297,7 @@ impl ListDelegate for TrashList {
             .text_sm()
             .text_color(cx.theme().muted_foreground)
             .child(if loading {
-                "正在加载…"
+                "正在加载"
             } else {
                 "回收站为空"
             })
