@@ -42,6 +42,7 @@ impl ListDelegate for SearchResults {
         let owner = owner.read(cx);
         let hit = owner.hits.get(ix.row)?;
         let query = owner.query.read(cx).value();
+        let recent = query.trim().is_empty();
         let selected = self.selected == Some(ix);
         Some(
             ListItem::new(SharedString::from(format!(
@@ -52,7 +53,7 @@ impl ListDelegate for SearchResults {
             .accessibility_label(format!("{} / {}", hit.notebook, hit.entry.title))
             .aria_selected(selected)
             .disabled(owner.busy)
-            .h_16()
+            .h(if recent { rems(3.) } else { rems(4.) })
             .px_3()
             .rounded(cx.theme().radius)
             .child(
@@ -114,21 +115,29 @@ impl ListDelegate for SearchResults {
                                             .child(hit.notebook.clone()),
                                     ),
                             )
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .truncate()
-                                    .child(highlight(&hit.snippet.replace('\n', " "), &query, cx)),
-                            ),
+                            .when(!hit.snippet.is_empty(), |view| {
+                                view.child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .truncate()
+                                        .child(highlight(
+                                            &hit.snippet.replace('\n', " "),
+                                            &query,
+                                            cx,
+                                        )),
+                                )
+                            }),
                     )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .text_xs()
-                            .text_color(cx.theme().muted_foreground)
-                            .child(super::render::age(hit.entry.updated)),
-                    )
+                    .when(!recent, |view| {
+                        view.child(
+                            div()
+                                .flex_shrink_0()
+                                .text_xs()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(super::render::age(hit.entry.updated)),
+                        )
+                    })
                     .child(
                         div()
                             .w_4()
@@ -180,7 +189,7 @@ impl ListDelegate for SearchResults {
                 } else if !owner.search_message.is_empty() {
                     ""
                 } else if owner.query.read(cx).value().trim().is_empty() {
-                    "输入关键词搜索笔记"
+                    "暂无最近阅读"
                 } else {
                     "没有找到匹配的笔记"
                 }
@@ -282,7 +291,10 @@ impl Workspace {
     }
 
     fn search_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let count = if self.search_token.is_some() {
+        let recent = self.query.read(cx).value().trim().is_empty();
+        let count = if recent {
+            "最近阅读".to_owned()
+        } else if self.search_token.is_some() {
             "正在搜索…".to_owned()
         } else {
             format!("{} 个结果", self.hits.len())
@@ -350,6 +362,7 @@ impl Workspace {
                                     input.set_value("", window, cx);
                                     input.focus(window, cx);
                                 });
+                                this.search(window, cx);
                             })),
                     )
                     .child(
@@ -364,48 +377,50 @@ impl Workspace {
                             ),
                     ),
             )
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .px_5()
-                    .py_2()
-                    .flex_shrink_0()
-                    .bg(cx.theme().muted)
-                    .border_y_1()
-                    .border_color(cx.theme().border)
-                    .children(
-                        [
-                            ("all", "全部", None, None),
-                            ("markdown", "笔记", Some("markdown"), None),
-                            ("pdf", "PDF", Some("pdf"), None),
-                            (
-                                "board",
-                                "白板",
-                                Some("board"),
-                                Some("白板保存在笔记内，暂不支持单独筛选"),
-                            ),
-                            ("web", "网页", Some("web"), Some("暂不支持网页类型筛选")),
-                        ]
-                        .into_iter()
-                        .map(|(id, label, kind, unavailable)| {
-                            Button::new(SharedString::from(format!("search-filter-{id}")))
-                                .focus_ring(false)
-                                .ghost()
-                                .small()
-                                .flex_1()
-                                .label(label)
-                                .disabled(unavailable.is_some())
-                                .selected(self.search_kind.as_deref() == kind)
-                                .when_some(unavailable, |button, reason| button.tooltip(reason))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.search_kind = kind.map(str::to_owned);
-                                    this.query.update(cx, |input, cx| input.focus(window, cx));
-                                    this.search(window, cx);
-                                }))
-                        }),
-                    ),
-            )
+            .when(!recent, |view| {
+                view.child(
+                    div()
+                        .flex()
+                        .gap_1()
+                        .px_5()
+                        .py_2()
+                        .flex_shrink_0()
+                        .bg(cx.theme().muted)
+                        .border_y_1()
+                        .border_color(cx.theme().border)
+                        .children(
+                            [
+                                ("all", "全部", None, None),
+                                ("markdown", "笔记", Some("markdown"), None),
+                                ("pdf", "PDF", Some("pdf"), None),
+                                (
+                                    "board",
+                                    "白板",
+                                    Some("board"),
+                                    Some("白板保存在笔记内，暂不支持单独筛选"),
+                                ),
+                                ("web", "网页", Some("web"), Some("暂不支持网页类型筛选")),
+                            ]
+                            .into_iter()
+                            .map(|(id, label, kind, unavailable)| {
+                                Button::new(SharedString::from(format!("search-filter-{id}")))
+                                    .focus_ring(false)
+                                    .ghost()
+                                    .small()
+                                    .flex_1()
+                                    .label(label)
+                                    .disabled(unavailable.is_some())
+                                    .selected(self.search_kind.as_deref() == kind)
+                                    .when_some(unavailable, |button, reason| button.tooltip(reason))
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.search_kind = kind.map(str::to_owned);
+                                        this.query.update(cx, |input, cx| input.focus(window, cx));
+                                        this.search(window, cx);
+                                    }))
+                            }),
+                        ),
+                )
+            })
             .child(
                 div()
                     .flex()

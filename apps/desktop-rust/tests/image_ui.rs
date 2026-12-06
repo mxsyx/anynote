@@ -522,7 +522,7 @@ fn file_selection_external_drop_and_cancel_use_production_import(cx: &mut TestAp
     std::fs::write(&file,br#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="red"/></svg>"#).unwrap();
     cx.update_window(window, |_, w, cx| {
         w.click("insert-content", cx);
-        click_label(w, "图片…", cx);
+        click_label(w, "图片", cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -568,7 +568,7 @@ fn file_selection_external_drop_and_cancel_use_production_import(cx: &mut TestAp
     assert!(cx.update(|cx| editor.read(cx).source().contains(first.trim())));
     cx.update_window(window, |_, w, cx| {
         w.click("insert-content", cx);
-        click_label(w, "图片…", cx);
+        click_label(w, "图片", cx);
     })
     .unwrap();
     cx.run_until_parked();

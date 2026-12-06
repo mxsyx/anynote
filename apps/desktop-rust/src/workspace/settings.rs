@@ -641,7 +641,9 @@ impl Render for SettingsView {
                     .track_focus(&self.nav_focus[index])
                     .icon(icon)
                     .accessibility_label(label)
-                    .when(!compact, |button| button.label(label))
+                    .when(!compact, |button| {
+                        button.child(div().flex_1().min_w_0().text_left().child(label))
+                    })
                     .when(compact, |button| button.tooltip(label))
                     .selected(self.page == page)
                     .on_click(cx.listener(move |this, _, window, cx| {

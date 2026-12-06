@@ -13,15 +13,15 @@ use gpui_kit::component::{
 use uuid::Uuid;
 
 const READING: &[(&str, &str, IconName)] = &[
-    ("reading-create", "创建阅读记录…", IconName::NotebookPen),
+    ("reading-create", "创建阅读记录", IconName::NotebookPen),
     ("reading-template", "追加阅读模板", IconName::FilePlus),
     ("reading-count", "追加字数统计", IconName::Hash),
     ("reading-related", "追加相关阅读索引", IconName::Network),
     ("reading-async", "追加异步相关阅读索引", IconName::Network),
     ("reading-goal", "追加阅读目标", IconName::Target),
     ("reading-session", "记录一次整理", IconName::ClipboardCheck),
-    ("reading-public", "追加公开文本…", IconName::Download),
-    ("reading-preferences", "笔记本偏好…", IconName::Settings),
+    ("reading-public", "追加公开文本", IconName::Download),
+    ("reading-preferences", "笔记本偏好", IconName::Settings),
 ];
 
 impl DocumentEditor {

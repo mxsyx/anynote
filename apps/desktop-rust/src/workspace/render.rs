@@ -74,7 +74,7 @@ impl Workspace {
                             }),
                     )
                     .item(
-                        PopupMenuItem::new("打开笔记本…")
+                        PopupMenuItem::new("打开笔记本")
                             .icon(IconName::FolderOpen)
                             .on_click(move |_, window, cx| {
                                 let _ = open.update(cx, |this, cx| this.pick(true, window, cx));
@@ -83,7 +83,7 @@ impl Workspace {
                 if active.is_some() {
                     let rename = owner.clone();
                     menu = menu.separator().item(
-                        PopupMenuItem::new("笔记本设置…")
+                        PopupMenuItem::new("笔记本设置")
                             .icon(IconName::Settings)
                             .on_click(move |_, window, cx| {
                                 let _ = rename.update(cx, |this, cx| {
@@ -93,7 +93,7 @@ impl Workspace {
                     );
                     let delete = owner.clone();
                     menu = menu.separator().item(
-                        PopupMenuItem::new("删除笔记本…")
+                        PopupMenuItem::new("删除笔记本")
                             .icon(
                                 gpui_kit::component::Icon::new(IconName::Trash)
                                     .text_color(cx.theme().danger),
@@ -161,15 +161,18 @@ impl Workspace {
             .gap_3()
             .border_b_1()
             .border_color(cx.theme().border)
-            .child(div().flex_1().min_w_0().flex().items_center().gap_1().when(
-                self.book.is_none() || !self.sidebar_visible,
-                |view| {
-                    view.child(div().w_48().min_w_0().child(self.notebook_switcher(cx)))
-                        .when(self.book.is_some(), |view| {
-                            view.child(self.sidebar_toggle(cx))
-                        })
-                },
-            ))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(div().w_48().min_w_0().child(self.notebook_switcher(cx)))
+                    .when(self.book.is_some(), |view| {
+                        view.child(self.sidebar_toggle(cx))
+                    }),
+            )
             .child(
                 Button::new("workspace-search")
                     .focus_ring(false)
@@ -371,49 +374,6 @@ impl Workspace {
             .pb_2()
             .bg(cx.theme().sidebar)
             .text_color(cx.theme().sidebar_foreground)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .h_10()
-                    .flex_shrink_0()
-                    .child(div().flex_1().min_w_0().child(self.notebook_switcher(cx)))
-                    .child(self.sidebar_toggle(cx)),
-            )
-            .child(
-                div()
-                    .id("workspace-navigation")
-                    .test_support()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .flex_shrink_0()
-                    .children(
-                        [
-                            (Collection::Tree, "all", "全部笔记", IconName::Files),
-                            (Collection::Recent, "recent", "最近", IconName::Clock),
-                            (Collection::Trash, "trash", "回收站", IconName::Trash),
-                        ]
-                        .into_iter()
-                        .map(|(collection, id, label, icon)| {
-                            Button::new(SharedString::from(format!("workspace-collection-{id}")))
-                                .ghost()
-                                .w_full()
-                                .h_8()
-                                .px_2()
-                                .icon(icon)
-                                .accessibility_label(label)
-                                .selected(self.collection == collection)
-                                .toggled(self.collection == collection)
-                                .disabled(self.busy)
-                                .child(div().flex_1().text_left().child(label))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.set_collection(collection, window, cx)
-                                }))
-                        }),
-                    ),
-            )
             .child(
                 div()
                     .flex()
@@ -621,67 +581,7 @@ impl Workspace {
                         .size_full(),
                 ),
         );
-        content
-            .child(
-                div()
-                    .id("workspace-sidebar-utilities")
-                    .test_support()
-                    .flex()
-                    .flex_col()
-                    .flex_shrink_0()
-                    .gap_0p5()
-                    .pt_2()
-                    .border_t_1()
-                    .border_color(cx.theme().border)
-                    .children(
-                        [
-                            (
-                                "workspace-import",
-                                "导入文件…",
-                                IconName::Import,
-                                if cfg!(target_os = "macos") {
-                                    "⇧⌘O"
-                                } else {
-                                    "Ctrl Shift O"
-                                },
-                                Box::new(ImportFiles) as Box<dyn Action>,
-                            ),
-                            (
-                                "workspace-refresh",
-                                "刷新",
-                                IconName::RefreshCw,
-                                if cfg!(target_os = "macos") {
-                                    "⌘R"
-                                } else {
-                                    "Ctrl R"
-                                },
-                                Box::new(Refresh) as Box<dyn Action>,
-                            ),
-                        ]
-                        .into_iter()
-                        .map(|(id, label, icon, shortcut, action)| {
-                            Button::new(id)
-                                .ghost()
-                                .w_full()
-                                .h_8()
-                                .px_2()
-                                .icon(icon)
-                                .accessibility_label(label)
-                                .disabled(self.busy)
-                                .child(div().flex_1().text_left().child(label))
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(shortcut),
-                                )
-                                .on_click(move |_, window, cx| {
-                                    window.dispatch_action(action.boxed_clone(), cx)
-                                })
-                        }),
-                    ),
-            )
-            .into_any_element()
+        content.into_any_element()
     }
     fn node_actions(&self, cx: &mut Context<Self>) -> AnyElement {
         let selected = self.selected(cx);
@@ -724,12 +624,9 @@ impl Workspace {
         }
         if let Some(node) = &selected {
             let owner_rename = owner.clone();
-            menu = menu.item(
-                PopupMenuItem::new("重命名…").on_click(move |_, window, cx| {
-                    let _ =
-                        owner_rename.update(cx, |this, cx| this.name_dialog("rename", window, cx));
-                }),
-            );
+            menu = menu.item(PopupMenuItem::new("重命名").on_click(move |_, window, cx| {
+                let _ = owner_rename.update(cx, |this, cx| this.name_dialog("rename", window, cx));
+            }));
             let id = node.id.clone();
             let restore = node.deleted;
             let owner_trash = owner.clone();
@@ -752,8 +649,7 @@ impl Workspace {
                     });
                 }),
             );
-            for (label, copy) in [("复制到笔记本…", true), ("移动到笔记本…", false)]
-            {
+            for (label, copy) in [("复制到笔记本", true), ("移动到笔记本", false)] {
                 let owner = owner.clone();
                 let node = node.clone();
                 menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
@@ -765,7 +661,7 @@ impl Workspace {
             let owner_move = owner.clone();
             let node = node.clone();
             menu = menu.item(
-                PopupMenuItem::new("移动 / 排序…").on_click(move |_, window, cx| {
+                PopupMenuItem::new("移动 / 排序").on_click(move |_, window, cx| {
                     let _ = owner_move
                         .update(cx, |this, cx| this.place_dialog(node.clone(), window, cx));
                 }),
@@ -996,112 +892,26 @@ impl Workspace {
                 .find(|book| Some(book.id) == self.book)
                 .map(|book| book.title.clone())
                 .unwrap_or_else(|| "笔记本".into());
-            let mut notes = self
-                .visible_nodes()
-                .filter(|node| !node.folder && !node.deleted)
-                .collect::<Vec<_>>();
-            notes.sort_by_key(|node| std::cmp::Reverse(node.updated));
             return div()
                 .id("notebook-content")
                 .size_full()
-                .overflow_y_scrollbar()
+                .flex()
+                .flex_col()
+                .items_center()
+                .justify_center()
+                .gap_4()
                 .child(
                     div()
-                        .flex()
-                        .flex_col()
-                        .gap_6()
-                        .p_6()
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .flex_wrap()
-                                .gap_3()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_2()
-                                        .child(
-                                            div()
-                                                .text_2xl()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .child(title),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(cx.theme().muted_foreground)
-                                                .child(format!(
-                                                    "{} · {} 项内容",
-                                                    match self.collection {
-                                                        Collection::Tree => "全部笔记",
-                                                        Collection::Recent => "最近访问",
-                                                        Collection::Trash => "回收站",
-                                                    },
-                                                    self.visible_nodes().count()
-                                                )),
-                                        ),
-                                )
-                                .child(
-                                    Button::new("notebook-new-note")
-                                        .focus_ring(false)
-                                        .icon(IconName::Plus)
-                                        .label("新建笔记")
-                                        .disabled(self.busy)
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.create_note(window, cx)
-                                        })),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(cx.theme().muted_foreground)
-                                .child(if self.collection == Collection::Trash {
-                                    "右键点击已删除内容可恢复。"
-                                } else if notes.is_empty() {
-                                    "当前分类没有笔记，可新建笔记或切换分类。"
-                                } else {
-                                    "最近更新"
-                                }),
-                        )
-                        .child(div().flex().flex_col().gap_1().children(
-                            notes.into_iter().take(12).map(|node| {
-                                let id = node.id.clone();
-                                Button::new(SharedString::from(format!(
-                                    "notebook-note-{}",
-                                    id.note()
-                                )))
-                                .focus_ring(false)
-                                .ghost()
-                                .w_full()
-                                .justify_start()
-                                .icon(IconName::FileText)
-                                .accessibility_label(node.title.clone())
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .child(node.title.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(cx.theme().muted_foreground)
-                                        .child(age(node.updated)),
-                                )
-                                .disabled(self.busy)
-                                .on_click(cx.listener(
-                                    move |this, _, window, cx| {
-                                        this.open_note(id.clone(), None, window, cx)
-                                    },
-                                ))
-                            }),
-                        )),
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .child(
+                    Button::new("notebook-new-note")
+                        .icon(IconName::Plus)
+                        .label("新建笔记")
+                        .disabled(self.busy)
+                        .on_click(cx.listener(|this, _, window, cx| this.create_note(window, cx))),
                 )
                 .into_any_element();
         };
@@ -1281,6 +1091,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &SearchNotes, window, cx| {
                 this.open_search(window, cx);
             }))
+            .on_action(cx.listener(|this, _: &OpenTrash, window, cx| this.open_trash(window, cx)))
             .on_action(cx.listener(|this, _: &Settings, window, cx| this.settings(window, cx)))
             .on_action(
                 cx.listener(|this, _: &ImportFiles, window, cx| this.pick(false, window, cx)),

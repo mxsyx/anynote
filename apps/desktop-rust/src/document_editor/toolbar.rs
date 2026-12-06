@@ -21,9 +21,9 @@ pub(super) const COMMANDS: &[(&str, &str, IconName)] = &[
     ("table", "表格", IconName::Table),
     ("rule", "分隔线", IconName::Minus),
     ("break", "换行", IconName::TextWrap),
-    ("image", "图片…", IconName::Image),
-    ("board", "白板…", IconName::Presentation),
-    ("video", "视频…", IconName::Video),
+    ("image", "图片", IconName::Image),
+    ("board", "白板", IconName::Presentation),
+    ("video", "视频", IconName::Video),
 ];
 
 pub(super) const FORMATTING: &[(&str, &str, IconName)] = &[
@@ -31,7 +31,7 @@ pub(super) const FORMATTING: &[(&str, &str, IconName)] = &[
     ("italic", "斜体", IconName::Italic),
     ("strike", "删除线", IconName::Strikethrough),
     ("inlineCode", "行内代码", IconName::Code),
-    ("link", "链接…", IconName::Link),
+    ("link", "链接", IconName::Link),
 ];
 
 pub(super) fn icon_button(

@@ -70,9 +70,9 @@ pub fn install_actions(cx: &mut App) {
     ]);
     let menus = vec![
         Menu::new("Anynote").items([
-            MenuItem::action("备份与管理…", crate::management::OpenManagement),
-            MenuItem::action("关于 Anynote…", About),
-            MenuItem::action("设置…", crate::workspace::Settings),
+            MenuItem::action("备份与管理", crate::management::OpenManagement),
+            MenuItem::action("关于 Anynote", About),
+            MenuItem::action("设置", crate::workspace::Settings),
             MenuItem::os_submenu("服务", gpui_kit::SystemMenuType::Services),
             MenuItem::action("隐藏 Anynote", Hide),
             MenuItem::action("隐藏其他应用", HideOthers),

@@ -16,7 +16,7 @@ fn workspace_reply(backend: &Backend, command: WorkspaceCommand) -> WorkspaceRep
 }
 
 #[gpui_kit::test]
-fn sidebar_navigation_filters_notes_and_restores_without_an_open_document(cx: &mut TestAppContext) {
+fn notebook_toolbar_recent_search_and_trash_restore(cx: &mut TestAppContext) {
     cx.background_executor.allow_parking();
     let backend = Backend::new();
     let WorkspaceReply::Book(book) = workspace_reply(
@@ -28,7 +28,7 @@ fn sidebar_navigation_filters_notes_and_restores_without_an_open_document(cx: &m
         panic!()
     };
     let mut notes = Vec::new();
-    for title in ["较早笔记", "普通笔记"] {
+    for title in ["较早笔记", "普通笔记", "另一篇笔记"] {
         let WorkspaceReply::Node(note) = workspace_reply(
             &backend,
             WorkspaceCommand::CreateNode {
@@ -45,6 +45,7 @@ fn sidebar_navigation_filters_notes_and_restores_without_an_open_document(cx: &m
     let mut prefs = Preferences::default();
     prefs.active_book = Some(book.id);
     prefs.recent.push(notes[1].id.clone());
+    prefs.recent.push(notes[2].id.clone());
     workspace_reply(&backend, WorkspaceCommand::SetPreferences(prefs));
     cx.update(|cx| {
         gpui_kit::init(cx);
@@ -69,78 +70,109 @@ fn sidebar_navigation_filters_notes_and_restores_without_an_open_document(cx: &m
     let ordinary = format!("open-{}", notes[1].id.note());
     spin(cx, window, |w, _| {
         w.try_find(ordinary.clone()).is_some()
-            && w.find("workspace-collection-all").disabled() != Some(true)
+            && w.find("workspace-new-note").disabled() != Some(true)
     });
     cx.update_window(window, |_, w, cx| {
-        assert!(w.try_find("document-content").is_none());
-        assert_eq!(w.find("workspace-collection-all").checked(), Some(true));
-        let header = w.find("workspace-notebooks").bounds();
-        let navigation = w.find("workspace-navigation").bounds();
-        let tree = w.find("workspace-note-tree").bounds();
-        let utilities = w.find("workspace-sidebar-utilities").bounds();
-        assert!(header.bottom() <= navigation.top());
-        assert!(navigation.bottom() < tree.top());
-        assert!(tree.bottom() <= utilities.top());
-        assert!(utilities.bottom() <= w.viewport_size().height);
-        assert_eq!(
-            w.find("workspace-collection-all").bounds().left(),
-            w.find("workspace-import").bounds().left()
-        );
-        assert_eq!(
-            w.find("workspace-collection-all").bounds().right(),
-            w.find("workspace-import").bounds().right()
-        );
+        let notebook = w.find("workspace-notebooks").bounds();
+        let search = w.find("workspace-search").bounds();
+        let toggle = w.find("workspace-sidebar").bounds();
+        assert_eq!(notebook.center().y, search.center().y);
+        assert_eq!(toggle.center().y, search.center().y);
+        assert!(toggle.right() <= search.left());
+        assert!(w.find("workspace-note-tree").bounds().top() >= notebook.bottom());
         w.click("workspace-notebooks", cx);
         w.press("escape", cx);
-        w.render_frame(cx);
         assert_eq!(w.find("workspace-notebooks").focused(), Some(true));
         w.click("workspace-sidebar", cx);
-        w.render_frame(cx);
-        assert!(w.try_find("workspace-navigation").is_none());
+        assert!(w.try_find("workspace-note-tree").is_none());
         assert_eq!(w.find("workspace-sidebar").label(), Some("显示侧栏"));
-        assert_eq!(w.find("workspace-sidebar").focused(), Some(true));
         w.press("enter", cx);
-        w.render_frame(cx);
-        assert!(w.try_find("workspace-navigation").is_some());
-        assert_eq!(w.find("workspace-sidebar").focused(), Some(true));
-        w.click("workspace-collection-recent", cx);
+        assert!(w.try_find("workspace-note-tree").is_some());
+        w.click("workspace-search", cx);
+    })
+    .unwrap();
+    let recent = format!("hit-{}-{}", book.id, notes[1].id.note());
+    spin(cx, window, |w, _| w.try_find(recent.clone()).is_some());
+    cx.update_window(window, |_, w, cx| {
+        assert_eq!(w.find("search-result-count").label(), Some("最近阅读"));
+        assert!(
+            w.try_find(format!("hit-{}-{}", book.id, notes[0].id.note()))
+                .is_none()
+        );
+        let second = format!("hit-{}-{}", book.id, notes[2].id.note());
+        assert!(w.find(recent.clone()).bounds().top() < w.find(second).bounds().top());
+        w.input("较早", cx);
+    })
+    .unwrap();
+    let searched = format!("hit-{}-{}", book.id, notes[0].id.note());
+    spin(cx, window, |w, _| w.try_find(searched.clone()).is_some());
+    cx.update_window(window, |_, w, cx| {
+        assert!(w.try_find(recent.clone()).is_none());
+        w.click("search-clear", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| w.try_find(recent.clone()).is_some());
+    cx.update_window(window, |_, w, cx| {
+        w.press("escape", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| w.try_find("workspace-query").is_none());
+    workspace_reply(
+        &backend,
+        WorkspaceCommand::Trash {
+            id: notes[0].id.clone(),
+            restore: false,
+        },
+    );
+    cx.update_window(window, |_, w, cx| {
+        click_label(w, "工作区", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(window, |_, w, cx| {
+        click_label(w, "回收站…", cx);
+    })
+    .unwrap();
+    let trash = format!("trash-{}", notes[0].id.note());
+    spin(cx, window, |w, _| w.try_find(trash.clone()).is_some());
+    cx.update_window(window, |_, w, cx| {
+        let panel = w.find("workspace-trash-panel").bounds();
+        assert!(panel.top() > px(0.));
+        assert!(panel.bottom() < w.viewport_size().height);
+        w.click(trash.clone(), cx);
+        w.click("trash-restore", cx);
     })
     .unwrap();
     spin(cx, window, |w, _| {
-        w.find("workspace-collection-recent").disabled() != Some(true)
+        w.try_find(trash.clone()).is_none() && w.find("trash-restore").disabled() == Some(true)
     });
     cx.update_window(window, |_, w, cx| {
-        assert!(w.try_find(ordinary.clone()).is_some());
-        assert!(w.try_find(older.clone()).is_none());
-        w.click("workspace-collection-trash", cx);
+        w.press("escape", cx);
     })
     .unwrap();
     spin(cx, window, |w, _| {
-        w.find("workspace-collection-trash").disabled() != Some(true)
-    });
-    cx.update_window(window, |_, w, cx| {
-        assert!(w.try_find(older.clone()).is_none());
-        assert!(w.try_find(ordinary.clone()).is_none());
-        w.click("workspace-collection-all", cx);
-    })
-    .unwrap();
-    spin(cx, window, |w, _| {
-        w.find("workspace-collection-all").disabled() != Some(true)
-    });
-    cx.update_window(window, |_, w, cx| {
-        assert!(w.try_find(older.clone()).is_some());
-        assert!(w.try_find(ordinary.clone()).is_some());
-        w.click("workspace-refresh", cx);
-    })
-    .unwrap();
-    spin(cx, window, |w, _| {
-        w.find("workspace-refresh").disabled() != Some(true)
+        w.try_find(older.clone()).is_some() && w.try_find("workspace-trash-panel").is_none()
     });
     cx.update_window(window, |_, w, _| {
-        assert!(w.try_find(older.clone()).is_some());
         assert!(w.try_find(ordinary.clone()).is_some());
+        assert!(w.try_find("workspace-trash-panel").is_none());
     })
     .unwrap();
+    cx.simulate_window_resize(window, size(px(720.), px(560.)));
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        let notebook = w.find("workspace-notebooks").bounds();
+        let search = w.find("workspace-search").bounds();
+        assert_eq!(notebook.center().y, search.center().y);
+        assert!(w.find("workspace-sidebar").bounds().right() <= search.left());
+        w.click("workspace-search", cx);
+        let panel = w.find("surface").bounds();
+        assert!(panel.left() >= px(0.) && panel.right() <= w.viewport_size().width);
+        assert!(panel.bottom() <= w.viewport_size().height);
+        w.press("enter", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| w.try_find("workspace-edit").is_some());
 }
 
 #[gpui_kit::test]
@@ -210,7 +242,7 @@ fn notebook_delete_confirmation_switches_books_and_clears_last_book(cx: &mut Tes
         w.input("草稿", cx);
         w.click("workspace-notebooks", cx);
         w.render_frame(cx);
-        click_label(w, "删除笔记本…", cx);
+        click_label(w, "删除笔记本", cx);
         w.render_frame(cx);
         assert!(w.try_find("workspace-delete-book-submit").is_some());
         w.press("escape", cx);
@@ -233,7 +265,7 @@ fn notebook_delete_confirmation_switches_books_and_clears_last_book(cx: &mut Tes
         cx.update_window(window, |_, w, cx| {
             w.click("workspace-notebooks", cx);
             w.render_frame(cx);
-            click_label(w, "删除笔记本…", cx);
+            click_label(w, "删除笔记本", cx);
             w.render_frame(cx);
             w.click("workspace-delete-book-submit", cx);
         })
@@ -318,7 +350,7 @@ fn notebook_create_read_search_history_theme_and_dialog_focus(cx: &mut TestAppCo
     assert_eq!(books[0].title, "未命名笔记");
     cx.update_window(window, |_, w, cx| {
         w.click("workspace-notebooks", cx);
-        click_label(w, "笔记本设置…", cx);
+        click_label(w, "笔记本设置", cx);
         w.render_frame(cx);
         let name = w.find("workspace-name").bounds();
         let icon = w.find("workspace-book-icon").bounds();
@@ -943,11 +975,9 @@ fn directory_drag_updates_real_parent_and_keyboard_remains_operable(cx: &mut Tes
         w.pointer_up(point, gpui_kit::MouseButton::Right, cx);
     })
     .unwrap();
-    spin(cx, window, |w, _| {
-        !w.find_all_by_label("重命名…").is_empty()
-    });
+    spin(cx, window, |w, _| !w.find_all_by_label("重命名").is_empty());
     cx.update_window(window, |_, w, cx| {
-        click_label(w, "重命名…", cx);
+        click_label(w, "重命名", cx);
     })
     .unwrap();
     spin(cx, window, |w, _| {
@@ -1133,9 +1163,9 @@ fn search_modal_keyboard_filters_clear_and_focus(cx: &mut TestAppContext) {
         assert!(panel.bottom() < px(640.));
         assert!(panel.right() < px(900.));
         assert_eq!(w.find("workspace-query").focused(), Some(true));
+        w.input("旅行", cx);
         assert_eq!(w.find("search-filter-board").disabled(), Some(true));
         assert_eq!(w.find("search-filter-web").disabled(), Some(true));
-        w.input("旅行", cx);
     })
     .unwrap();
     spin(cx, window, |w, _| {

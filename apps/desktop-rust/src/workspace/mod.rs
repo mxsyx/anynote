@@ -7,6 +7,7 @@ mod render;
 mod search;
 mod settings;
 mod theme;
+mod trash;
 use crate::{
     backend_client::{BackendClient, Response},
     backend_session::BackendSession,
@@ -45,6 +46,7 @@ actions!(
         NewNote,
         NewFolder,
         SearchNotes,
+        OpenTrash,
         OpenBook,
         CloseNote,
         Settings,
@@ -101,6 +103,7 @@ pub fn install_actions(cx: &mut App) {
     cx.on_action(|_: &CloseNote, cx| in_workspace(cx, |this, w, cx| this.close_note(w, cx)));
     cx.on_action(|_: &Refresh, cx| in_workspace(cx, |this, w, cx| this.refresh(w, cx)));
     cx.on_action(|_: &ImportFiles, cx| in_workspace(cx, |this, w, cx| this.pick(false, w, cx)));
+    cx.on_action(|_: &OpenTrash, cx| in_workspace(cx, |this, w, cx| this.open_trash(w, cx)));
     cx.on_action(|_: &SearchNotes, cx| in_workspace(cx, |this, w, cx| this.open_search(w, cx)));
 
     fn key(mac: &'static str, other: &'static str) -> &'static str {
@@ -139,21 +142,17 @@ pub fn install_actions(cx: &mut App) {
 pub fn menu() -> Menu {
     Menu::new("工作区").items([
         MenuItem::action("新建笔记本", NewBook),
-        MenuItem::action("打开笔记本…", OpenBook),
+        MenuItem::action("打开笔记本", OpenBook),
         MenuItem::action("新建笔记", NewNote),
-        MenuItem::action("新建目录…", NewFolder),
-        MenuItem::action("导入文件…", ImportFiles),
+        MenuItem::action("新建目录", NewFolder),
+        MenuItem::action("导入文件", ImportFiles),
         MenuItem::separator(),
-        MenuItem::action("搜索笔记…", SearchNotes),
+        MenuItem::action("搜索笔记", SearchNotes),
+        MenuItem::action("回收站…", OpenTrash),
+        MenuItem::action("刷新", Refresh),
         MenuItem::action("关闭当前笔记", CloseNote),
-        MenuItem::action("设置…", Settings),
+        MenuItem::action("设置", Settings),
     ])
-}
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Collection {
-    Tree,
-    Recent,
-    Trash,
 }
 #[derive(Clone)]
 struct DragNode(Entry);
@@ -176,7 +175,6 @@ pub struct Workspace {
     nodes: Vec<Entry>,
     tree: Entity<TreeState>,
     expanded: HashSet<String>,
-    collection: Collection,
     snapshot: Option<DocumentSnapshot>,
     editor: Option<Entity<DocumentEditor>>,
     editor_subscription: Option<Subscription>,
@@ -251,7 +249,6 @@ impl Workspace {
             nodes: vec![],
             tree: tree.clone(),
             expanded: HashSet::new(),
-            collection: Collection::Tree,
             snapshot: None,
             editor: None,
             editor_subscription: None,
@@ -379,7 +376,6 @@ impl Workspace {
         let book = self.book;
         let load_preferences = !self.preferences_loaded;
         let preferences = self.preferences.clone();
-        let trash = self.collection == Collection::Trash;
         cx.spawn_in(window, async move |this, cx| {
             let result = async {
                 let preferences = if load_preferences {
@@ -395,7 +391,6 @@ impl Workspace {
                     return Err(ServiceError::new(ErrorCode::InvalidRequest));
                 };
                 let selected = preferred_book(&books, book, &preferences);
-                let trash = trash && selected == book;
                 let mut entries = Vec::new();
                 if let Some(book) = selected {
                     let mut offset = 0;
@@ -404,7 +399,7 @@ impl Workspace {
                             &client,
                             WorkspaceCommand::Nodes {
                                 book,
-                                trash,
+                                trash: false,
                                 offset,
                             },
                         )
@@ -447,6 +442,9 @@ impl Workspace {
                         this.nodes = nodes;
                         this.status.clear();
                         this.rebuild_tree(cx);
+                        if this.show_search && this.query.read(cx).value().trim().is_empty() {
+                            this.search(window, cx);
+                        }
                         if this.preferences.active_book != selected {
                             this.preferences.active_book = selected;
                             this.persist_preferences(window, cx);
@@ -460,12 +458,6 @@ impl Workspace {
         .detach();
         cx.notify();
     }
-    fn visible_nodes(&self) -> impl Iterator<Item = &Entry> {
-        self.nodes.iter().filter(|node| match self.collection {
-            Collection::Recent => self.preferences.recent.contains(&node.id),
-            _ => true,
-        })
-    }
     fn rebuild_tree(&mut self, cx: &mut Context<Self>) {
         let selected = self
             .tree
@@ -477,8 +469,7 @@ impl Workspace {
                     .as_ref()
                     .map(|s| SharedString::from(s.id().note().to_string()))
             });
-        let visible = self.visible_nodes().collect::<Vec<_>>();
-        let items = if self.collection == Collection::Tree {
+        let items = {
             fn branch(
                 parent: Option<Uuid>,
                 children: &HashMap<Option<Uuid>, Vec<&Entry>>,
@@ -502,17 +493,10 @@ impl Workspace {
                     .collect()
             }
             let mut children: HashMap<Option<Uuid>, Vec<&Entry>> = HashMap::new();
-            for n in visible {
+            for n in &self.nodes {
                 children.entry(n.parent).or_default().push(n);
             }
             branch(None, &children, &self.expanded, &mut HashSet::new())
-        } else {
-            let mut visible = visible;
-            visible.sort_by_key(|n| std::cmp::Reverse(n.updated));
-            visible
-                .into_iter()
-                .map(|n| TreeItem::new(n.id.note().to_string(), n.title.clone()))
-                .collect()
         };
         self.tree.update(cx, |tree, cx| {
             tree.set_items(items, cx);
@@ -530,18 +514,6 @@ impl Workspace {
             .iter()
             .find(|n| n.id.note().to_string() == id.as_ref())
             .cloned()
-    }
-    fn set_collection(
-        &mut self,
-        collection: Collection,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.busy {
-            return;
-        }
-        self.collection = collection;
-        self.refresh(window, cx);
     }
     fn remember_position(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(snapshot) = &self.snapshot {

@@ -131,7 +131,6 @@ impl Workspace {
         self.backlinks.clear();
         self.nodes.clear();
         self.expanded.clear();
-        self.collection = Collection::Tree;
         self.tree.update(cx, |tree, cx| tree.set_items(vec![], cx));
     }
     pub(super) fn open_note(
@@ -191,7 +190,6 @@ impl Workspace {
                         this.persist_preferences(window, cx);
                         if this.book != Some(id.notebook()) {
                             this.book = Some(id.notebook());
-                            this.collection = Collection::Tree;
                         }
                         this.refresh(window, cx);
                         if let Some(anchor) = anchor {
@@ -690,7 +688,39 @@ impl Workspace {
             list.set_selected_index(None, window, cx);
             cx.notify();
         });
+        if self.query.read(cx).value().trim().is_empty() {
+            let notebook = self
+                .books
+                .iter()
+                .find(|book| Some(book.id) == self.book)
+                .map(|book| book.title.clone())
+                .unwrap_or_default();
+            self.hits = self
+                .preferences
+                .recent
+                .iter()
+                .filter_map(|id| {
+                    self.nodes
+                        .iter()
+                        .find(|node| &node.id == id && !node.folder && !node.deleted)
+                        .map(|node| Hit::new(node.clone(), String::new(), notebook.clone(), None))
+                })
+                .collect();
+            self.search_results.update(cx, |list, cx| {
+                list.set_selected_index(
+                    (!self.hits.is_empty()).then_some(gpui_kit::component::IndexPath::new(0)),
+                    window,
+                    cx,
+                );
+                list.scroll_to_selected_item(window, cx);
+                cx.notify();
+            });
+            cx.notify();
+            return;
+        }
         let Some(client) = self.client(cx) else {
+            self.search_message = "后端不可用".into();
+            cx.notify();
             return;
         };
         let mut query = Search::new(self.query.read(cx).value().to_string());
