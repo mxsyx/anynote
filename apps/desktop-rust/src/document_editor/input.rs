@@ -24,7 +24,10 @@ impl DocumentEditor {
         if range.start < composition.range.start
             || range.end > composition.range.start + preedit.len()
         {
-            return Err("组合输入的替换范围已越出当前输入区域".into());
+            return Err(anynote_core::tr!(
+                "document_editor.composition_replacement_is_outside_the_input_area"
+            )
+            .into());
         }
         let local = range.start - composition.range.start..range.end - composition.range.start;
         let offset = local.start;
@@ -165,7 +168,10 @@ impl EntityInputHandler for DocumentEditor {
             if let Some(c) = &self.state.composition {
                 let text = self.state.editor.composition().unwrap().text().to_owned();
                 if r.start < c.range.start || r.end > c.range.start + text.len() {
-                    return Err("选区超出组合输入范围".into());
+                    return Err(anynote_core::tr!(
+                        "document_editor.selection_is_outside_the_composition_range"
+                    )
+                    .into());
                 }
                 let selected = r.start - c.range.start..r.end - c.range.start;
                 self.state

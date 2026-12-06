@@ -36,12 +36,12 @@ pub(super) fn load(store: &RuntimeState, tasks: &TaskHistory) -> ServiceResult<V
         }
         if job.task().status() == TaskStatus::Interrupted {
             let mut report = job.report().clone().line(
-                "重启核对",
-                "任务曾被中断。先核对备份或恢复目的地，不能推定失败或自动重复恢复。",
+                anynote_core::tr!("backend.review_interrupted_task"),
+                anynote_core::tr!("backend.this_task_was_interrupted_check_the_backup_or_restore"),
             );
             if let Some(Operation::CleanupApply { notebook, plan }) = job.operation() {
                 report = report.action(
-                    "恢复隔离快照",
+                    anynote_core::tr!("backend.recover_quarantined_snapshots"),
                     Operation::CleanupRecover {
                         notebook: notebook.clone(),
                         plan: plan.clone(),
@@ -160,7 +160,9 @@ impl Backend {
             .unwrap_or_else(|_| {
                 Outcome::new(
                     TaskStatus::Interrupted,
-                    Report::new("服务工作线程中断，请核对目标后再决定是否重试。"),
+                    Report::new(anynote_core::tr!(
+                        "backend.the_service_worker_stopped_check_the_destination_before_retrying"
+                    )),
                 )
             });
             let _ = input.send(Input::ManagementFinished(id, outcome)).await;

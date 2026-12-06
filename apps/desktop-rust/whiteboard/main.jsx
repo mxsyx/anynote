@@ -18,6 +18,21 @@ let api;
 let busy = false;
 let composing = false;
 let theme = bootstrap.theme;
+let locale = bootstrap.locale === "en" ? "en" : "zh-CN";
+const messages = {
+  "zh-CN": {
+    pageError: "白板页面发生错误，草稿仍保留在当前窗口",
+    operationError: "白板操作未完成，请重试或复制场景",
+    composition: "请先完成输入法选词，再保存白板",
+    previewError: "无法读取白板预览",
+  },
+  en: {
+    pageError: "Whiteboard error. Your draft is preserved in this window.",
+    operationError: "Whiteboard operation incomplete. Retry or copy the scene.",
+    composition: "Finish text composition before saving the whiteboard.",
+    previewError: "Could not read whiteboard preview",
+  },
+};
 const root = createRoot(document.getElementById("root"));
 document.addEventListener(
   "compositionstart",
@@ -45,17 +60,18 @@ document.addEventListener(
   true,
 );
 window.addEventListener("error", () =>
-  send({ kind: "error", message: "白板页面发生错误，草稿仍保留在当前窗口" }),
+  send({ kind: "error", message: messages[locale].pageError }),
 );
 window.addEventListener("unhandledrejection", () =>
-  send({ kind: "error", message: "白板操作未完成，请重试或复制场景" }),
+  send({ kind: "error", message: messages[locale].operationError }),
 );
 
 function render() {
+  document.documentElement.lang = locale;
   root.render(
     <Excalidraw
       initialData={bootstrap.scene}
-      langCode="zh-CN"
+      langCode={locale}
       theme={theme}
       autoFocus
       validateEmbeddable={() => false}
@@ -78,6 +94,11 @@ window.anynoteBoard = async (command) => {
     document.getElementById("root").inert = false;
     return;
   }
+  if (command.kind === "locale") {
+    locale = command.locale === "en" ? "en" : "zh-CN";
+    render();
+    return;
+  }
   if (command.kind === "theme") {
     theme = command.theme;
     render();
@@ -85,7 +106,7 @@ window.anynoteBoard = async (command) => {
   }
   if (command.kind !== "capture" || (busy && command.preview) || !api) return;
   try {
-    if (composing) throw new Error("请先完成输入法选词，再保存白板");
+    if (composing) throw new Error(messages[locale].composition);
     busy = true;
     if (
       document.activeElement?.matches("textarea, input, [contenteditable=true]")
@@ -134,7 +155,7 @@ window.anynoteBoard = async (command) => {
       preview = await new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result);
-        reader.onerror = () => reject(new Error("无法读取白板预览"));
+        reader.onerror = () => reject(new Error(messages[locale].previewError));
         reader.readAsDataURL(blob);
       });
     }

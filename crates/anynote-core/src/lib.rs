@@ -1,5 +1,8 @@
 //! Core boundary for the native AnyNote desktop.
 
+#[macro_use]
+pub mod i18n;
+
 pub mod backend;
 pub mod environment;
 pub mod image;

@@ -120,15 +120,28 @@ impl Manager<'_> {
         if let Some(t) = &self.settings.local {
             let status = t.target.status(&crate::local_backup::NativeVolumes);
             report = report.choice(
-                Choice::new(&t.target.id, "本地备份", ChoiceKind::LocalTarget).with_target(
-                    TargetDetails::new(t.target.path.display().to_string(), status.message),
-                ),
+                Choice::new(
+                    &t.target.id,
+                    anynote_core::tr!("management.local_backup"),
+                    ChoiceKind::LocalTarget,
+                )
+                .with_target(TargetDetails::new(
+                    t.target.path.display().to_string(),
+                    status.message,
+                )),
             );
         }
         for c in recovery_connections(&self.state)? {
             report = report.choice(
-                Choice::new(&c.id, "云端备份", ChoiceKind::Connection)
-                    .with_target(TargetDetails::new(&c.endpoint, "已配置")),
+                Choice::new(
+                    &c.id,
+                    anynote_core::tr!("management.cloud_backup"),
+                    ChoiceKind::Connection,
+                )
+                .with_target(TargetDetails::new(
+                    &c.endpoint,
+                    anynote_core::tr!("management.configured"),
+                )),
             );
         }
         Ok(report)
@@ -204,28 +217,51 @@ pub fn execute(
             } else {
                 TaskStatus::Failed
             },
-            Report::new(error_message(&e)).line("错误代码", &e.code),
+            Report::new(error_message(&e))
+                .line(anynote_core::tr!("management.error_code"), &e.code),
         ),
     }
 }
 fn error_message(e: &CloudError) -> &'static str {
     match e.code.as_str() {
-        "BACKUP_SETS_UNSUPPORTED" => "云服务尚不支持整次备份，请更新云服务后重试。",
-        "BACKUP_SET_INCOMPLETE" => "本次备份不完整，无法整次恢复。",
-        "BACKUP_SET_NOT_FOUND" => "未找到本次备份，请刷新列表。",
+        "BACKUP_SETS_UNSUPPORTED" => {
+            anynote_core::tr!("management.this_cloud_service_does_not_support_full_backups_yet")
+        }
+        "BACKUP_SET_INCOMPLETE" => {
+            anynote_core::tr!("management.this_backup_is_incomplete_and_cannot_be_fully_restored")
+        }
+        "BACKUP_SET_NOT_FOUND" => anynote_core::tr!("management.backup_not_found_refresh_the_list"),
         "BACKUP_SET_INVALID" | "BACKUP_DISCOVERY_INCOMPLETE" => {
-            "备份记录无法完整读取或校验，请检查备份和连接后重试。"
+            anynote_core::tr!("management.could_not_fully_read_or_verify_the_backup_check")
         }
-        "CANCELLED" => "任务已取消。已提交的结果会保留。",
-        "TARGET_OFFLINE" => "备份磁盘未连接。连接原磁盘后重试。",
-        "CREDENTIAL_UNAVAILABLE" | "TOKEN" => "无法读取凭据。解锁系统凭据库，或添加新的云连接。",
-        "NETWORK" | "NETWORK_TIMEOUT" => "网络连接失败。检查连接后重试，未完成的云传输会保留。",
-        "CONFIRMATION_REQUIRED" => "此操作需要先查看详情并确认。",
-        "WRITER_REBIND_REQUIRED" => "写入身份已改变。请核对接管结果。",
-        "TARGET_NOT_FOUND" => "备份目标已变化。刷新管理页后重新选择。",
+        "CANCELLED" => {
+            anynote_core::tr!("management.task_cancelled_committed_results_are_preserved")
+        }
+        "TARGET_OFFLINE" => anynote_core::tr!(
+            "management.backup_disk_disconnected_connect_the_original_disk_and_try"
+        ),
+        "CREDENTIAL_UNAVAILABLE" | "TOKEN" => anynote_core::tr!(
+            "management.could_not_read_credentials_unlock_the_system_credential_store"
+        ),
+        "NETWORK" | "NETWORK_TIMEOUT" => anynote_core::tr!(
+            "management.network_connection_failed_check_the_connection_and_retry_unfinished"
+        ),
+        "CONFIRMATION_REQUIRED" => {
+            anynote_core::tr!("management.review_the_details_and_confirm_this_operation_first")
+        }
+        "WRITER_REBIND_REQUIRED" => {
+            anynote_core::tr!("management.write_identity_changed_review_the_takeover_result")
+        }
+        "TARGET_NOT_FOUND" => {
+            anynote_core::tr!("management.backup_destination_changed_refresh_and_select_it_again")
+        }
         _ if matches!(e.status, Some(401 | 403)) => {
-            "云连接权限已改变。检查令牌权限并添加有效连接。"
+            anynote_core::tr!(
+                "management.cloud_connection_permissions_changed_check_token_permissions_and_add"
+            )
         }
-        _ => "操作未完成。检查目标、权限及错误代码；可重试的任务会显示重试按钮。",
+        _ => anynote_core::tr!(
+            "management.operation_incomplete_check_the_destination_permissions_and_error_code"
+        ),
     }
 }

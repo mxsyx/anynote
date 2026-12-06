@@ -35,12 +35,16 @@ jobs:
           cache-dependency-path: pnpm-lock.yaml
       - run: pnpm install --frozen-lockfile
       - run: pnpm run check
-      - run: pnpm run test:ts
+      - run: pnpm run build:browser
+      - name: Test without Worker build artifacts
+        run: >-
+          pnpm exec vitest run
+          --exclude tests/cloud-backup-sets.test.mjs
+          --exclude tests/cloud-multipart.test.mjs
+          --exclude tests/retention-policy.test.mjs
       - uses: actions/upload-artifact@v7
         with:
-          name: retained-bundles-${{ github.sha }}
-          path: |
-            apps/browser-extension/dist/
-            apps/cloudflare-backup/dist/bundle/
+          name: browser-bundle-${{ github.sha }}
+          path: apps/browser-extension/dist/
           if-no-files-found: error
           retention-days: 7

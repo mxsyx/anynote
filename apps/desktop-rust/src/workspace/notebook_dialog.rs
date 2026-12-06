@@ -65,9 +65,9 @@ impl Workspace {
             let busy = content.read(cx).busy;
             dialog
                 .title(if book.is_some() {
-                    "笔记本设置"
+                    anynote_core::tr!("workspace.notebook_settings")
                 } else {
-                    "新建笔记本"
+                    anynote_core::tr!("workspace.new_notebook")
                 })
                 .centered()
                 .w(window.rem_size() * 27.5)
@@ -102,7 +102,8 @@ impl NotebookDialog {
         cx: &mut Context<Self>,
     ) -> Self {
         let name = cx.new(|cx| {
-            let mut state = InputState::new(window, cx).placeholder("笔记本名称");
+            let mut state = InputState::new(window, cx)
+                .placeholder(anynote_core::tr!("workspace.notebook_name"));
             if let Some(book) = &book {
                 state.set_value(book.title.clone(), window, cx);
             }
@@ -134,9 +135,9 @@ impl NotebookDialog {
     }
     fn action_label(&self) -> &'static str {
         if self.book.is_some() {
-            "保存"
+            anynote_core::tr!("document_editor.save")
         } else {
-            "创建"
+            anynote_core::tr!("workspace.create")
         }
     }
 
@@ -170,7 +171,10 @@ impl NotebookDialog {
             .ok()
             .flatten();
         let Some(client) = client else {
-            self.error = format!("暂时无法{action}，请稍后重试");
+            self.error = anynote_core::tr!(
+                "workspace.could_not_right_now_try_again_later",
+                action = action
+            );
             cx.notify();
             return;
         };
@@ -195,11 +199,14 @@ impl NotebookDialog {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let result = if super::commands::flush_drafts(cx).await {
-                call(&client, command)
-                    .await
-                    .map_err(|error| format!("无法{action}：{}", error_text(&error)))
+                call(&client, command).await.map_err(|error| {
+                    anynote_core::tr!("workspace.could_not", error_text(&error), action = action)
+                })
             } else {
-                Err("草稿尚未保存，请先处理编辑器中的错误".into())
+                Err(
+                    anynote_core::tr!("workspace.draft_not_saved_resolve_the_editor_error_first")
+                        .into(),
+                )
             };
             let _ = owner.update_in(cx, |owner, window, cx| {
                 owner.busy = false;
@@ -215,7 +222,12 @@ impl NotebookDialog {
                 this.busy = false;
                 match result {
                     Ok(WorkspaceReply::Book(_)) => window.close_dialog(cx),
-                    Ok(_) => this.error = format!("{action}响应无效，请刷新笔记本列表后重试"),
+                    Ok(_) => {
+                        this.error = anynote_core::tr!(
+                            "workspace.invalid_response_for_refresh_the_notebook_list_and_try",
+                            action = action
+                        )
+                    }
                     Err(error) => this.error = error,
                 }
                 cx.notify();
@@ -227,7 +239,7 @@ impl NotebookDialog {
         DialogFooter::new()
             .child(
                 Button::new("notebook-cancel")
-                    .label("取消")
+                    .label(anynote_core::tr!("shell.cancel"))
                     .w_16()
                     .focus_ring(true)
                     .disabled(self.busy)
@@ -260,61 +272,64 @@ impl Render for NotebookDialog {
                     .gap_4()
                     .child(
                         Field::new()
-                            .label("笔记本名称")
+                            .label(anynote_core::tr!("workspace.notebook_name"))
                             .child(
                                 Input::new(&self.name)
                                     .id("notebook-name")
-                                    .aria_label("笔记本名称")
+                                    .aria_label(anynote_core::tr!("workspace.notebook_name"))
                                     .focus_ring(true)
                                     .disabled(self.busy),
                             )
                             .when(name.trim().encode_utf16().count() > 240, |view| {
-                                view.child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(cx.theme().danger)
-                                        .child("名称最多 240 个字符"),
-                                )
+                                view.child(div().text_xs().text_color(cx.theme().danger).child(
+                                    anynote_core::tr!("workspace.name_up_to_240_characters"),
+                                ))
                             }),
                     )
                     .child(
-                        Field::new().label("颜色").child(
-                            div()
-                                .id("notebook-color")
-                                .test_support()
-                                .flex()
-                                .items_center()
-                                .gap_2()
-                                .child(if self.busy {
-                                    Button::new("notebook-color-busy")
-                                        .label(
-                                            self.color
-                                                .read(cx)
-                                                .value_hex()
-                                                .unwrap_or_else(|| "默认".into()),
-                                        )
-                                        .disabled(true)
-                                        .flex_1()
-                                        .into_any_element()
-                                } else {
-                                    ColorSelect::new(&self.color)
-                                        .placeholder("默认")
-                                        .accessibility_label("笔记本颜色")
-                                        .flex_1()
-                                        .min_w_0()
-                                        .into_any_element()
-                                })
-                                .child(
-                                    Button::new("notebook-color-reset")
-                                        .label("默认")
-                                        .disabled(self.busy || color.is_none())
-                                        .on_click(cx.listener(|view, _, window, cx| {
-                                            view.color.update(cx, |color, cx| {
-                                                color.clear_value(window, cx)
-                                            });
-                                        })),
-                                ),
-                        ),
+                        Field::new()
+                            .label(anynote_core::tr!("workspace.color"))
+                            .child(
+                                div()
+                                    .id("notebook-color")
+                                    .test_support()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(if self.busy {
+                                        Button::new("notebook-color-busy")
+                                            .label(self.color.read(cx).value_hex().unwrap_or_else(
+                                                || {
+                                                    anynote_core::tr!("document_editor.default")
+                                                        .into()
+                                                },
+                                            ))
+                                            .disabled(true)
+                                            .flex_1()
+                                            .into_any_element()
+                                    } else {
+                                        ColorSelect::new(&self.color)
+                                            .placeholder(anynote_core::tr!(
+                                                "document_editor.default"
+                                            ))
+                                            .accessibility_label(anynote_core::tr!(
+                                                "workspace.notebook_color"
+                                            ))
+                                            .flex_1()
+                                            .min_w_0()
+                                            .into_any_element()
+                                    })
+                                    .child(
+                                        Button::new("notebook-color-reset")
+                                            .label(anynote_core::tr!("document_editor.default"))
+                                            .disabled(self.busy || color.is_none())
+                                            .on_click(cx.listener(|view, _, window, cx| {
+                                                view.color.update(cx, |color, cx| {
+                                                    color.clear_value(window, cx)
+                                                });
+                                            })),
+                                    ),
+                            ),
                     ),
             )
             .when(!self.error.is_empty(), |view| {

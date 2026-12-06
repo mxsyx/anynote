@@ -178,13 +178,13 @@ impl ListDelegate for SearchResults {
             .map(|owner| {
                 let owner = owner.read(cx);
                 if owner.search_token.is_some() {
-                    "正在搜索"
+                    anynote_core::tr!("workspace.searching")
                 } else if !owner.search_message.is_empty() {
                     ""
                 } else if owner.query.read(cx).value().trim().is_empty() {
-                    "暂无最近阅读"
+                    anynote_core::tr!("workspace.no_recently_read_notes")
                 } else {
-                    "没有找到匹配的笔记"
+                    anynote_core::tr!("workspace.no_matching_notes")
                 }
             })
             .unwrap_or_default();
@@ -287,11 +287,11 @@ impl Workspace {
     fn search_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let recent = self.query.read(cx).value().trim().is_empty();
         let count = if recent {
-            "最近阅读".to_owned()
+            anynote_core::tr!("workspace.recently_read").to_owned()
         } else if self.search_token.is_some() {
-            "正在搜索".to_owned()
+            anynote_core::tr!("workspace.searching").to_owned()
         } else {
-            format!("{} 个结果", self.hits.len())
+            anynote_core::tr!("workspace.results", self.hits.len())
         };
         let height =
             (window.rem_size() * 40.).min(window.viewport_size().height - window.rem_size() * 4.);
@@ -337,7 +337,7 @@ impl Workspace {
                         Input::new(&self.query)
                             .focus_ring(false)
                             .id("workspace-query")
-                            .aria_label("搜索笔记")
+                            .aria_label(anynote_core::tr!("workspace.search_notes"))
                             .appearance(false)
                             .large()
                             .flex_1()
@@ -349,7 +349,7 @@ impl Workspace {
                             .ghost()
                             .small()
                             .icon(IconName::X)
-                            .accessibility_label("关闭搜索")
+                            .accessibility_label(anynote_core::tr!("workspace.close_search"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.dismiss_search(window, cx)),
                             ),
@@ -379,7 +379,7 @@ impl Workspace {
                                 .focus_ring(false)
                                 .ghost()
                                 .xsmall()
-                                .label("下一页")
+                                .label(anynote_core::tr!("workspace.next_page"))
                                 .disabled(self.search_token.is_some())
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.search_page(window, cx)),
@@ -400,7 +400,7 @@ impl Workspace {
                                 .focus_ring(false)
                                 .ghost()
                                 .small()
-                                .label("重新搜索")
+                                .label(anynote_core::tr!("workspace.search_again"))
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.search(window, cx)),
                                 ),
@@ -427,10 +427,10 @@ impl Workspace {
                     .rounded_b(cx.theme().radius_lg * 2.)
                     .text_xs()
                     .text_color(cx.theme().muted_foreground)
-                    .child("↑ ↓  选择")
-                    .child("↵  打开")
+                    .child(anynote_core::tr!("workspace.select"))
+                    .child(anynote_core::tr!("workspace.open"))
                     .child(div().flex_1())
-                    .child("esc 关闭"),
+                    .child(anynote_core::tr!("workspace.esc_close")),
             )
             .into_any_element()
     }

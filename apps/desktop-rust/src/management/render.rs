@@ -63,7 +63,7 @@ impl ManagementView {
             });
             view = view.child(
                 Progress::new("management-backup-progress")
-                    .accessibility_label("备份进度")
+                    .accessibility_label(anynote_core::tr!("management.backup_progress"))
                     .value(value.unwrap_or(0.))
                     .loading(status.is_active() && value.is_none()),
             );
@@ -98,7 +98,7 @@ impl ManagementView {
                     .gap_2()
                     .child(
                         Button::new("management-report-prev")
-                            .label("上一页详情")
+                            .label(anynote_core::tr!("management.previous_details_page"))
                             .disabled(self.report_page == 0)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.report_page = this.report_page.saturating_sub(1);
@@ -107,7 +107,7 @@ impl ManagementView {
                     )
                     .child(
                         Button::new("management-report-next")
-                            .label("下一页详情")
+                            .label(anynote_core::tr!("management.next_details_page"))
                             .disabled((self.report_page + 1) * 15 >= job.report().lines().len())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.report_page += 1;
@@ -122,9 +122,9 @@ impl ManagementView {
             actions = actions.child(
                 Button::new("management-cancel-backup")
                     .label(if job.cancel_requested() {
-                        "正在取消"
+                        anynote_core::tr!("management.cancelling")
                     } else {
-                        "取消"
+                        anynote_core::tr!("shell.cancel")
                     })
                     .disabled(job.cancel_requested() || self.submitting)
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -135,7 +135,7 @@ impl ManagementView {
             let id = job.task().id();
             actions = actions.child(
                 Button::new("management-retry-backup")
-                    .label("重试")
+                    .label(anynote_core::tr!("workspace.retry"))
                     .disabled(self.busy())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.send(
@@ -169,7 +169,7 @@ impl ManagementView {
                     .gap_2()
                     .child(
                         Button::new("management-actions-prev")
-                            .label("上一页操作")
+                            .label(anynote_core::tr!("management.previous_actions_page"))
                             .disabled(self.action_page == 0)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.action_page = this.action_page.saturating_sub(1);
@@ -178,7 +178,7 @@ impl ManagementView {
                     )
                     .child(
                         Button::new("management-actions-next")
-                            .label("下一页操作")
+                            .label(anynote_core::tr!("management.next_actions_page"))
                             .disabled((self.action_page + 1) * 8 >= job.report().actions().len())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.action_page += 1;
@@ -230,7 +230,11 @@ impl ManagementView {
                         Button::new("management-close")
                             .ghost()
                             .icon(gpui_kit::component::IconName::Close)
-                            .tooltip(if compact { "返回" } else { "关闭" })
+                            .tooltip(if compact {
+                                anynote_core::tr!("management.back")
+                            } else {
+                                anynote_core::tr!("management.close")
+                            })
                             .on_click(cx.listener(|this, _, window, cx| {
                                 if !this.back(window, cx) {
                                     window.close_dialog(cx);
@@ -246,8 +250,16 @@ impl Render for ManagementView {
             return self.confirmation_view(window, cx);
         }
         let tabs = [
-            ("local", "本地备份", Page::Local),
-            ("cloud", "云端备份", Page::Cloud),
+            (
+                "local",
+                anynote_core::tr!("management.local_backup"),
+                Page::Local,
+            ),
+            (
+                "cloud",
+                anynote_core::tr!("management.cloud_backup"),
+                Page::Cloud,
+            ),
         ];
         let navigation = gpui_kit::component::tab::TabBar::new("management-tabs")
             .underline()
@@ -273,9 +285,14 @@ impl Render for ManagementView {
             Page::Local => self.targets_view(false, window, cx).into_any_element(),
             Page::Cloud => self.targets_view(true, window, cx).into_any_element(),
         };
-        self.surface("备份与恢复", false, window, cx)
-            .child(navigation)
-            .child(page)
+        self.surface(
+            anynote_core::tr!("workspace.backup_and_restore"),
+            false,
+            window,
+            cx,
+        )
+        .child(navigation)
+        .child(page)
     }
 }
 

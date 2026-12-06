@@ -23,7 +23,9 @@ impl PdfServer {
     pub fn open(client: BackendClient, scope: AssetScope) -> Result<Self, String> {
         let reader = ResourceReader::open(client, scope)?;
         let length = reader.length();
-        Self::start(reader, length).map_err(|_| "无法启动 PDF 本机预览，请重试或导出文件".into())
+        Self::start(reader, length).map_err(|_| {
+            anynote_core::tr!("pdf.could_not_start_pdf_preview_try_again_or_export").into()
+        })
     }
     fn start(reader: impl Read + Seek + Send + 'static, length: u64) -> io::Result<Self> {
         let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))?;

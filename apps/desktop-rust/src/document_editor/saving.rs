@@ -349,19 +349,29 @@ impl DocumentEditor {
                     };
                     let (hash, bytes) = service::read(&client, &scope, &cancel).await?;
                     if &hash != expected_hash {
-                        return Err("图片内容已变化，当前草稿已保留".to_string());
+                        return Err(anynote_core::tr!(
+                            "document_editor.the_image_changed_your_draft_is_preserved"
+                        )
+                        .to_string());
                     }
                     total += bytes.len();
                     if total > 100 * 1024 * 1024 || staged.len() >= 32 {
-                        return Err("草稿图片超过单次复制预算，当前草稿已保留".to_string());
+                        return Err(anynote_core::tr!(
+                            "document_editor.draft_images_exceed_the_copy_limit_your_draft_is"
+                        )
+                        .to_string());
                     }
                     staged.insert(*resource, ("image".into(), std::sync::Arc::new(bytes)));
                 }
                 let Reply::Document(snapshot) = request(&client, Command::CreateDocument)
                     .await
-                    .map_err(|_| "无法创建草稿副本".to_string())?
+                    .map_err(|_| {
+                        anynote_core::tr!("document_editor.could_not_create_draft_copy").to_string()
+                    })?
                 else {
-                    return Err("草稿副本响应无效".into());
+                    return Err(
+                        anynote_core::tr!("document_editor.invalid_draft_copy_response").into(),
+                    );
                 };
                 let inputs = staged.clone();
                 let hashes = cx
@@ -467,7 +477,12 @@ impl DocumentEditor {
         if (self.is_composing() || self.title_is_composing(window, cx))
             && !window.finish_composition()
         {
-            self.error = Some("请先完成当前输入，再关闭笔记".into());
+            self.error = Some(
+                anynote_core::tr!(
+                    "document_editor.finish_the_current_input_before_closing_the_note"
+                )
+                .into(),
+            );
             cx.notify();
         }
     }
@@ -757,55 +772,69 @@ impl DocumentEditor {
                     .child(save.label()),
             )
             .child(
-                icon_button("save-document", IconName::Save, "保存")
-                    .disabled(self.saving)
-                    .on_click(cx.listener(|this, _, window, cx| this.retry_save(window, cx))),
+                icon_button(
+                    "save-document",
+                    IconName::Save,
+                    anynote_core::tr!("document_editor.save"),
+                )
+                .disabled(self.saving)
+                .on_click(cx.listener(|this, _, window, cx| this.retry_save(window, cx))),
             )
             .when(save.dirty(), |bar| {
                 bar.child(
-                    icon_button("copy-draft", IconName::Copy, "复制草稿").on_click(cx.listener(
-                        |this, _, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                this.source().to_owned(),
-                            ))
-                        },
-                    )),
+                    icon_button(
+                        "copy-draft",
+                        IconName::Copy,
+                        anynote_core::tr!("document_editor.copy_draft"),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(this.source().to_owned()))
+                    })),
                 )
             })
             .when(save.remote.is_some(), |bar| {
                 bar.child(
-                    icon_button("save-conflict-copy", IconName::SaveAll, "另存草稿")
-                        .disabled(self.saving)
-                        .on_click(cx.listener(|this, _, window, cx| this.save_copy(window, cx))),
+                    icon_button(
+                        "save-conflict-copy",
+                        IconName::SaveAll,
+                        anynote_core::tr!("document_editor.save_draft_as"),
+                    )
+                    .disabled(self.saving)
+                    .on_click(cx.listener(|this, _, window, cx| this.save_copy(window, cx))),
                 )
             })
             .when(save.remote.is_some(), |bar| {
                 bar.child(
-                    icon_button("compare-remote", IconName::FileDiff, "查看已保存版本").on_click(
-                        cx.listener(|this, _, window, cx| {
-                            let Some(remote) =
-                                this.state.save.as_ref().and_then(|s| s.remote.clone())
-                            else {
-                                return;
-                            };
-                            let text = cx.new(|cx| {
-                                EditorState::new(window, cx)
-                                    .default_value(remote.content().body().to_owned())
-                                    .language("markdown")
-                            });
-                            window.open_dialog(cx, move |dialog, _, _| {
-                                dialog
-                                    .title("已保存版本（当前草稿保留）")
-                                    .child(SourceEditor::new(&text).readonly(true).h_64())
-                                    .footer(
-                                        DialogFooter::new()
-                                            .child(DialogClose::new().trigger(|b| {
-                                                b.focus_ring(false).label("返回草稿")
-                                            })),
-                                    )
-                            });
-                        }),
-                    ),
+                    icon_button(
+                        "compare-remote",
+                        IconName::FileDiff,
+                        anynote_core::tr!("document_editor.view_saved_version"),
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let Some(remote) = this.state.save.as_ref().and_then(|s| s.remote.clone())
+                        else {
+                            return;
+                        };
+                        let text = cx.new(|cx| {
+                            EditorState::new(window, cx)
+                                .default_value(remote.content().body().to_owned())
+                                .language("markdown")
+                        });
+                        window.open_dialog(cx, move |dialog, _, _| {
+                            dialog
+                                .title(anynote_core::tr!(
+                                    "document_editor.saved_version_draft_preserved"
+                                ))
+                                .child(SourceEditor::new(&text).readonly(true).h_64())
+                                .footer(DialogFooter::new().child(DialogClose::new().trigger(
+                                    |b| {
+                                        b.focus_ring(false).label(anynote_core::tr!(
+                                            "document_editor.return_to_draft"
+                                        ))
+                                    },
+                                )))
+                        });
+                    })),
                 )
             })
             .into_any_element()

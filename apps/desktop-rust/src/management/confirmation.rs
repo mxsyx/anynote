@@ -31,7 +31,10 @@ impl Confirmation {
             jobs.iter()
                 .find(|job| Some(job.task().id()) == selected)
                 .map(|job| {
-                    let mut lines = vec![("预览结果".into(), job.report().summary().into())];
+                    let mut lines = vec![(
+                        anynote_core::tr!("management.preview").into(),
+                        job.report().summary().into(),
+                    )];
                     lines.extend_from_slice(job.report().lines());
                     lines
                 })
@@ -39,15 +42,15 @@ impl Confirmation {
         };
         Self {
             title: if restore {
-                "恢复为新笔记本".into()
+                anynote_core::tr!("management.restore_as_new_notebooks").into()
             } else {
                 operation.title().into()
             },
             description: match &operation {
                 Operation::CleanupApply { .. } => {
-                    "将本次预览中的旧快照移入隔离区。隔离后仍可恢复，永久删除需另行确认。".into()
+                    anynote_core::tr!("management.move_the_previewed_snapshots_to_quarantine_they_can_still").into()
                 }
-                Operation::CleanupPurge { .. } => "永久删除本次隔离区中的快照，无法撤销。".into(),
+                Operation::CleanupPurge { .. } => anynote_core::tr!("management.permanently_delete_these_quarantined_snapshots_this_cannot_be_undone").into(),
                 _ => operation.confirmation().unwrap_or_default(),
             },
             backup: jobs
@@ -137,7 +140,9 @@ impl ManagementView {
         if confirmation.needs_check {
             body = body.child(
                 Checkbox::new("management-confirm-check")
-                    .label("我已核对操作范围和后果")
+                    .label(anynote_core::tr!(
+                        "management.i_have_checked_the_scope_and_consequences"
+                    ))
                     .checked(confirmation.checked)
                     .on_click(cx.listener(|this, checked, _, cx| {
                         if let Some(confirmation) = &mut this.confirmation {
@@ -149,9 +154,9 @@ impl ManagementView {
         }
         let button = Button::new("management-confirm-submit")
             .label(if restore {
-                "开始恢复"
+                anynote_core::tr!("management.start_restore")
             } else {
-                "确认执行"
+                anynote_core::tr!("management.confirm")
             })
             .disabled(!enabled)
             .on_click(cx.listener(|this, _, window, cx| this.submit_surface(window, cx)));
@@ -175,7 +180,7 @@ impl ManagementView {
                     .border_color(cx.theme().border)
                     .child(
                         Button::new("management-confirm-cancel")
-                            .label("取消")
+                            .label(anynote_core::tr!("shell.cancel"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.back(window, cx);
                             })),

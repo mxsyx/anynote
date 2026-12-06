@@ -121,7 +121,7 @@ impl BoardSession {
             .map(|s| s.client().clone())
         else {
             this.loading = false;
-            this.error = Some("白板服务不可用".into());
+            this.error = Some(anynote_core::tr!("board.whiteboard_service_unavailable").into());
             return this;
         };
         let (base, block, cancel) = (this.base.clone(), this.block.clone(), this.cancel.clone());
@@ -157,7 +157,10 @@ impl BoardSession {
     }
     pub fn close(&mut self, cx: &mut Context<Self>) {
         if self.is_saving() {
-            self.error = Some("白板保存尚未确认，请重试后再关闭".into());
+            self.error = Some(
+                anynote_core::tr!("board.whiteboard_save_not_confirmed_retry_before_closing")
+                    .into(),
+            );
             cx.notify();
             return;
         }
@@ -242,7 +245,7 @@ impl BoardSession {
             serde_json::to_vec(&capture.scene).map_err(|e| e.to_string())
         };
         let Ok(bytes) = bytes else {
-            self.error = Some("无法导出白板".into());
+            self.error = Some(anynote_core::tr!("board.could_not_export_whiteboard").into());
             if let Some(board) = &self.board {
                 board.read(cx).resume(cx);
             }
@@ -262,8 +265,8 @@ impl BoardSession {
             let result = async {
                 let path = prompt
                     .await
-                    .map_err(|_| "无法打开导出对话框")?
-                    .map_err(|_| "无法选择导出位置")?;
+                    .map_err(|_| anynote_core::tr!("pdf.could_not_open_export_dialog"))?
+                    .map_err(|_| anynote_core::tr!("pdf.could_not_select_export_location"))?;
                 if let Some(path) = path {
                     cx.background_spawn(async move {
                         crate::asset_writer::export(&path, &bytes, &cancel)
@@ -312,7 +315,7 @@ impl BoardSession {
         }
         let reconnecting = !client.is_connected();
         if reconnecting && !BackendSession::begin_reconnect(cx) {
-            self.error = Some("正在重新连接，请稍后重试".into());
+            self.error = Some(anynote_core::tr!("board.reconnecting_try_again_shortly").into());
             if self.pending.is_none() {
                 self.frozen = None;
                 board.read(cx).resume(cx);
@@ -342,28 +345,35 @@ impl BoardSession {
                     connected = false;
                 }
             }
-            let prepared = match pending {
-                Some(p) => Ok(p),
-                None => {
-                    cx.background_spawn(async move {
-                        let capture = capture.ok_or("白板快照缺失")?;
-                        let scene =
-                            Scene::from_json(capture.scene.clone()).map_err(|e| e.to_string())?;
-                        let preview =
-                            decode_data_url(capture.preview.as_deref().ok_or("白板预览缺失")?)?;
-                        let meta = codec::inspect(&preview)?;
-                        if meta.mime != "image/png"
-                            || preview.len() > 8 * 1024 * 1024
-                            || meta.width > 1280
-                            || meta.height > 1280
-                        {
-                            return Err("白板预览格式或尺寸无效".into());
-                        }
-                        prepare(base, block, &scene, &original, preview)
-                    })
-                    .await
-                }
-            };
+            let prepared =
+                match pending {
+                    Some(p) => Ok(p),
+                    None => {
+                        cx.background_spawn(async move {
+                            let capture = capture
+                                .ok_or(anynote_core::tr!("board.whiteboard_snapshot_missing"))?;
+                            let scene = Scene::from_json(capture.scene.clone())
+                                .map_err(|e| e.to_string())?;
+                            let preview =
+                                decode_data_url(capture.preview.as_deref().ok_or(
+                                    anynote_core::tr!("board.whiteboard_preview_missing"),
+                                )?)?;
+                            let meta = codec::inspect(&preview)?;
+                            if meta.mime != "image/png"
+                                || preview.len() > 8 * 1024 * 1024
+                                || meta.width > 1280
+                                || meta.height > 1280
+                            {
+                                return Err(anynote_core::tr!(
+                                    "board.invalid_whiteboard_preview_format_or_size"
+                                )
+                                .into());
+                            }
+                            prepare(base, block, &scene, &original, preview)
+                        })
+                        .await
+                    }
+                };
             let (result, pending) = match prepared {
                 Err(e) => (Err((e, false)), None),
                 Ok(p) => {
@@ -371,7 +381,10 @@ impl BoardSession {
                         submit(&client, &p).await
                     } else {
                         Err(SaveFailure::Uncertain(
-                            "无法重新连接，白板草稿已保留".into(),
+                            anynote_core::tr!(
+                                "board.could_not_reconnect_whiteboard_draft_preserved"
+                            )
+                            .into(),
                         ))
                     };
                     let result = result.map_err(|error| error.retained(was_uncertain));
@@ -425,15 +438,15 @@ impl Render for BoardSession {
                     .items_center()
                     .gap_2()
                     .p_3()
-                    .child(div().flex_1().child("白板"))
+                    .child(div().flex_1().child(anynote_core::tr!("document_editor.whiteboard")))
                     .children(
                         [
                             (
                                 CapturePurpose::ExportScene,
                                 "board-export-scene",
-                                "导出场景",
+                                anynote_core::tr!("board.export_scene"),
                             ),
-                            (CapturePurpose::ExportPng, "board-export-png", "导出 PNG"),
+                            (CapturePurpose::ExportPng, "board-export-png", anynote_core::tr!("board.export_png")),
                         ]
                         .map(|(purpose, id, label)| {
                             Button::new(id)
@@ -454,7 +467,7 @@ impl Render for BoardSession {
                     .child(
                         Button::new("board-session-copy")
                             .focus_ring(false)
-                            .label("复制场景")
+                            .label(anynote_core::tr!("board.copy_scene"))
                             .disabled(
                                 self.board.as_ref().is_none_or(|b| b.read(cx).is_loading())
                                     || self.saving
@@ -469,7 +482,7 @@ impl Render for BoardSession {
                     .child(
                         Button::new("board-session-cancel")
                             .focus_ring(false)
-                            .label("取消")
+                            .label(anynote_core::tr!("shell.cancel"))
                             .disabled(self.is_saving())
                             .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
                     )
@@ -478,9 +491,9 @@ impl Render for BoardSession {
                             .focus_ring(false)
                             .primary()
                             .label(if self.pending.is_some() {
-                                "重试保存"
+                                anynote_core::tr!("workspace.retry_save")
                             } else {
-                                "保存白板"
+                                anynote_core::tr!("board.save_whiteboard")
                             })
                             .disabled(
                                 self.loading
@@ -501,11 +514,11 @@ impl Render for BoardSession {
                         .flex_1()
                         .p_4()
                         .child(if self.loading {
-                            "正在打开白板"
+                            anynote_core::tr!("board.opening_whiteboard")
                         } else if self.saving {
-                            "正在保存白板"
+                            anynote_core::tr!("board.saving_whiteboard")
                         } else {
-                            "草稿已保留。重试会核对保存结果，不会覆盖更新的笔记。"
+                            anynote_core::tr!("board.draft_preserved_retry_checks_the_save_result_without_overwriting")
                         })
                         .into_any_element()
                 } else if let Some(board) = &self.board {
@@ -539,28 +552,36 @@ async fn load(
     };
     let (_, bytes) = service::read(client, &scope(resource), cancel).await?;
     if bytes.len() > MAX_SCENE_BYTES {
-        return Err("白板场景超过 2 MiB".into());
+        return Err(anynote_core::tr!("board.whiteboard_scene_exceeds_2_mib").into());
     }
-    let mut json: Value = serde_json::from_slice(&bytes).map_err(|_| "白板场景无效")?;
+    let mut json: Value = serde_json::from_slice(&bytes)
+        .map_err(|_| anynote_core::tr!("board.invalid_whiteboard_scene"))?;
     let mut total = 0;
     if let Some(files) = json.get_mut("files").and_then(Value::as_object_mut) {
         if files.len() > 128 {
-            return Err("白板嵌图数量超过上限".into());
+            return Err(anynote_core::tr!("board.too_many_embedded_whiteboard_images").into());
         }
         for file in files.values_mut() {
             let id = file
                 .get("resourceId")
                 .and_then(Value::as_str)
-                .ok_or("白板嵌图引用缺失")?;
+                .ok_or(anynote_core::tr!(
+                    "board.embedded_whiteboard_image_reference_missing"
+                ))?;
             let (_, bytes) = service::read(
                 client,
-                &scope(Uuid::parse_str(id).map_err(|_| "白板资源 ID 无效")?),
+                &scope(
+                    Uuid::parse_str(id)
+                        .map_err(|_| anynote_core::tr!("board.invalid_whiteboard_resource_id"))?,
+                ),
                 cancel,
             )
             .await?;
             total += bytes.len();
             if total > 100 * 1024 * 1024 {
-                return Err("白板嵌图超过 100 MiB".into());
+                return Err(
+                    anynote_core::tr!("board.embedded_whiteboard_images_exceed_100_mib").into(),
+                );
             }
             let mime = codec::inspect(&bytes)?.mime;
             file["dataURL"] =
@@ -581,7 +602,7 @@ fn prepare(
     let mut total = 0;
     if let Some(files) = json.get_mut("files").and_then(Value::as_object_mut) {
         if files.len() > 128 {
-            return Err("白板嵌图数量超过上限".into());
+            return Err(anynote_core::tr!("board.too_many_embedded_whiteboard_images").into());
         }
         for (id, file) in files {
             let old = original.field("files").and_then(|f| f.get(id));
@@ -601,11 +622,14 @@ fn prepare(
                 let bytes = decode_data_url(
                     file.get("dataURL")
                         .and_then(Value::as_str)
-                        .ok_or("嵌图尚未加载")?,
+                        .ok_or(anynote_core::tr!("board.embedded_image_not_loaded"))?,
                 )?;
                 total += bytes.len();
                 if total > 100 * 1024 * 1024 || uploads.len() >= 30 {
-                    return Err("本次白板新增嵌图超过 30 张或 100 MiB".into());
+                    return Err(anynote_core::tr!(
+                        "board.new_embedded_images_exceed_30_images_or_100_mib"
+                    )
+                    .into());
                 }
                 codec::inspect(&bytes)?;
                 let resource = Uuid::new_v4();
@@ -613,16 +637,16 @@ fn prepare(
                 uploads.push((resource, Arc::new(bytes)));
             }
             file.as_object_mut()
-                .ok_or("嵌图格式无效")?
+                .ok_or(anynote_core::tr!("board.invalid_embedded_image_format"))?
                 .remove("dataURL");
         }
     }
     let serialized = serde_json::to_string(&json).map_err(|e| e.to_string())?;
     if serialized.len() > MAX_SCENE_BYTES {
-        return Err("白板场景超过 2 MiB".into());
+        return Err(anynote_core::tr!("board.whiteboard_scene_exceeds_2_mib").into());
     }
     if total + preview.len() > 100 * 1024 * 1024 {
-        return Err("白板资源超过 100 MiB".into());
+        return Err(anynote_core::tr!("board.whiteboard_resources_exceed_100_mib").into());
     }
     let preview_id = Uuid::new_v4();
     let request = BoardSave::new(
@@ -675,9 +699,9 @@ async fn submit(
             ErrorCode::Timeout | ErrorCode::Disconnected | ErrorCode::ShuttingDown
         );
         let message = if e.code() == ErrorCode::Conflict {
-            "笔记已被更新，白板草稿已保留。可复制场景或取消后重新打开。"
+            anynote_core::tr!("board.the_note_changed_whiteboard_draft_preserved_copy_the_scene")
         } else {
-            "白板保存失败，草稿已保留。"
+            anynote_core::tr!("board.whiteboard_save_failed_draft_preserved")
         };
         if uncertain {
             SaveFailure::Uncertain(message.into())
@@ -686,7 +710,9 @@ async fn submit(
         }
     })?;
     let crate::backend_client::Response::Reply(reply) = response else {
-        return Err(SaveFailure::Uncertain("白板保存响应无效".into()));
+        return Err(SaveFailure::Uncertain(
+            anynote_core::tr!("board.invalid_whiteboard_save_response").into(),
+        ));
     };
     match reply {
         Reply::Document(snapshot)
@@ -697,20 +723,24 @@ async fn submit(
             Ok(snapshot)
         }
         _ => Err(SaveFailure::Uncertain(
-            "白板保存响应无效，草稿已保留".into(),
+            anynote_core::tr!("board.invalid_whiteboard_save_response_draft_preserved").into(),
         )),
     }
 }
 
 fn decode_data_url(url: &str) -> Result<Vec<u8>, String> {
     if url.len() > 72 * 1024 * 1024 {
-        return Err("嵌图过大".into());
+        return Err(anynote_core::tr!("board.embedded_image_too_large").into());
     }
-    let (header, data) = url.split_once(',').ok_or("嵌图编码无效")?;
+    let (header, data) = url
+        .split_once(',')
+        .ok_or(anynote_core::tr!("board.invalid_embedded_image_encoding"))?;
     if !header.starts_with("data:image/") || !header.ends_with(";base64") {
-        return Err("嵌图编码无效".into());
+        return Err(anynote_core::tr!("board.invalid_embedded_image_encoding").into());
     }
-    STANDARD.decode(data).map_err(|_| "嵌图编码无效".into())
+    STANDARD
+        .decode(data)
+        .map_err(|_| anynote_core::tr!("board.invalid_embedded_image_encoding").into())
 }
 
 #[cfg(test)]

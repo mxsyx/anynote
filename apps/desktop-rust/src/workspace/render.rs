@@ -129,7 +129,7 @@ impl Workspace {
         let current = books.iter().find(|book| Some(book.id) == active);
         let title = current
             .map(|book| book.title.clone())
-            .unwrap_or_else(|| "笔记本".into());
+            .unwrap_or_else(|| anynote_core::tr!("workspace.notebook").into());
         Button::new("workspace-notebooks")
             .track_focus(&self.notebook_focus)
             .ghost()
@@ -140,8 +140,15 @@ impl Workspace {
                 current.map_or("", |book| book.color.as_str()),
                 cx,
             ))
-            .accessibility_label(format!("切换笔记本：{title}"))
-            .tooltip_with_action("切换笔记本", &SwitchNotebook, Some("AnyNoteWorkspace"))
+            .accessibility_label(anynote_core::tr!(
+                "workspace.switch_notebook_298",
+                title = title
+            ))
+            .tooltip_with_action(
+                anynote_core::tr!("workspace.switch_notebook"),
+                &SwitchNotebook,
+                Some("AnyNoteWorkspace"),
+            )
             .w_full()
             .min_w_0()
             .child(
@@ -166,9 +173,9 @@ impl Workspace {
                     let owner = owner.clone();
                     let id = book.id;
                     let label = if book.unavailable {
-                        format!("{} · 不可用", book.title)
+                        anynote_core::tr!("workspace.unavailable", book.title)
                     } else if book.external {
-                        format!("{} · 外部", book.title)
+                        anynote_core::tr!("workspace.external", book.title)
                     } else {
                         book.title.clone()
                     };
@@ -185,19 +192,19 @@ impl Workspace {
                 menu = menu
                     .separator()
                     .item(
-                        Self::notebook_menu_item("新建笔记本")
+                        Self::notebook_menu_item(anynote_core::tr!("workspace.new_notebook"))
                             .icon(IconName::Plus)
                             .action(Box::new(NewBook)),
                     )
                     .item(
-                        Self::notebook_menu_item("打开笔记本")
+                        Self::notebook_menu_item(anynote_core::tr!("workspace.open_notebook"))
                             .icon(IconName::FolderOpen)
                             .action(Box::new(OpenBook)),
                     );
                 if active.is_some() {
                     let rename = owner.clone();
                     menu = menu.separator().item(
-                        Self::notebook_menu_item("笔记本设置")
+                        Self::notebook_menu_item(anynote_core::tr!("workspace.notebook_settings"))
                             .icon(IconName::Settings)
                             .on_click(move |_, window, cx| {
                                 let _ = rename.update(cx, |this, cx| this.edit_book(window, cx));
@@ -205,34 +212,38 @@ impl Workspace {
                     );
                     let delete = owner.clone();
                     menu = menu.separator().item(
-                        Self::notebook_menu_item("删除笔记本")
-                            .icon(
-                                gpui_kit::component::Icon::new(IconName::Trash)
-                                    .text_color(cx.theme().danger),
-                            )
-                            .disabled(
-                                books
-                                    .iter()
-                                    .find(|book| Some(book.id) == active)
-                                    .is_none_or(|book| book.unavailable),
-                            )
-                            .on_click(move |_, window, cx| {
-                                let _ = delete
-                                    .update(cx, |this, cx| this.delete_book_dialog(window, cx));
-                            }),
+                        Self::notebook_menu_item(anynote_core::tr!(
+                            "workspace.delete_notebook_301"
+                        ))
+                        .icon(
+                            gpui_kit::component::Icon::new(IconName::Trash)
+                                .text_color(cx.theme().danger),
+                        )
+                        .disabled(
+                            books
+                                .iter()
+                                .find(|book| Some(book.id) == active)
+                                .is_none_or(|book| book.unavailable),
+                        )
+                        .on_click(move |_, window, cx| {
+                            let _ =
+                                delete.update(cx, |this, cx| this.delete_book_dialog(window, cx));
+                        }),
                     );
                 }
                 for book in books.iter().filter(|book| book.external) {
                     let detach = owner.clone();
                     let id = book.id;
                     menu = menu.item(
-                        Self::notebook_menu_item(format!("取消登记“{}”", book.title)).on_click(
-                            move |_, window, cx| {
-                                let _ = detach.update(cx, |this, cx| {
-                                    this.mutate(WorkspaceCommand::Detach { book: id }, window, cx);
-                                });
-                            },
-                        ),
+                        Self::notebook_menu_item(anynote_core::tr!(
+                            "workspace.unregister",
+                            book.title
+                        ))
+                        .on_click(move |_, window, cx| {
+                            let _ = detach.update(cx, |this, cx| {
+                                this.mutate(WorkspaceCommand::Detach { book: id }, window, cx);
+                            });
+                        }),
                     );
                 }
                 menu
@@ -242,9 +253,9 @@ impl Workspace {
 
     fn sidebar_toggle(&self, cx: &mut Context<Self>) -> Button {
         let label = if self.sidebar_visible {
-            "隐藏侧栏"
+            anynote_core::tr!("workspace.hide_sidebar")
         } else {
-            "显示侧栏"
+            anynote_core::tr!("workspace.show_sidebar")
         };
         Button::new("workspace-sidebar")
             .track_focus(&self.sidebar_focus)
@@ -307,7 +318,7 @@ impl Workspace {
                                     .text_xs()
                                     .font_weight(FontWeight::NORMAL)
                                     .text_color(cx.theme().muted_foreground)
-                                    .child("搜索笔记"),
+                                    .child(anynote_core::tr!("workspace.search_notes")),
                             )
                             .child(
                                 div()
@@ -322,8 +333,12 @@ impl Workspace {
                                     ),
                             )
                     })
-                    .accessibility_label("搜索笔记")
-                    .tooltip_with_action("搜索笔记", &SearchNotes, None)
+                    .accessibility_label(anynote_core::tr!("workspace.search_notes"))
+                    .tooltip_with_action(
+                        anynote_core::tr!("workspace.search_notes"),
+                        &SearchNotes,
+                        None,
+                    )
                     .selected(self.show_search)
                     .on_click(cx.listener(|this, _, window, cx| {
                         this.open_search(window, cx);
@@ -353,14 +368,14 @@ impl Workspace {
                                 .size(rems(14. / 16.)),
                             )
                             .accessibility_label(if cx.theme().is_dark() {
-                                "切换浅色模式"
+                                anynote_core::tr!("workspace.switch_to_light_mode")
                             } else {
-                                "切换深色模式"
+                                anynote_core::tr!("workspace.switch_to_dark_mode")
                             })
                             .tooltip(if cx.theme().is_dark() {
-                                "切换浅色模式"
+                                anynote_core::tr!("workspace.switch_to_light_mode")
                             } else {
-                                "切换深色模式"
+                                anynote_core::tr!("workspace.switch_to_dark_mode")
                             })
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.preferences.theme = if cx.theme().is_dark() {
@@ -381,9 +396,9 @@ impl Workspace {
                             .p_0()
                             .ghost()
                             .child(Icon::new(IconName::Cloud).size(rems(18. / 16.)))
-                            .accessibility_label("备份与恢复")
+                            .accessibility_label(anynote_core::tr!("workspace.backup_and_restore"))
                             .tooltip_with_action(
-                                "备份与恢复",
+                                anynote_core::tr!("workspace.backup_and_restore"),
                                 &crate::management::OpenManagement,
                                 None,
                             )
@@ -400,8 +415,12 @@ impl Workspace {
                             .p_0()
                             .ghost()
                             .child(Icon::new(IconName::Settings).size(rems(18. / 16.)))
-                            .accessibility_label("设置")
-                            .tooltip_with_action("设置", &Settings, None)
+                            .accessibility_label(anynote_core::tr!("workspace.settings"))
+                            .tooltip_with_action(
+                                anynote_core::tr!("workspace.settings"),
+                                &Settings,
+                                None,
+                            )
                             .on_click(cx.listener(|this, _, window, cx| this.settings(window, cx))),
                     ),
             )
@@ -413,16 +432,20 @@ impl Workspace {
             .header(
                 EmptyHeader::new()
                     .title(EmptyTitle::new().text_xl().child(if self.busy {
-                        "正在打开笔记本"
+                        anynote_core::tr!("workspace.opening_notebook")
                     } else if self.books.is_empty() {
-                        "开始记录"
+                        anynote_core::tr!("workspace.start_writing")
                     } else {
-                        "笔记本暂时无法访问"
+                        anynote_core::tr!("workspace.notebook_unavailable")
                     }))
                     .description(EmptyDescription::new().child(if self.books.is_empty() {
-                        "新建笔记本，或打开已有的笔记本目录。"
+                        anynote_core::tr!(
+                            "workspace.create_a_notebook_or_open_an_existing_notebook_directory"
+                        )
                     } else {
-                        "连接笔记本所在磁盘后刷新，或从顶部打开其他笔记本。"
+                        anynote_core::tr!(
+                            "workspace.connect_the_notebook_s_disk_and_refresh_or_open"
+                        )
                     })),
             )
             .content(
@@ -435,7 +458,7 @@ impl Workspace {
                         .child(
                             Button::new("workspace-create-book")
                                 .focus_ring(false)
-                                .label("新建笔记本")
+                                .label(anynote_core::tr!("workspace.new_notebook"))
                                 .disabled(self.busy)
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.create_book(window, cx)),
@@ -444,7 +467,7 @@ impl Workspace {
                         .child(
                             Button::new("workspace-attach")
                                 .focus_ring(false)
-                                .label("打开笔记本")
+                                .label(anynote_core::tr!("workspace.open_notebook"))
                                 .disabled(self.busy)
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.pick(true, window, cx)),
@@ -461,7 +484,7 @@ impl Workspace {
         if snapshot.primary_pdf().is_none() && snapshot.primary_image().is_none() {
             return div().into_any_element();
         }
-        let label = "打开阅读器";
+        let label = anynote_core::tr!("workspace.open_reader");
         div()
             .flex()
             .items_center()
@@ -508,7 +531,7 @@ impl Workspace {
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(cx.theme().muted_foreground)
-                            .child("笔记本目录"),
+                            .child(anynote_core::tr!("workspace.notebook_contents")),
                     )
                     .child(
                         Button::new("workspace-new-folder")
@@ -518,8 +541,12 @@ impl Workspace {
                             .p_0()
                             .ghost()
                             .child(Icon::new(IconName::FolderPlus).size(rems(14. / 16.)))
-                            .accessibility_label("新建目录")
-                            .tooltip_with_action("新建目录", &NewFolder, Some("AnyNoteWorkspace"))
+                            .accessibility_label(anynote_core::tr!("workspace.new_folder"))
+                            .tooltip_with_action(
+                                anynote_core::tr!("workspace.new_folder"),
+                                &NewFolder,
+                                Some("AnyNoteWorkspace"),
+                            )
                             .disabled(self.busy)
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.create_folder(window, cx)),
@@ -533,8 +560,12 @@ impl Workspace {
                             .p_0()
                             .ghost()
                             .child(Icon::new(IconName::Plus).size(rems(14. / 16.)))
-                            .accessibility_label("新建笔记")
-                            .tooltip_with_action("新建笔记", &NewNote, None)
+                            .accessibility_label(anynote_core::tr!("shell.new_note"))
+                            .tooltip_with_action(
+                                anynote_core::tr!("shell.new_note"),
+                                &NewNote,
+                                None,
+                            )
                             .disabled(self.busy)
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.create_note(window, cx)),
@@ -629,7 +660,7 @@ impl Workspace {
                                         Input::new(&input)
                                             .id("workspace-rename")
                                             .disabled(saving)
-                                            .aria_label("重命名")
+                                            .aria_label(anynote_core::tr!("workspace.rename"))
                                             .small()
                                             .h_6()
                                             .focus_ring(false),
@@ -797,7 +828,7 @@ impl Workspace {
                 let owner_create = owner.clone();
                 let parent = node.id.note();
                 menu = menu.item(
-                    PopupMenuItem::new("新建笔记")
+                    PopupMenuItem::new(anynote_core::tr!("shell.new_note"))
                         .action(Box::new(NewNote))
                         .on_click(move |_, window, cx| {
                             let _ = owner_create.update(cx, |this, cx| {
@@ -809,7 +840,7 @@ impl Workspace {
             let owner_rename = owner.clone();
             let rename_id = node.id.clone();
             menu = menu.item(
-                PopupMenuItem::new("重命名")
+                PopupMenuItem::new(anynote_core::tr!("workspace.rename"))
                     .action(Box::new(RenameSelected))
                     .on_click(move |_, window, cx| {
                         let _ = owner_rename.update(cx, |this, cx| {
@@ -822,9 +853,9 @@ impl Workspace {
             let owner_trash = owner.clone();
             menu = menu.item(
                 PopupMenuItem::new(if restore {
-                    "从回收站恢复"
+                    anynote_core::tr!("workspace.restore_from_trash")
                 } else {
-                    "移入回收站"
+                    anynote_core::tr!("workspace.move_to_trash")
                 })
                 .when(!restore, |item| item.action(Box::new(TrashSelected)))
                 .on_click(move |_, window, cx| {
@@ -836,11 +867,13 @@ impl Workspace {
             let owner_move = owner.clone();
             let node = node.clone();
             menu = menu.item(
-                PopupMenuItem::new("移动到笔记本").on_click(move |_, window, cx| {
-                    let _ = owner_move.update(cx, |this, cx| {
-                        this.transfer_dialog(node.clone(), window, cx)
-                    });
-                }),
+                PopupMenuItem::new(anynote_core::tr!("workspace.move_to_notebook")).on_click(
+                    move |_, window, cx| {
+                        let _ = owner_move.update(cx, |this, cx| {
+                            this.transfer_dialog(node.clone(), window, cx)
+                        });
+                    },
+                ),
             );
         }
 
@@ -858,7 +891,9 @@ impl Workspace {
         window.open_dialog(cx, move |dialog, _, _| {
             let mut content = div().flex().flex_col().gap_2();
             if books.is_empty() {
-                content = content.child("先创建或打开另一个笔记本");
+                content = content.child(anynote_core::tr!(
+                    "workspace.create_or_open_another_notebook_first"
+                ));
             }
             for book in &books {
                 let owner = owner.clone();
@@ -887,7 +922,9 @@ impl Workspace {
                         }),
                 );
             }
-            dialog.title("移动到笔记本").child(content)
+            dialog
+                .title(anynote_core::tr!("workspace.move_to_notebook"))
+                .child(content)
         });
     }
     fn reading(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
@@ -942,12 +979,12 @@ impl Workspace {
                                     IconName::Expand
                                 }))
                                 .accessibility_label(if self.focus_mode {
-                                    "退出专注模式"
+                                    anynote_core::tr!("workspace.exit_focus_mode")
                                 } else {
-                                    "专注模式"
+                                    anynote_core::tr!("workspace.focus_mode")
                                 })
                                 .tooltip_with_action(
-                                    "专注模式",
+                                    anynote_core::tr!("workspace.focus_mode"),
                                     &ToggleFocusMode,
                                     Some("AnyNoteWorkspace"),
                                 )
@@ -966,9 +1003,11 @@ impl Workspace {
                                 .p_0()
                                 .ghost()
                                 .child(crate::assets::toolbar_icon(IconName::PanelRight))
-                                .accessibility_label("切换大纲")
+                                .accessibility_label(anynote_core::tr!(
+                                    "workspace.toggle_outline_panel"
+                                ))
                                 .tooltip_with_action(
-                                    "显示 / 隐藏大纲",
+                                    anynote_core::tr!("workspace.toggle_outline"),
                                     &ToggleOutline,
                                     Some("AnyNoteWorkspace"),
                                 )
@@ -1043,7 +1082,7 @@ impl Workspace {
                 .iter()
                 .find(|book| Some(book.id) == self.book)
                 .map(|book| book.title.clone())
-                .unwrap_or_else(|| "笔记本".into());
+                .unwrap_or_else(|| anynote_core::tr!("workspace.notebook").into());
             return div()
                 .id("notebook-content")
                 .size_full()
@@ -1062,7 +1101,7 @@ impl Workspace {
                             EmptyContent::new().child(
                                 Button::new("notebook-new-note")
                                     .icon(IconName::Plus)
-                                    .label("新建笔记")
+                                    .label(anynote_core::tr!("shell.new_note"))
                                     .disabled(self.busy)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.create_note(window, cx)
@@ -1328,7 +1367,7 @@ impl Render for Workspace {
                             view.child(
                                 Button::new("workspace-retry")
                                     .focus_ring(false)
-                                    .label("重试操作")
+                                    .label(anynote_core::tr!("workspace.retry_operation"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         if let Some(command) = this.operation.clone() {
                                             this.mutate(command, window, cx);
@@ -1376,9 +1415,9 @@ pub(super) fn age(timestamp: i64) -> String {
         .as_millis() as i64;
     let minutes = now.saturating_sub(timestamp).max(0) / 60_000;
     match minutes {
-        0 => "刚刚".into(),
-        1..60 => format!("{minutes} 分钟前"),
-        60..1440 => format!("{} 小时前", minutes / 60),
-        _ => format!("{} 天前", minutes / 1440),
+        0 => anynote_core::tr!("workspace.just_now").into(),
+        1..60 => anynote_core::tr!("workspace.min_ago", minutes = minutes),
+        60..1440 => anynote_core::tr!("workspace.hr_ago", minutes / 60),
+        _ => anynote_core::tr!("workspace.d_ago", minutes / 1440),
     }
 }

@@ -282,13 +282,13 @@ pub async fn request(
     use crate::backend_client::Response;
     match client
         .submit(command, Duration::from_secs(30))
-        .map_err(|e| format!("图片服务不可用：{:?}", e.code()))?
+        .map_err(|e| anynote_core::tr!("image.image_service_unavailable", e.code()))?
         .receive()
         .await
-        .map_err(|e| format!("图片操作失败：{:?}", e.code()))?
+        .map_err(|e| anynote_core::tr!("image.image_operation_failed", e.code()))?
     {
         Response::Reply(reply) => Ok(reply),
-        _ => Err("图片服务响应无效".into()),
+        _ => Err(anynote_core::tr!("image.invalid_image_service_response").into()),
     }
 }
 pub async fn read(
@@ -310,15 +310,15 @@ pub async fn read(
     )
     .await?
     else {
-        return Err("图片信息无效".into());
+        return Err(anynote_core::tr!("image.invalid_image_details").into());
     };
     if length > codec::MAX_BYTES as u64 {
-        return Err("图片超过 50 MiB 上限".into());
+        return Err(anynote_core::tr!("image.image_exceeds_50_mib").into());
     }
     let mut bytes = Vec::with_capacity(length as usize);
     while bytes.len() < length as usize {
         if cancel.load(std::sync::atomic::Ordering::Relaxed) {
-            return Err("图片操作已取消".into());
+            return Err(anynote_core::tr!("image.image_operation_cancelled").into());
         }
         let count = (length as usize - bytes.len()).min(MAX_CHUNK_BYTES);
         let Reply::Image(ImageReply::Chunk { bytes: part }) = request(
@@ -331,10 +331,10 @@ pub async fn read(
         )
         .await?
         else {
-            return Err("图片读取失败".into());
+            return Err(anynote_core::tr!("document_editor.could_not_read_image").into());
         };
         if part.len() != count {
-            return Err("图片数据不完整".into());
+            return Err(anynote_core::tr!("image.incomplete_image_data").into());
         }
         bytes.extend(part);
     }

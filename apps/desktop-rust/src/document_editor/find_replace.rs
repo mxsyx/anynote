@@ -87,7 +87,7 @@ impl DocumentEditor {
             self.slash = None;
             self.selection_from_search = true;
         } else {
-            self.error = Some("未找到匹配内容".into());
+            self.error = Some(anynote_core::tr!("document_editor.no_matches_found").into());
             cx.notify();
         }
     }
@@ -151,36 +151,49 @@ impl DocumentEditor {
                             Input::new(&self.search)
                                 .id("find-query")
                                 .small()
-                                .aria_label("查找正文"),
+                                .aria_label(anynote_core::tr!("document_editor.find_in_note")),
                         ),
                     )
                     .child(
-                        icon_button("find-previous", IconName::ChevronUp, "查找上一个")
-                            .tooltip_with_action(
-                                "查找上一个",
-                                &RunCommand::new("findPrevious"),
-                                Some("AnyNoteDocument"),
-                            )
-                            .disabled(disabled)
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.find_previous(window, cx)),
-                            ),
+                        icon_button(
+                            "find-previous",
+                            IconName::ChevronUp,
+                            anynote_core::tr!("document_editor.previous_match"),
+                        )
+                        .tooltip_with_action(
+                            anynote_core::tr!("document_editor.previous_match"),
+                            &RunCommand::new("findPrevious"),
+                            Some("AnyNoteDocument"),
+                        )
+                        .disabled(disabled)
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.find_previous(window, cx)),
+                        ),
                     )
                     .child(
-                        icon_button("find-next", IconName::ChevronDown, "查找下一个")
-                            .tooltip_with_action(
-                                "查找下一个",
-                                &RunCommand::new("findNext"),
-                                Some("AnyNoteDocument"),
-                            )
-                            .disabled(disabled)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                let query = this.search.read(cx).value().to_string();
-                                this.find_text(&query, window, cx);
-                            })),
+                        icon_button(
+                            "find-next",
+                            IconName::ChevronDown,
+                            anynote_core::tr!("document_editor.next_match"),
+                        )
+                        .tooltip_with_action(
+                            anynote_core::tr!("document_editor.next_match"),
+                            &RunCommand::new("findNext"),
+                            Some("AnyNoteDocument"),
+                        )
+                        .disabled(disabled)
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            let query = this.search.read(cx).value().to_string();
+                            this.find_text(&query, window, cx);
+                        })),
                     )
                     .child(
-                        icon_button("close-find", IconName::Close, "关闭查找替换").on_click(
+                        icon_button(
+                            "close-find",
+                            IconName::Close,
+                            anynote_core::tr!("document_editor.close_find_and_replace"),
+                        )
+                        .on_click(
                             cx.listener(|this, _, window, cx| this.toggle_search(window, cx)),
                         ),
                     ),
@@ -195,22 +208,32 @@ impl DocumentEditor {
                             Input::new(&self.replacement)
                                 .id("replace-value")
                                 .small()
-                                .aria_label("替换为"),
+                                .aria_label(anynote_core::tr!("document_editor.replace_with")),
                         ),
                     )
                     .child(
-                        icon_button("replace-next", IconName::Replace, "替换")
-                            .disabled(disabled)
-                            .on_click(cx.listener(|this, _, window, cx| {
+                        icon_button(
+                            "replace-next",
+                            IconName::Replace,
+                            anynote_core::tr!("document_editor.replace"),
+                        )
+                        .disabled(disabled)
+                        .on_click(
+                            cx.listener(|this, _, window, cx| {
                                 this.replace_found(false, window, cx)
-                            })),
+                            }),
+                        ),
                     )
                     .child(
-                        icon_button("replace-all", IconName::ReplaceAll, "全部替换")
-                            .disabled(disabled)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.replace_found(true, window, cx)
-                            })),
+                        icon_button(
+                            "replace-all",
+                            IconName::ReplaceAll,
+                            anynote_core::tr!("document_editor.replace_all"),
+                        )
+                        .disabled(disabled)
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.replace_found(true, window, cx)),
+                        ),
                     ),
             )
             .when(!query.is_empty(), |card| {
@@ -218,7 +241,10 @@ impl DocumentEditor {
                     div()
                         .text_xs()
                         .text_color(cx.theme().muted_foreground)
-                        .child(format!("{matches} 处匹配")),
+                        .child(anynote_core::tr!(
+                            "document_editor.matches",
+                            matches = matches
+                        )),
                 )
             })
             .into_any_element()

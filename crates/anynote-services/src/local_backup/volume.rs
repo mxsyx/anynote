@@ -17,17 +17,17 @@ impl VolumeInfo {
         require(
             !self.remote,
             "UNSUPPORTED_FILESYSTEM",
-            "不支持网络或云盘挂载",
+            anynote_core::tr!("backup.network_and_cloud_drive_mounts_are_not_supported"),
         )?;
         require(
             self.maximum_file_bytes.is_none_or(|n| largest <= n),
             "UNSUPPORTED_FILESYSTEM",
-            "目标单文件大小限制不足",
+            anynote_core::tr!("backup.destination_file_size_limit_is_too_small"),
         )?;
         require(
             self.available_bytes >= needed,
             "NO_SPACE",
-            "备份磁盘空间不足",
+            anynote_core::tr!("backup.not_enough_space_on_backup_disk"),
         )
     }
     pub fn same_volume(&self, other: &Self) -> bool {
@@ -83,14 +83,19 @@ pub fn linux_mountinfo(text: &str, path: &Path, available_bytes: u64) -> Result<
             })
         })
         .max_by_key(|v| v.mount_point.components().count())
-        .ok_or_else(|| Error::new("VOLUME_UNKNOWN", "无法确定目标挂载点"))
+        .ok_or_else(|| {
+            Error::new(
+                "VOLUME_UNKNOWN",
+                anynote_core::tr!("backup.could_not_determine_destination_mount_point"),
+            )
+        })
 }
 #[cfg(unix)]
 #[allow(unsafe_code, clippy::unnecessary_cast)]
 fn free_bytes(path: &Path) -> Result<u64> {
     use std::{ffi::CString, os::unix::ffi::OsStrExt};
     let path = CString::new(path.as_os_str().as_bytes())
-        .map_err(|_| Error::new("PATH_UNSAFE", "路径包含 NUL"))?;
+        .map_err(|_| Error::new("PATH_UNSAFE", anynote_core::tr!("backup.path_contains_nul")))?;
     let mut value = std::mem::MaybeUninit::<libc::statvfs>::uninit();
     // The initialized C string and output storage remain alive for the syscall.
     if unsafe { libc::statvfs(path.as_ptr(), value.as_mut_ptr()) } != 0 {
@@ -128,7 +133,7 @@ fn native(path: &Path) -> Result<VolumeInfo> {
         os::unix::{ffi::OsStrExt, fs::MetadataExt},
     };
     let p = CString::new(path.as_os_str().as_bytes())
-        .map_err(|_| Error::new("PATH_UNSAFE", "路径包含 NUL"))?;
+        .map_err(|_| Error::new("PATH_UNSAFE", anynote_core::tr!("backup.path_contains_nul")))?;
     let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
     if unsafe { libc::statfs(p.as_ptr(), stat.as_mut_ptr()) } != 0 {
         return Err(std::io::Error::last_os_error().into());
@@ -149,8 +154,12 @@ fn native(path: &Path) -> Result<VolumeInfo> {
         fileattr: 0,
         forkattr: 0,
     };
-    let mount_c =
-        CString::new(mount.as_bytes()).map_err(|_| Error::new("PATH_UNSAFE", "挂载点包含 NUL"))?;
+    let mount_c = CString::new(mount.as_bytes()).map_err(|_| {
+        Error::new(
+            "PATH_UNSAFE",
+            anynote_core::tr!("backup.mount_point_contains_nul"),
+        )
+    })?;
     let mut uuid_bytes = [0u8; 20];
     // ATTR_VOL_UUID returns a length-prefixed 16-byte UUID; unsupported filesystems keep the weaker identity.
     let volume_uuid = if unsafe {

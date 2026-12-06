@@ -57,7 +57,7 @@ impl DocumentEditor {
             .child(
                 Input::new(&self.title)
                     .id("document-title-input")
-                    .aria_label("笔记标题")
+                    .aria_label(anynote_core::tr!("document_editor.note_title"))
                     .appearance(false)
                     .p_0()
                     .h_8()

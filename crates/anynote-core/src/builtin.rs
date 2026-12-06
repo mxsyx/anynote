@@ -16,7 +16,7 @@ pub struct NotebookPreferences {
 impl Default for NotebookPreferences {
     fn default() -> Self {
         Self {
-            heading: "阅读目标".into(),
+            heading: tr!("builtin.reading_goal").into(),
             goal: 3,
             enabled: true,
             whiteboard: true,

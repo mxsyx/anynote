@@ -295,8 +295,8 @@ impl ImageView {
             let result = async {
                 let path = prompt
                     .await
-                    .map_err(|_| "无法打开导出对话框")?
-                    .map_err(|_| "无法选择导出位置")?;
+                    .map_err(|_| anynote_core::tr!("pdf.could_not_open_export_dialog"))?
+                    .map_err(|_| anynote_core::tr!("pdf.could_not_select_export_location"))?;
                 let Some(path) = path else {
                     return Ok(());
                 };
@@ -320,28 +320,32 @@ impl ImageView {
         if self.scope != self.current || self.working {
             return;
         }
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("批注内容"));
+        let input = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(anynote_core::tr!("image.annotation_text"))
+        });
         let owner = cx.weak_entity();
         window.open_dialog(cx, move |dialog, _, _| {
             let owner = owner.clone();
             let input = input.clone();
             dialog
-                .title("添加区域批注")
+                .title(anynote_core::tr!("image.add_region_annotation"))
                 .child(
                     Input::new(&input)
                         .focus_ring(false)
                         .id("image-annotation-input")
-                        .aria_label("批注内容"),
+                        .aria_label(anynote_core::tr!("image.annotation_text")),
                 )
                 .footer(
                     DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
+                        .child(DialogClose::new().trigger(|b| {
+                            b.focus_ring(false).label(anynote_core::tr!("shell.cancel"))
+                        }))
                         .child(
                             DialogAction::new().child(
                                 Button::new("confirm-image-annotation")
                                     .focus_ring(false)
                                     .primary()
-                                    .label("添加"),
+                                    .label(anynote_core::tr!("image.add")),
                             ),
                         ),
                 )
@@ -389,7 +393,10 @@ impl ImageView {
                         this.selection = None;
                     }
                     Err(error) => this.error = Some(error),
-                    _ => this.error = Some("批注响应无效".into()),
+                    _ => {
+                        this.error =
+                            Some(anynote_core::tr!("image.invalid_annotation_response").into())
+                    }
                 }
                 cx.notify();
             });
@@ -444,7 +451,7 @@ impl Render for ImageView {
                         Button::new("image-fit")
                             .focus_ring(false)
                             .small()
-                            .label("适应")
+                            .label(anynote_core::tr!("image.fit"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.viewport.zoom = Zoom::Fit;
                                 this.viewport.pan = [0.; 2];
@@ -455,7 +462,7 @@ impl Render for ImageView {
                         Button::new("image-actual")
                             .focus_ring(false)
                             .small()
-                            .label("实际尺寸")
+                            .label(anynote_core::tr!("image.actual_size"))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.viewport.zoom = Zoom::Actual;
                                 this.viewport.pan = [0.; 2];
@@ -466,7 +473,7 @@ impl Render for ImageView {
                         Button::new("image-zoom-out")
                             .focus_ring(false)
                             .small()
-                            .label("缩小")
+                            .label(anynote_core::tr!("image.zoom_out"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.zoom(0.8, window);
                                 cx.notify();
@@ -476,7 +483,7 @@ impl Render for ImageView {
                         Button::new("image-zoom-in")
                             .focus_ring(false)
                             .small()
-                            .label("放大")
+                            .label(anynote_core::tr!("image.zoom_in"))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.zoom(1.25, window);
                                 cx.notify();
@@ -486,7 +493,7 @@ impl Render for ImageView {
                         Button::new("image-rotate")
                             .focus_ring(false)
                             .small()
-                            .label("旋转视图")
+                            .label(anynote_core::tr!("image.rotate_view"))
                             .disabled(disabled)
                             .on_click(cx.listener(|this, _, w, cx| this.rotate(w, cx))),
                     )
@@ -494,7 +501,7 @@ impl Render for ImageView {
                         Button::new("image-save-version")
                             .focus_ring(false)
                             .small()
-                            .label("保存旋转")
+                            .label(anynote_core::tr!("image.save_rotation"))
                             .disabled(
                                 disabled || self.viewport.turns == 0 || self.scope != self.current,
                             )
@@ -504,7 +511,7 @@ impl Render for ImageView {
                         Button::new("image-export")
                             .focus_ring(false)
                             .small()
-                            .label("导出原图")
+                            .label(anynote_core::tr!("image.export_original_image"))
                             .disabled(disabled)
                             .on_click(cx.listener(|this, _, w, cx| this.export(w, cx))),
                     )
@@ -512,7 +519,7 @@ impl Render for ImageView {
                         Button::new("image-copy")
                             .focus_ring(false)
                             .small()
-                            .label("复制图片")
+                            .label(anynote_core::tr!("image.copy_image"))
                             .disabled(disabled)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(bytes) = &this.bytes {
@@ -540,7 +547,7 @@ impl Render for ImageView {
                             Button::new("image-current")
                                 .focus_ring(false)
                                 .small()
-                                .label("返回当前版本")
+                                .label(anynote_core::tr!("image.return_to_current_version"))
                                 .on_click(cx.listener(|this, _, w, cx| {
                                     this.scope = this.current.clone();
                                     this.load(w, cx);
@@ -552,9 +559,9 @@ impl Render for ImageView {
                             .focus_ring(false)
                             .small()
                             .label(if self.marking {
-                                "结束选区"
+                                anynote_core::tr!("image.finish_selection")
                             } else {
-                                "区域批注"
+                                anynote_core::tr!("image.region_annotation")
                             })
                             .disabled(disabled || self.scope != self.current)
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -566,7 +573,7 @@ impl Render for ImageView {
                         Button::new("image-annotate")
                             .focus_ring(false)
                             .small()
-                            .label("添加批注")
+                            .label(anynote_core::tr!("image.add_annotation"))
                             .disabled(
                                 disabled || self.selection.is_none() || self.scope != self.current,
                             )
@@ -580,7 +587,7 @@ impl Render for ImageView {
                     .id("image-loading")
                     .role(Role::Status)
                     .p_2()
-                    .child("正在读取图片"),
+                    .child(anynote_core::tr!("document_editor.loading_image")),
             );
         }
         if let Some(error) = &self.error {
@@ -592,7 +599,7 @@ impl Render for ImageView {
                     .child(
                         Button::new("image-retry")
                             .focus_ring(false)
-                            .label("重试")
+                            .label(anynote_core::tr!("workspace.retry"))
                             .on_click(cx.listener(|this, _, w, cx| this.load(w, cx))),
                     ),
             );
@@ -743,8 +750,8 @@ impl Render for ImageView {
         );
         if !self.compact {
             if let Some(m) = &self.metadata {
-                let label = format!(
-                    "{} × {} · {} · 视图 {}°",
+                let label = anynote_core::tr!(
+                    "image.view",
                     m.width,
                     m.height,
                     m.mime,
@@ -782,7 +789,7 @@ impl Render for ImageView {
                             .flex()
                             .gap_2()
                             .child(if historical {
-                                format!("旧版本批注：{}", a.body)
+                                anynote_core::tr!("image.older_version_annotation", a.body)
                             } else {
                                 a.body.clone()
                             })
@@ -791,7 +798,7 @@ impl Render for ImageView {
                                     .focus_ring(false)
                                     .small()
                                     .ghost()
-                                    .label("删除批注")
+                                    .label(anynote_core::tr!("image.delete_annotation"))
                                     .disabled(
                                         historical || self.working || self.scope != self.current,
                                     )

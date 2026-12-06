@@ -149,7 +149,9 @@ impl PdfView {
             window,
             cx,
         )
-        .map_err(|_| "无法打开系统 PDF 查看器，请重试或导出文件".to_owned())?;
+        .map_err(|_| {
+            anynote_core::tr!("pdf.could_not_open_the_system_pdf_viewer_try_again").to_owned()
+        })?;
         let view = cx.new(|_| native);
         view.read(cx).focus_handle(cx).focus(window, cx);
         let _ = view.read(cx).raw().focus();
@@ -170,7 +172,10 @@ impl PdfView {
                                 }
                                 this.server = None;
                                 this.error = Some(
-                                    "系统查看器无法预览此 PDF，请导出后使用其他阅读器打开".into(),
+                                    anynote_core::tr!(
+                                        "pdf.the_system_viewer_cannot_preview_this_pdf_export_it"
+                                    )
+                                    .into(),
                                 );
                             }
                         }
@@ -189,7 +194,9 @@ impl PdfView {
             let _ = this.update(cx, |this, cx| {
                 if this.loading {
                     this.loading = false;
-                    this.error = Some("PDF 加载时间较长。若无法阅读，请重试或导出文件".into());
+                    this.error = Some(
+                        anynote_core::tr!("pdf.the_pdf_is_taking_longer_to_load_try_again").into(),
+                    );
                     cx.notify();
                 }
             });
@@ -209,8 +216,10 @@ impl PdfView {
             let result = async {
                 let Some(path) = prompt
                     .await
-                    .map_err(|_| "无法打开导出对话框".to_owned())?
-                    .map_err(|_| "无法选择导出位置".to_owned())?
+                    .map_err(|_| anynote_core::tr!("pdf.could_not_open_export_dialog").to_owned())?
+                    .map_err(|_| {
+                        anynote_core::tr!("pdf.could_not_select_export_location").to_owned()
+                    })?
                 else {
                     return Ok(());
                 };
@@ -252,7 +261,7 @@ impl Render for PdfView {
                             .focus_ring(false)
                             .small()
                             .ghost()
-                            .label("重新加载")
+                            .label(anynote_core::tr!("pdf.reload"))
                             .disabled(self.exporting)
                             .on_click(cx.listener(|this, _, window, cx| this.open(window, cx))),
                     )
@@ -261,7 +270,7 @@ impl Render for PdfView {
                             .focus_ring(false)
                             .small()
                             .ghost()
-                            .label("导出原件")
+                            .label(anynote_core::tr!("pdf.export_original"))
                             .disabled(self.exporting)
                             .on_click(cx.listener(|this, _, window, cx| this.export(window, cx))),
                     )
@@ -271,9 +280,9 @@ impl Render for PdfView {
                                 .text_sm()
                                 .text_color(cx.theme().muted_foreground)
                                 .child(if self.exporting {
-                                    "正在导出 PDF"
+                                    anynote_core::tr!("pdf.exporting_pdf")
                                 } else {
-                                    "正在打开 PDF"
+                                    anynote_core::tr!("pdf.opening_pdf")
                                 }),
                         )
                     }),

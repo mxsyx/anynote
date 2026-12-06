@@ -65,13 +65,14 @@ try:
         destination.mkdir()
         env = dict(os.environ)
         if target == "rust":
-            for path in ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "apps/desktop-rust", "crates", "vendor", "scripts/check-rust-workspace.py"]:
+            for path in ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "LICENSE", "apps/desktop-rust", "crates", "vendor", "scripts/check-rust-workspace.py"]:
                 copy(path, destination)
             blocked = destination / "blocked-tools"
             blocked.mkdir()
-            for name in ["node", "nodejs", "npm", "pnpm", "npx", "bun", "deno", "electron"]:
+            # Node/npm compile bundled whiteboard assets; other JS toolchains stay isolated.
+            for name in ["pnpm", "npx", "bun", "deno", "electron"]:
                 file = blocked / name
-                file.write_text("#!/bin/sh\necho 'JS host invoked in Rust isolation' >&2\nexit 99\n")
+                file.write_text("#!/bin/sh\necho 'Disallowed JS tool invoked in Rust isolation' >&2\nexit 99\n")
                 file.chmod(0o755)
             env["PATH"] = str(blocked) + os.pathsep + env["PATH"]
             env["CARGO_TARGET_DIR"] = str(destination / "target")

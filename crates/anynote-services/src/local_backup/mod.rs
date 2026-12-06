@@ -273,7 +273,7 @@ impl LocalBackupService {
                 require(
                     old.contains_key(f.path.as_str()) || !root.exists(&f.path)?,
                     "UNKNOWN_FILE_CONFLICT",
-                    "同名未知文件禁止覆盖",
+                    anynote_core::tr!("backup.cannot_overwrite_an_unknown_file_with_the_same_name"),
                 )?;
                 missing.push(f.clone());
             }
@@ -303,16 +303,19 @@ impl LocalBackupService {
             root.guard()?;
             let temp = format!("{}.{}.tmp", f.path, m.task_id);
             let mut output = root.create(&temp)?;
-            let (source, offset) = sources
-                .get(&f.path)
-                .ok_or_else(|| Error::new("STORAGE_INVALID", "分块来源缺失"))?;
+            let (source, offset) = sources.get(&f.path).ok_or_else(|| {
+                Error::new(
+                    "STORAGE_INVALID",
+                    anynote_core::tr!("backup.chunk_source_missing"),
+                )
+            })?;
             let mut input = fs::File::open(source)?;
             input.seek(SeekFrom::Start(*offset))?;
             let (size, hash) = copy_hash(&mut input.take(f.size), &mut output, f.size, cancel)?;
             require(
                 size == f.size && hash == f.sha256,
                 "FILE_CHANGED",
-                "备份源在复制时改变",
+                anynote_core::tr!("backup.backup_source_changed_while_copying"),
             )?;
             output.sync_all()?;
             drop(output);
@@ -338,7 +341,7 @@ impl LocalBackupService {
             require(
                 matches(&root, file, &self.session_id, false, cancel)?,
                 "FILE_CHANGED",
-                "发布前备份文件改变",
+                anynote_core::tr!("backup.backup_file_changed_before_publication"),
             )?;
         }
         root.guard()?;
@@ -377,7 +380,7 @@ impl LocalBackupService {
                 && ids.len() <= 1000
                 && ids.iter().collect::<BTreeSet<_>>().len() == ids.len(),
             "INVALID_INPUT",
-            "分组过大或包含重复库",
+            anynote_core::tr!("backup.group_is_too_large_or_contains_duplicate_notebooks"),
         )?;
         let mut results = Vec::new();
         for id in ids {
@@ -414,8 +417,12 @@ impl LocalBackupService {
     ) -> Result<VerificationReport> {
         let session = Session::open(target, &[], probe)?;
         let root = session.book(id, false)?;
-        let mut m = load_manifest(&root, target, id)?
-            .ok_or_else(|| Error::new("MANIFEST_MISSING", "没有备份清单"))?;
+        let mut m = load_manifest(&root, target, id)?.ok_or_else(|| {
+            Error::new(
+                "MANIFEST_MISSING",
+                anynote_core::tr!("backup.backup_manifest_missing"),
+            )
+        })?;
         let staging = tempfile::Builder::new()
             .prefix("anynote.local.verify.")
             .tempdir_in(temporary)?;
@@ -438,8 +445,12 @@ impl LocalBackupService {
         cancel.check()?;
         let session = Session::open(target, &[destination.to_owned()], probe)?;
         let root = session.book(id, false)?;
-        let m = load_manifest(&root, target, id)?
-            .ok_or_else(|| Error::new("MANIFEST_MISSING", "没有备份清单"))?;
+        let m = load_manifest(&root, target, id)?.ok_or_else(|| {
+            Error::new(
+                "MANIFEST_MISSING",
+                anynote_core::tr!("backup.backup_manifest_missing"),
+            )
+        })?;
         probe.inspect(destination)?.require_local(
             m.database
                 .file
@@ -460,7 +471,11 @@ impl LocalBackupService {
         let meta = remap_imported_notebook(staging.path(), id)?;
         drop(ReadonlyNotebook::open(staging.path(), Some(&meta.id))?);
         let target_path = checked_local_path(destination, &meta.id)?;
-        require(!target_path.exists(), "TARGET_EXISTS", "恢复新库已存在")?;
+        require(
+            !target_path.exists(),
+            "TARGET_EXISTS",
+            anynote_core::tr!("backup.restore_destination_already_exists"),
+        )?;
         sync_tree(staging.path())?;
         cancel.check()?;
         root.guard()?;
@@ -482,18 +497,18 @@ fn verify_file(root: &BookDir<'_>, f: &Entry, cancel: &Cancellation) -> Result<(
     require(
         file.metadata()?.len() == f.size,
         "SIZE_MISMATCH",
-        "文件大小不匹配",
+        anynote_core::tr!("backup.file_size_mismatch"),
     )?;
     let (size, hash) = copy_hash(&mut file, &mut std::io::sink(), f.size, cancel)?;
     require(
         size == f.size && hash == f.sha256,
         "HASH_MISMATCH",
-        "SHA-256 不匹配",
+        anynote_core::tr!("backup.sha_256_mismatch"),
     )?;
     require(
         before == token(&file, "verify")? && before == token(&root.open(&f.path)?, "verify")?,
         "FILE_CHANGED",
-        "校验时文件改变",
+        anynote_core::tr!("backup.file_changed_during_verification"),
     )
 }
 fn matches(
@@ -549,7 +564,7 @@ fn recover_pending(
     require(
         p.target_id == target.id && p.notebook_id == id && p.files.len() <= 120480,
         "MANIFEST_INVALID",
-        "pending 身份无效",
+        anynote_core::tr!("backup.invalid_pending_backup_identity"),
     )?;
     let keep: BTreeSet<_> = m
         .into_iter()
@@ -559,7 +574,11 @@ fn recover_pending(
     let mut seen = BTreeSet::new();
     for f in &p.files {
         f.validate()?;
-        require(seen.insert(&f.path), "MANIFEST_INVALID", "pending 重复文件")?;
+        require(
+            seen.insert(&f.path),
+            "MANIFEST_INVALID",
+            anynote_core::tr!("backup.duplicate_file_in_pending_backup"),
+        )?;
     }
     for f in &p.files {
         cancel.check()?;
@@ -627,7 +646,7 @@ fn plan(
         require(
             file.size == a.size && file.sha256 == a.hash,
             "HASH_MISMATCH",
-            "源附件损坏",
+            anynote_core::tr!("backup.source_attachment_is_corrupt"),
         )?;
         sources.insert(relative.clone(), (cut.path().join(&relative), 0));
         let entry = Entry {
@@ -725,7 +744,7 @@ fn verify_staged(
                 require(
                     n == c.size && hash == c.sha256,
                     "HASH_MISMATCH",
-                    "装配分块损坏",
+                    anynote_core::tr!("backup.assembled_chunk_is_corrupt"),
                 )?;
                 digest.update(&bytes);
                 db.write_all(&bytes)?;
@@ -735,7 +754,7 @@ fn verify_staged(
                 size == m.database.file.size
                     && format!("{:x}", digest.finalize()) == m.database.file.sha256,
                 "HASH_MISMATCH",
-                "数据库有序分块或总 hash 不符",
+                anynote_core::tr!("backup.database_chunk_order_or_total_hash_mismatch"),
             )?;
             db.sync_all()?;
             drop(db);
@@ -750,7 +769,7 @@ fn verify_staged(
                 require(
                     n == f.size && hash == f.sha256,
                     "HASH_MISMATCH",
-                    "恢复附件校验失败",
+                    anynote_core::tr!("backup.restored_attachment_verification_failed"),
                 )?;
                 out.sync_all()?;
             }
@@ -769,7 +788,7 @@ fn verify_staged(
                         .map(|a| (a.sha256.clone(), a.size))
                         .collect(),
                 "SQLITE_INVALID",
-                "数据库与附件集合不匹配",
+                anynote_core::tr!("backup.database_and_attachment_set_mismatch"),
             )?;
             cancel.check()?;
             root.guard()?;
@@ -819,7 +838,11 @@ pub fn list_backups(
         if uuid::Uuid::parse_str(&id).is_err() {
             continue;
         }
-        require(books.len() < 1000, "BACKUP_LIMIT", "备份笔记本数量超限")?;
+        require(
+            books.len() < 1000,
+            "BACKUP_LIMIT",
+            anynote_core::tr!("backup.too_many_notebooks_in_backup"),
+        )?;
         let book = session.book(&id, false)?;
         if let Some(manifest) = book.json::<Manifest>(".backup/manifest.json")? {
             manifest.validate(&target.id, &id)?;

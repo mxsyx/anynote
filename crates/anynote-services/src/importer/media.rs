@@ -33,7 +33,10 @@ pub(super) struct Staging {
 }
 impl Staging {
     pub fn new(root: &Path, budget: ImportBudget) -> ImportResult<Self> {
-        check(budget.valid(), "导入预算无效")?;
+        check(
+            budget.valid(),
+            anynote_core::tr!("importer.invalid_import_limits"),
+        )?;
         Ok(Self {
             dir: tempfile::Builder::new()
                 .prefix("import.")
@@ -63,7 +66,10 @@ impl Staging {
                 break;
             }
             size += n as u64;
-            check(size <= self.limit(limit), "资源大小超过预算")?;
+            check(
+                size <= self.limit(limit),
+                anynote_core::tr!("importer.the_resource_exceeds_the_size_limit"),
+            )?;
             file.write_all(&buffer[..n])?;
         }
         self.finish(file, mime, name, size, cancel)
@@ -77,7 +83,10 @@ impl Staging {
         cancel: &CancellationToken,
     ) -> ImportResult<StagedResource> {
         cancelled(cancel)?;
-        check(size <= self.limit(50 * MIB), "媒体总量超过预算")?;
+        check(
+            size <= self.limit(50 * MIB),
+            anynote_core::tr!("importer.total_media_size_exceeds_the_limit"),
+        )?;
         if mime.starts_with("image/") {
             validate_image(file.as_file_mut(), mime, self.budget.decode_bytes)?;
         }
@@ -101,20 +110,24 @@ impl Staging {
     ) -> ImportResult<StagedResource> {
         cancelled(cancel)?;
         let limit = self.limit(self.budget.media_bytes.min(self.budget.response_bytes));
-        check(limit > 0, "媒体总量超过预算")?;
+        check(
+            limit > 0,
+            anynote_core::tr!("importer.total_media_size_exceeds_the_limit"),
+        )?;
         if item.source.starts_with("data:") {
-            let (header, data) = item
-                .source
-                .split_once(",")
-                .ok_or_else(|| ImportError::invalid("内嵌图片无效"))?;
+            let (header, data) = item.source.split_once(",").ok_or_else(|| {
+                ImportError::invalid(anynote_core::tr!("importer.invalid_embedded_image"))
+            })?;
             let mime = header
                 .strip_prefix("data:")
                 .and_then(|s| s.strip_suffix(";base64"))
-                .ok_or_else(|| ImportError::invalid("不支持的内嵌图片"))?;
+                .ok_or_else(|| {
+                    ImportError::invalid(anynote_core::tr!("importer.unsupported_embedded_image"))
+                })?;
             validate_mime(mime, &item.kind)?;
             check(
                 data.len() as u64 <= limit.div_ceil(3) * 4 + 4,
-                "内嵌图片超过预算",
+                anynote_core::tr!("importer.the_embedded_image_exceeds_the_size_limit"),
             )?;
             let data: String = data.chars().filter(|c| !c.is_ascii_whitespace()).collect();
             let mut reader = base64::read::DecoderReader::new(
@@ -126,7 +139,9 @@ impl Staging {
         if let Some(base) = base {
             let url = Url::parse(base)
                 .and_then(|b| b.join(&item.source))
-                .map_err(|_| ImportError::invalid("媒体 URL 无效"))?;
+                .map_err(|_| {
+                    ImportError::invalid(anynote_core::tr!("importer.invalid_media_url"))
+                })?;
             let file = NamedTempFile::new_in(self.dir.path())?;
             let mut output = tokio::fs::File::from_std(file.reopen()?);
             let result = crate::network::download(
@@ -148,17 +163,26 @@ impl Staging {
             validate_mime(&mime, &item.kind)?;
             return self.finish(file, &mime, &item.name, result.size, cancel);
         }
-        let directory = directory.ok_or_else(|| ImportError::invalid("需要相邻资源目录授权"))?;
+        let directory = directory.ok_or_else(|| {
+            ImportError::invalid(anynote_core::tr!(
+                "importer.authorize_the_adjacent_resource_directory_first"
+            ))
+        })?;
         let mut file = directory.open(&item.source)?;
         let before = file.metadata()?;
-        check(before.len() <= limit, "资源大小超过预算")?;
+        check(
+            before.len() <= limit,
+            anynote_core::tr!("importer.the_resource_exceeds_the_size_limit"),
+        )?;
         let mime = mime_for_name(&item.source);
         validate_mime(mime, &item.kind)?;
         let result = self.stage_reader(&mut file, mime, &item.name, limit, cancel)?;
         let after = file.metadata()?;
         if before.len() != after.len() || before.modified()? != after.modified()? {
             self.bytes -= result.size;
-            return Err(ImportError::invalid("资源在读取期间改变"));
+            return Err(ImportError::invalid(anynote_core::tr!(
+                "importer.the_resource_changed_while_being_read"
+            )));
         }
         Ok(result)
     }
@@ -210,24 +234,32 @@ fn validate_mime(mime: &str, kind: &MediaKind) -> ImportResult<()> {
         MediaKind::Attachment => mime == "application/pdf",
         _ => false,
     };
-    check(valid, "不支持的媒体类型")
+    check(valid, anynote_core::tr!("importer.unsupported_media_type"))
 }
 pub(super) fn validate_image(file: &mut File, mime: &str, decode_bytes: u64) -> ImportResult<()> {
     file.seek(SeekFrom::Start(0))?;
     let mut head = Vec::new();
     file.take(256 * 1024).read_to_end(&mut head)?;
-    let format = image::guess_format(&head).map_err(|_| ImportError::invalid("图片类型无效"))?;
-    check(format.to_mime_type() == mime, "图片类型与实际内容不匹配")?;
+    let format = image::guess_format(&head)
+        .map_err(|_| ImportError::invalid(anynote_core::tr!("importer.invalid_image_type")))?;
+    check(
+        format.to_mime_type() == mime,
+        anynote_core::tr!("importer.the_image_type_does_not_match_its_content"),
+    )?;
     let (w, h) = image::ImageReader::with_format(std::io::Cursor::new(head), format)
         .into_dimensions()
-        .map_err(|_| ImportError::invalid("无法在有界头部读取图片尺寸"))?;
+        .map_err(|_| {
+            ImportError::invalid(anynote_core::tr!(
+                "importer.could_not_read_image_dimensions_within_the_header_limit"
+            ))
+        })?;
     check(
         w > 0 && h > 0 && w <= 16384 && h <= 16384,
-        "图片边长超过预算",
+        anynote_core::tr!("importer.image_dimensions_exceed_the_limit"),
     )?;
     check(
         u64::from(w) * u64::from(h) * 4 <= decode_bytes,
-        "图片解码超过预算",
+        anynote_core::tr!("importer.image_decoding_exceeds_the_limit"),
     )?;
     file.seek(SeekFrom::Start(0))?;
     Ok(())

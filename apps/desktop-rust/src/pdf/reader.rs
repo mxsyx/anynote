@@ -16,10 +16,10 @@ fn request(client: &BackendClient, command: AssetCommand) -> Result<AssetReply, 
     match client
         .submit(Command::Asset(command), Duration::from_secs(15))
         .and_then(|h| h.receive_blocking())
-        .map_err(|_| "无法读取 PDF 文件".to_owned())?
+        .map_err(|_| anynote_core::tr!("pdf.could_not_read_pdf").to_owned())?
     {
         Response::Reply(Reply::Asset(reply)) => Ok(reply),
-        _ => Err("无法读取 PDF 文件".to_owned()),
+        _ => Err(anynote_core::tr!("pdf.could_not_read_pdf").to_owned()),
     }
 }
 impl ResourceReader {
@@ -35,10 +35,10 @@ impl ResourceReader {
         let AssetReply::Opened { length, mime, .. } =
             request(&reader.client, AssetCommand::Open { scope, token })?
         else {
-            return Err("无法读取 PDF 文件".to_owned());
+            return Err(anynote_core::tr!("pdf.could_not_read_pdf").to_owned());
         };
         if mime != "application/pdf" || length == 0 || length > 2 * 1024 * 1024 * 1024 {
-            return Err("PDF 文件为空、超过 2 GiB 或格式不受支持".to_owned());
+            return Err(anynote_core::tr!("pdf.the_pdf_is_empty_exceeds_2_gib_or_uses").to_owned());
         }
         reader.length = length;
         Ok(reader)

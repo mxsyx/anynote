@@ -24,7 +24,7 @@ impl ImportError {
     }
     pub(crate) fn cancelled() -> Self {
         Self {
-            message: "导入已取消".into(),
+            message: anynote_core::tr!("importer.import_cancelled").into(),
             cancelled: true,
         }
     }

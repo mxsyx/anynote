@@ -64,9 +64,13 @@ impl Entry {
         require(
             self.path == asset || self.path == format!("chunks/{}.bin", self.sha256),
             "MANIFEST_INVALID",
-            "非法受管文件路径",
+            anynote_core::tr!("backup.invalid_managed_file_path"),
         )?;
-        require(self.size <= SNAPSHOT_BYTES, "MANIFEST_INVALID", "文件超限")
+        require(
+            self.size <= SNAPSHOT_BYTES,
+            "MANIFEST_INVALID",
+            anynote_core::tr!("backup.file_exceeds_the_limit"),
+        )
     }
 }
 impl Manifest {
@@ -77,7 +81,7 @@ impl Manifest {
                 && self.target_id == target
                 && self.notebook_id == book,
             "MANIFEST_INVALID",
-            "备份版本或身份不匹配",
+            anynote_core::tr!("backup.backup_version_or_identity_mismatch"),
         )?;
         for id in [target, book, &self.task_id, &self.revision.lineage_id] {
             valid_id(id)?;
@@ -87,7 +91,7 @@ impl Manifest {
                 && self.name.encode_utf16().count() <= 240
                 && chrono::DateTime::parse_from_rfc3339(&self.completed_at).is_ok(),
             "MANIFEST_INVALID",
-            "清单元数据无效",
+            anynote_core::tr!("backup.invalid_manifest_metadata"),
         )?;
         require(
             self.verification_status == "verified-new-files"
@@ -96,7 +100,7 @@ impl Manifest {
                     .as_ref()
                     .is_none_or(|s| chrono::DateTime::parse_from_rfc3339(s).is_ok()),
             "MANIFEST_INVALID",
-            "验证状态无效",
+            anynote_core::tr!("backup.invalid_verification_status"),
         )?;
         let d = &self.database;
         asset_relative_path(&d.file.sha256)?;
@@ -109,7 +113,7 @@ impl Manifest {
                 && self.files.len() <= 120480
                 && self.cleanup.len() <= 120480,
             "MANIFEST_INVALID",
-            "分块或条目数量无效",
+            anynote_core::tr!("backup.invalid_chunk_or_entry_count"),
         )?;
         let mut expected = BTreeMap::new();
         let mut size = 0u64;
@@ -120,15 +124,23 @@ impl Manifest {
                     && c.size <= CHUNK_BYTES
                     && (i + 1 == d.chunks.len() || c.size == CHUNK_BYTES),
                 "MANIFEST_INVALID",
-                "有序分块大小无效",
+                anynote_core::tr!("backup.invalid_ordered_chunk_size"),
             )?;
             size += c.size;
             let path = format!("chunks/{}.bin", c.sha256);
             if let Some(old) = expected.insert(path, (c.size, c.sha256.clone())) {
-                require(old.0 == c.size, "MANIFEST_INVALID", "重复分块大小冲突")?;
+                require(
+                    old.0 == c.size,
+                    "MANIFEST_INVALID",
+                    anynote_core::tr!("backup.conflicting_sizes_for_duplicate_chunk"),
+                )?;
             }
         }
-        require(size == d.file.size, "MANIFEST_INVALID", "数据库长度不匹配")?;
+        require(
+            size == d.file.size,
+            "MANIFEST_INVALID",
+            anynote_core::tr!("backup.database_length_mismatch"),
+        )?;
         for a in &self.assets {
             a.validate()?;
             require(
@@ -137,16 +149,19 @@ impl Manifest {
                         .insert(a.path.clone(), (a.size, a.sha256.clone()))
                         .is_none(),
                 "MANIFEST_INVALID",
-                "附件重复或路径错误",
+                anynote_core::tr!("backup.duplicate_attachment_or_invalid_path"),
             )?;
-            size = size
-                .checked_add(a.size)
-                .ok_or_else(|| Error::new("MANIFEST_INVALID", "备份超限"))?;
+            size = size.checked_add(a.size).ok_or_else(|| {
+                Error::new(
+                    "MANIFEST_INVALID",
+                    anynote_core::tr!("backup.backup_exceeds_the_limit"),
+                )
+            })?;
         }
         require(
             size <= SNAPSHOT_BYTES && expected.len() == self.files.len(),
             "MANIFEST_INVALID",
-            "文件集合或总量错误",
+            anynote_core::tr!("backup.invalid_file_set_or_total_size"),
         )?;
         let mut seen = BTreeSet::new();
         for f in &self.files {
@@ -154,7 +169,7 @@ impl Manifest {
             require(
                 seen.insert(&f.path) && expected.get(&f.path) == Some(&(f.size, f.sha256.clone())),
                 "MANIFEST_INVALID",
-                "文件集合不匹配",
+                anynote_core::tr!("backup.file_set_mismatch"),
             )?;
         }
         for f in &self.cleanup {
@@ -162,7 +177,7 @@ impl Manifest {
             require(
                 seen.insert(&f.path),
                 "MANIFEST_INVALID",
-                "清理与当前文件冲突",
+                anynote_core::tr!("backup.cleanup_conflicts_with_current_files"),
             )?;
         }
         Ok(())
@@ -180,6 +195,6 @@ pub(super) fn valid_id(id: &str) -> Result<()> {
     require(
         uuid::Uuid::parse_str(id).is_ok() && id.len() == 36,
         "INVALID_INPUT",
-        "无效 UUID",
+        anynote_core::tr!("backup.invalid_uuid"),
     )
 }

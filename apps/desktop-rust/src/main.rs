@@ -89,7 +89,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                                     ),
                                 )),
                                 titlebar: Some(gpui_kit::TitlebarOptions {
-                                    title: Some("Anynote · 白板临时草稿".into()),
+                                    title: Some(
+                                        anynote_core::tr!("main.anynote_whiteboard_scratchpad")
+                                            .into(),
+                                    ),
                                     ..Default::default()
                                 }),
                                 ..Default::default()

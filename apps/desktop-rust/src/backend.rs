@@ -365,6 +365,11 @@ impl Backend {
 
 pub fn run(directory: &Path) -> ServiceResult<()> {
     let store = RuntimeState::open(directory)?;
+    if let Some(bytes) = store.read("workspace.preferences")? {
+        let preferences: anynote_core::workspace::Preferences =
+            serde_json::from_slice(&bytes).map_err(|_| ServiceError::new(ErrorCode::Storage))?;
+        anynote_core::i18n::set_language(preferences.language);
+    }
     let tasks = TaskHistory::load(&store)?;
     let mut diagnostics = Diagnostics::load(&store)?;
     diagnostics.record(

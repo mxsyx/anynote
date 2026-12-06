@@ -55,14 +55,20 @@ impl BuiltinBlock {
         let (title, presentation, keys): (_, _, &[(&str, &str)]) =
             match d.attrs().get("type")?.as_str() {
                 "core.callout" => (
-                    "提示块",
+                    anynote_core::tr!("document_editor.callout"),
                     Presentation::Callout,
-                    &[("title", "标题"), ("body", "内容")],
+                    &[
+                        ("title", anynote_core::tr!("document_editor.title")),
+                        ("body", anynote_core::tr!("builtin.content")),
+                    ],
                 ),
                 "core.details" => (
-                    "折叠块",
+                    anynote_core::tr!("document_editor.collapsible_block"),
                     Presentation::Details,
-                    &[("title", "标题"), ("body", "内容")],
+                    &[
+                        ("title", anynote_core::tr!("document_editor.title")),
+                        ("body", anynote_core::tr!("builtin.content")),
+                    ],
                 ),
                 _ => return None,
             };
@@ -127,7 +133,9 @@ pub fn edit_fields(
 
 pub fn insert(kind: &str, id: &str) -> Option<String> {
     let data = match kind {
-        "core.callout" | "core.details" => json!({"title":"标题","body":"内容"}),
+        "core.callout" | "core.details" => {
+            json!({"title":anynote_core::tr!("document_editor.title"),"body":anynote_core::tr!("builtin.content")})
+        }
         _ => return None,
     };
     if !id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {

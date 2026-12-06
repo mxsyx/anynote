@@ -47,7 +47,7 @@ impl DocumentEditor {
                 if matches!(reply, Ok(Reply::NotebookPreferences { preferences, .. }) if preferences.video) {
                     this.video_dialog(window, cx);
                 } else {
-                    this.error = Some("请在笔记本偏好中启用视频".into()); cx.notify();
+                    this.error = Some(anynote_core::tr!("document_editor.enable_videos_in_notebook_preferences_first").into()); cx.notify();
                 }
             });
         }));
@@ -69,24 +69,35 @@ impl DocumentEditor {
             let owner = owner.clone();
             let error = feedback.borrow().clone();
             dialog
-                .title("插入视频")
-                .child(Input::new(&input).focus_ring(false).aria_label("视频地址"))
+                .title(anynote_core::tr!("document_editor.insert_video"))
+                .child(
+                    Input::new(&input)
+                        .focus_ring(false)
+                        .aria_label(anynote_core::tr!("document_editor.video_url")),
+                )
                 .when_some(error, |d, text| d.child(div().child(text)))
                 .footer(
                     DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
+                        .child(DialogClose::new().trigger(|b| {
+                            b.focus_ring(false).label(anynote_core::tr!("shell.cancel"))
+                        }))
                         .child(
                             DialogAction::new().child(
                                 Button::new("insert-video-confirm")
                                     .focus_ring(false)
                                     .primary()
-                                    .label("插入"),
+                                    .label(anynote_core::tr!("document_editor.insert")),
                             ),
                         ),
                 )
                 .on_ok(move |_, window, cx| {
                     let Some(card) = VideoCard::parse(input.read(cx).value().as_str()) else {
-                        *feedback.borrow_mut() = Some("请输入不含账号密码的 HTTPS 地址".into());
+                        *feedback.borrow_mut() = Some(
+                            anynote_core::tr!(
+                                "document_editor.enter_an_https_url_without_a_username_or_password"
+                            )
+                            .into(),
+                        );
                         cx.refresh_windows();
                         return false;
                     };
@@ -170,7 +181,7 @@ impl DocumentEditor {
                 let _ = this.update_in(cx, |this, _, cx| {
                     if this.video_current(epoch, generation) {
                         this.videos.busy = false;
-                        this.error = Some("请在笔记本偏好中启用视频；播放还需允许远程嵌入".into());
+                        this.error = Some(anynote_core::tr!("document_editor.enable_videos_in_notebook_preferences_and_allow_remote_embeds").into());
                         cx.notify();
                     }
                 });
@@ -195,7 +206,7 @@ impl DocumentEditor {
             let reply = saving::request(&client, Command::VideoMetadata { card }).await;
             let meta = match reply {
                 Ok(Reply::VideoMetadata(meta)) => Ok(meta),
-                _ => Err("无法更新视频信息，请稍后重试".to_owned()),
+                _ => Err(anynote_core::tr!("document_editor.could_not_update_video_details_try_again_later").to_owned()),
             };
             let meta = cx
                 .background_spawn(async move {
@@ -220,7 +231,7 @@ impl DocumentEditor {
                         if thumbnail.as_ref().is_some_and(|(_, bytes, _)| {
                             this.images.staged.len() >= 32 || total + bytes.len() > 50 * 1024 * 1024
                         }) {
-                            this.error = Some("待保存资源超过预算，请先保存笔记".into());
+                            this.error = Some(anynote_core::tr!("document_editor.pending_resources_exceed_the_limit_save_the_note_first").into());
                             cx.notify();
                             return;
                         }
@@ -269,7 +280,15 @@ impl DocumentEditor {
         let (card, title, thumbnail) =
             anynote_editor::video::read(self.state.editor.document(), id)?;
         let preview = thumbnail
-            .and_then(|r| self.render_resource_preview(r, "视频缩略图".into(), None, window, cx))
+            .and_then(|r| {
+                self.render_resource_preview(
+                    r,
+                    anynote_core::tr!("document_editor.video_thumbnail").into(),
+                    None,
+                    window,
+                    cx,
+                )
+            })
             .map(|(v, _)| v);
         let url = card.url().to_owned();
         Some(
@@ -287,11 +306,15 @@ impl DocumentEditor {
                         .gap_2()
                         .when(card.embed().is_some(), |v| {
                             v.child(
-                                icon_button(("video-play", key), IconName::Play, "播放视频")
-                                    .disabled(self.videos.busy || self.state.save.is_none())
-                                    .on_click(cx.listener(move |this, _, w, cx| {
-                                        this.queue_video(id, false, w, cx)
-                                    })),
+                                icon_button(
+                                    ("video-play", key),
+                                    IconName::Play,
+                                    anynote_core::tr!("document_editor.play_video"),
+                                )
+                                .disabled(self.videos.busy || self.state.save.is_none())
+                                .on_click(cx.listener(
+                                    move |this, _, w, cx| this.queue_video(id, false, w, cx),
+                                )),
                             )
                         })
                         .child(
@@ -299,9 +322,9 @@ impl DocumentEditor {
                                 ("video-refresh", key),
                                 IconName::RefreshCw,
                                 if self.videos.busy {
-                                    "正在更新"
+                                    anynote_core::tr!("document_editor.updating")
                                 } else {
-                                    "更新视频信息"
+                                    anynote_core::tr!("document_editor.update_video_details")
                                 },
                             )
                             .loading(self.videos.busy)
@@ -315,7 +338,7 @@ impl DocumentEditor {
                         .child(
                             gpui_kit::component::link::Link::new(("video-original", key))
                                 .href(url)
-                                .child("浏览器打开"),
+                                .child(anynote_core::tr!("document_editor.open_in_browser")),
                         ),
                 )
                 .into_any_element(),
@@ -332,21 +355,23 @@ impl DocumentEditor {
                 .flex()
                 .flex_col()
                 .bg(cx.theme().background)
-                .child(div().flex().gap_2().p_2().child(
-                    icon_button("video-close", IconName::ArrowLeft, "停止播放并返回").on_click(
-                        cx.listener(|this, _, window, cx| {
+                .child(
+                    div().flex().gap_2().p_2().child(
+                        icon_button(
+                            "video-close",
+                            IconName::ArrowLeft,
+                            anynote_core::tr!("document_editor.stop_playback_and_return"),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
                             this.stop_video(cx);
                             this.focus.focus(window, cx);
                             cx.notify();
-                        }),
+                        })),
                     ),
-                ))
-                .child(
-                    div()
-                        .px_2()
-                        .text_color(cx.theme().muted_foreground)
-                        .child("若视频无法加载，请返回正文并在浏览器打开"),
                 )
+                .child(div().px_2().text_color(cx.theme().muted_foreground).child(
+                    anynote_core::tr!("document_editor.if_the_video_does_not_load_return_to_the"),
+                ))
                 .child(
                     canvas(
                         move |_, window, cx| {

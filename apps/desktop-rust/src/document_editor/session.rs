@@ -69,7 +69,11 @@ impl SaveController {
     }
     pub fn observe_title(&mut self, title: &str, now: Instant) -> bool {
         let title = title.trim();
-        let title = if title.is_empty() { "无标题" } else { title };
+        let title = if title.is_empty() {
+            anynote_core::tr!("document_editor.untitled")
+        } else {
+            title
+        };
         if self.title == title {
             return false;
         }
@@ -238,12 +242,18 @@ impl SaveController {
     }
     pub fn label(&self) -> &'static str {
         match self.status {
-            SaveStatus::Saved => "已保存",
-            SaveStatus::Dirty => "未保存",
-            SaveStatus::Saving => "正在保存",
-            SaveStatus::WaitingForInput => "等待完成输入",
-            SaveStatus::Conflict => "笔记已在其他位置修改，当前草稿已保留",
-            SaveStatus::Failed(_) => "保存未确认，当前草稿已保留",
+            SaveStatus::Saved => anynote_core::tr!("document_editor.saved"),
+            SaveStatus::Dirty => anynote_core::tr!("document_editor.unsaved"),
+            SaveStatus::Saving => anynote_core::tr!("document_editor.saving"),
+            SaveStatus::WaitingForInput => {
+                anynote_core::tr!("document_editor.waiting_for_input_to_finish")
+            }
+            SaveStatus::Conflict => anynote_core::tr!(
+                "document_editor.the_note_changed_elsewhere_your_draft_is_preserved"
+            ),
+            SaveStatus::Failed(_) => {
+                anynote_core::tr!("document_editor.save_not_confirmed_your_draft_is_preserved")
+            }
         }
     }
 }

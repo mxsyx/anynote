@@ -5,7 +5,10 @@ use anynote_editor::model::BlockId;
 impl DocumentEditor {
     pub(super) fn insert_board(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.state.save.is_none() || self.is_composing() {
-            self.error = Some("请先打开笔记并完成当前输入".into());
+            self.error = Some(
+                anynote_core::tr!("document_editor.open_a_note_and_finish_the_current_input_first")
+                    .into(),
+            );
             cx.notify();
             return;
         }
@@ -64,7 +67,10 @@ impl DocumentEditor {
             .block(block)
             .and_then(|b| anynote_core::board::parse(&self.source()[b.span()]))
         else {
-            self.error = Some("白板块已变化，请重新打开".into());
+            self.error = Some(
+                anynote_core::tr!("document_editor.the_whiteboard_block_changed_open_it_again")
+                    .into(),
+            );
             cx.notify();
             return;
         };
@@ -98,7 +104,7 @@ impl DocumentEditor {
                             }
                             this.changed(result, window, cx);
                         } else {
-                            this.error = Some("白板已保存；当前正文已变化，草稿已保留".into());
+                            this.error = Some(anynote_core::tr!("document_editor.whiteboard_saved_the_note_changed_your_draft_is_preserved").into());
                             if let Some(save) = &mut this.state.save {
                                 save.remote = Some(snapshot.clone());
                                 save.status = session::SaveStatus::Conflict;
@@ -126,7 +132,13 @@ impl DocumentEditor {
         let preview = board
             .preview()
             .and_then(|resource| {
-                self.render_resource_preview(resource, "白板预览".into(), None, window, cx)
+                self.render_resource_preview(
+                    resource,
+                    anynote_core::tr!("document_editor.whiteboard_preview").into(),
+                    None,
+                    window,
+                    cx,
+                )
             })
             .map(|(view, _)| view);
         Some(
@@ -138,14 +150,18 @@ impl DocumentEditor {
                 .gap_3()
                 .when_some(preview, |view, preview| view.child(preview))
                 .child(div().flex_1().child(if board.resource().is_some() {
-                    "白板"
+                    anynote_core::tr!("document_editor.whiteboard")
                 } else {
-                    "空白白板"
+                    anynote_core::tr!("document_editor.empty_whiteboard")
                 }))
                 .child(
-                    icon_button(("edit-board", key), IconName::SquarePen, "编辑白板")
-                        .disabled(self.saving || self.board_pending.is_some())
-                        .on_click(cx.listener(move |this, _, w, cx| this.queue_board(id, w, cx))),
+                    icon_button(
+                        ("edit-board", key),
+                        IconName::SquarePen,
+                        anynote_core::tr!("document_editor.edit_whiteboard"),
+                    )
+                    .disabled(self.saving || self.board_pending.is_some())
+                    .on_click(cx.listener(move |this, _, w, cx| this.queue_board(id, w, cx))),
                 )
                 .into_any_element(),
         )

@@ -68,7 +68,7 @@ impl DocumentEditor {
     }
     pub(super) fn choose_images(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.images.importing || self.state.save.is_none() {
-            self.error = Some("请先打开已保存的笔记".into());
+            self.error = Some(anynote_core::tr!("document_editor.open_a_saved_note_first").into());
             cx.notify();
             return;
         }
@@ -76,7 +76,7 @@ impl DocumentEditor {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("插入图片".into()),
+            prompt: Some(anynote_core::tr!("document_editor.insert_images").into()),
         });
         self.images.task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = prompt.await;
@@ -89,7 +89,9 @@ impl DocumentEditor {
                 ),
                 Ok(Ok(None)) => {}
                 _ => {
-                    this.error = Some("无法打开图片选择器".into());
+                    this.error = Some(
+                        anynote_core::tr!("document_editor.could_not_open_image_picker").into(),
+                    );
                     cx.notify();
                 }
             });
@@ -130,17 +132,23 @@ impl DocumentEditor {
         cx: &mut Context<Self>,
     ) {
         if self.images.importing || self.saving || self.is_composing() {
-            self.error = Some("请等待当前输入或保存完成后插入图片".into());
+            self.error = Some(
+                anynote_core::tr!(
+                    "document_editor.wait_for_input_or_saving_to_finish_before_inserting"
+                )
+                .into(),
+            );
             cx.notify();
             return;
         }
         let Some(save) = self.state.save.as_ref() else {
-            self.error = Some("请先打开已保存的笔记".into());
+            self.error = Some(anynote_core::tr!("document_editor.open_a_saved_note_first").into());
             cx.notify();
             return;
         };
         if save.retry_needed() {
-            self.error = Some("请先解决当前保存问题".into());
+            self.error =
+                Some(anynote_core::tr!("document_editor.resolve_the_save_error_first").into());
             cx.notify();
             return;
         }
@@ -153,7 +161,9 @@ impl DocumentEditor {
             .as_ref()
             .is_some_and(|scope| scope.document != document || scope.revision != save.base().head())
         {
-            self.error = Some("图片版本已变化，请重新打开后操作".into());
+            self.error = Some(
+                anynote_core::tr!("document_editor.the_image_version_changed_open_it_again").into(),
+            );
             cx.notify();
             return;
         }
@@ -162,7 +172,10 @@ impl DocumentEditor {
             .and_then(|scope| self.images.staged.get(&scope.resource));
         let staged_count = self.images.staged.len() - usize::from(replacing.is_some());
         if staged_count + inputs.len() > 32 {
-            self.error = Some("待保存及撤销保留的图片最多 32 张".into());
+            self.error = Some(
+                anynote_core::tr!("document_editor.up_to_32_images_can_be_pending_or_retained")
+                    .into(),
+            );
             cx.notify();
             return;
         }
@@ -183,7 +196,7 @@ impl DocumentEditor {
                 .background_spawn(async move {
                     use std::io::Read;
                     if inputs.is_empty() || inputs.len() > 32 {
-                        return Err("每次可插入 1–32 张图片".to_string());
+                        return Err(anynote_core::tr!("document_editor.insert_1_32_images_at_a_time").to_string());
                     }
                     let mut total = staged_bytes;
                     let mut prepared = vec![];
@@ -192,15 +205,15 @@ impl DocumentEditor {
                             ImageInput::Bytes(name, bytes) => (name, bytes),
                             ImageInput::File(path) => {
                                 let file =
-                                    std::fs::File::open(&path).map_err(|_| "无法读取图片文件")?;
-                                let meta = file.metadata().map_err(|_| "无法读取图片信息")?;
+                                    std::fs::File::open(&path).map_err(|_| anynote_core::tr!("document_editor.could_not_read_image_file"))?;
+                                let meta = file.metadata().map_err(|_| anynote_core::tr!("document_editor.could_not_read_image_details"))?;
                                 if !meta.is_file() || meta.len() > codec::MAX_BYTES as u64 {
-                                    return Err("图片为空、不是文件或超过 50 MiB 上限".into());
+                                    return Err(anynote_core::tr!("document_editor.the_image_is_empty_is_not_a_file_or").into());
                                 }
                                 let mut bytes = vec![];
                                 file.take(codec::MAX_BYTES as u64 + 1)
                                     .read_to_end(&mut bytes)
-                                    .map_err(|_| "图片读取失败")?;
+                                    .map_err(|_| anynote_core::tr!("document_editor.could_not_read_image"))?;
                                 (
                                     path.file_name()
                                         .unwrap_or_default()
@@ -212,7 +225,7 @@ impl DocumentEditor {
                         };
                         total += bytes.len();
                         if total > 100 * 1024 * 1024 {
-                            return Err("本次图片总大小超过 100 MiB".into());
+                            return Err(anynote_core::tr!("document_editor.these_images_exceed_100_mib_in_total").into());
                         }
                         codec::preview(&bytes, 640, &cancel)?;
                         let hash = format!("{:x}", Sha256::digest(&bytes));
@@ -272,7 +285,7 @@ impl DocumentEditor {
                             true
                         }
                         Ok(_) => {
-                            this.error = Some("插入位置已变化，请重新插入图片".into());
+                            this.error = Some(anynote_core::tr!("document_editor.the_insertion_point_changed_insert_the_images_again").into());
                             cx.notify();
                             false
                         }
@@ -296,17 +309,20 @@ impl DocumentEditor {
             .gap_2()
             .px_4()
             .py_2()
-            .child("正在准备图片")
+            .child(anynote_core::tr!("document_editor.preparing_images"))
             .child(
-                icon_button("cancel-image-import", IconName::X, "取消图片导入").on_click(
-                    cx.listener(|this, _, window, cx| {
-                        this.images.cancel.store(true, Ordering::Relaxed);
-                        this.images.task = None;
-                        this.images.importing = false;
-                        this.flush(window, cx);
-                        cx.notify();
-                    }),
-                ),
+                icon_button(
+                    "cancel-image-import",
+                    IconName::X,
+                    anynote_core::tr!("document_editor.cancel_image_import"),
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.images.cancel.store(true, Ordering::Relaxed);
+                    this.images.task = None;
+                    this.images.importing = false;
+                    this.flush(window, cx);
+                    cx.notify();
+                })),
             )
             .into_any_element()
     }
@@ -346,27 +362,41 @@ impl DocumentEditor {
                         .flex_wrap()
                         .gap_2()
                         .child(
-                            icon_button(("open-image", key), IconName::Expand, "查看图片")
-                                .disabled(!saved)
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.open_image(resource, w, cx)
-                                })),
+                            icon_button(
+                                ("open-image", key),
+                                IconName::Expand,
+                                anynote_core::tr!("document_editor.view_image"),
+                            )
+                            .disabled(!saved)
+                            .on_click(
+                                cx.listener(move |this, _, w, cx| this.open_image(resource, w, cx)),
+                            ),
                         )
                         .child(
-                            icon_button(("resize-image", key), IconName::Scaling, "显示宽度")
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.resize_image(block, w, cx)
-                                })),
+                            icon_button(
+                                ("resize-image", key),
+                                IconName::Scaling,
+                                anynote_core::tr!("document_editor.display_width"),
+                            )
+                            .on_click(
+                                cx.listener(move |this, _, w, cx| this.resize_image(block, w, cx)),
+                            ),
                         )
                         .child(
-                            icon_button(("copy-image-source", key), IconName::Copy, "复制图片源码")
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                            icon_button(
+                                ("copy-image-source", key),
+                                IconName::Copy,
+                                anynote_core::tr!("document_editor.copy_image_source"),
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
                                     if let Some(block) = this.state.editor.document().block(block) {
                                         cx.write_to_clipboard(ClipboardItem::new_string(
                                             this.source()[block.span()].into(),
                                         ));
                                     }
-                                })),
+                                },
+                            )),
                         ),
                 )
                 .into_any_element(),
@@ -451,11 +481,11 @@ impl DocumentEditor {
             image.child(view)
         } else {
             image.child(if saved && !preview {
-                "打开查看图片"
+                anynote_core::tr!("document_editor.open_image_viewer")
             } else if saved {
-                "正在读取图片"
+                anynote_core::tr!("document_editor.loading_image")
             } else {
-                "图片等待保存"
+                anynote_core::tr!("document_editor.image_awaiting_save")
             })
         };
         Some((image.into_any_element(), saved))
@@ -476,7 +506,16 @@ impl DocumentEditor {
             return;
         };
         self.close_image(window, cx);
-        let image = cx.new(|cx| ImageView::new(scope, client, false, "图片".into(), window, cx));
+        let image = cx.new(|cx| {
+            ImageView::new(
+                scope,
+                client,
+                false,
+                anynote_core::tr!("document_editor.image").into(),
+                window,
+                cx,
+            )
+        });
         self.images.subscription = Some(cx.subscribe_in(
             &image,
             window,
@@ -548,30 +587,30 @@ impl DocumentEditor {
         let input = cx.new(|cx| {
             InputState::new(window, cx)
                 .default_value(width.map(|n| n.to_string()).unwrap_or_default())
-                .placeholder("自适应")
+                .placeholder(anynote_core::tr!("document_editor.auto"))
         });
         let owner = cx.weak_entity();
         window.open_dialog(cx, move |dialog, _, _| {
             let input = input.clone();
             let owner = owner.clone();
             dialog
-                .title("图片显示宽度")
-                .child(div().child("32–4096 像素，留空为自适应"))
+                .title(anynote_core::tr!("document_editor.image_display_width"))
+                .child(div().child(anynote_core::tr!("document_editor.32_4096_pixels_leave_empty_for_auto")))
                 .child(
                     Input::new(&input)
                         .focus_ring(false)
                         .id("image-width-input")
-                        .aria_label("图片宽度"),
+                        .aria_label(anynote_core::tr!("document_editor.image_width")),
                 )
                 .footer(
                     DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
+                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label(anynote_core::tr!("shell.cancel"))))
                         .child(
                             DialogAction::new().child(
                                 Button::new("apply-image-width")
                                     .focus_ring(false)
                                     .primary()
-                                    .label("应用"),
+                                    .label(anynote_core::tr!("shell.apply")),
                             ),
                         ),
                 )
@@ -581,7 +620,7 @@ impl DocumentEditor {
                         .update(cx, |this, cx| {
                             let result = (|| {
                                 if generation != this.state.editor.document().generation() {
-                                    return Err("图片块已变化，请重新打开".into());
+                                    return Err(anynote_core::tr!("document_editor.the_image_block_changed_open_it_again").into());
                                 }
                                 let width = if value.trim().is_empty() {
                                     None
@@ -590,7 +629,7 @@ impl DocumentEditor {
                                         value
                                             .trim()
                                             .parse::<u32>()
-                                            .map_err(|_| "宽度须为 32–4096 整数")?,
+                                            .map_err(|_| anynote_core::tr!("document_editor.width_must_be_an_integer_from_32_to_4096"))?,
                                     )
                                 };
                                 let tx = anynote_editor::image::resize(
@@ -599,7 +638,7 @@ impl DocumentEditor {
                                     width,
                                     this.state.millis(),
                                 )
-                                .map_err(|_| "宽度须为 32–4096 整数")?;
+                                .map_err(|_| anynote_core::tr!("document_editor.width_must_be_an_integer_from_32_to_4096"))?;
                                 this.state.apply(tx)
                             })();
                             let done = result.is_ok();

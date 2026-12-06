@@ -44,7 +44,7 @@ fn segment(node: &Node) -> String {
     }
     title = title.trim_end_matches(['.', ' ']).into();
     if title.is_empty() {
-        title = "未命名".into();
+        title = anynote_core::tr!("open_export.untitled").into();
     }
     let base = title.split('.').next().unwrap().to_ascii_lowercase();
     if matches!(base.as_str(), "con" | "prn" | "aux" | "nul")
@@ -92,13 +92,12 @@ impl Stage<'_> {
     }
     fn record(&mut self, path: &str) -> ArchiveResult<()> {
         let entry = describe(self.root, path, self.cancel)?;
-        self.bytes = self
-            .bytes
-            .checked_add(entry.size)
-            .ok_or_else(|| ArchiveError::Invalid("导出超限".into()))?;
+        self.bytes = self.bytes.checked_add(entry.size).ok_or_else(|| {
+            ArchiveError::Invalid(anynote_core::tr!("archive.export_exceeds_the_limit").into())
+        })?;
         ensure(
             self.bytes <= SNAPSHOT_BYTES && self.entries.len() < MAX_ENTRIES,
-            "开放导出超过预算",
+            anynote_core::tr!("open_export.open_export_exceeds_the_size_limit"),
         )?;
         self.entries.insert(path.into(), entry);
         Ok(())
@@ -107,7 +106,7 @@ impl Stage<'_> {
         self.cancel.check()?;
         ensure(
             self.bytes + bytes.len() as u64 <= SNAPSHOT_BYTES,
-            "开放导出超过预算",
+            anynote_core::tr!("open_export.open_export_exceeds_the_size_limit"),
         )?;
         let mut f = self.file(path)?;
         f.write_all(bytes)?;
@@ -121,7 +120,10 @@ impl Stage<'_> {
         }
         let mut asset = book.asset_by_hash(hash)?;
         let size = asset.info().size;
-        ensure(self.bytes + size <= SNAPSHOT_BYTES, "开放导出超过预算")?;
+        ensure(
+            self.bytes + size <= SNAPSHOT_BYTES,
+            anynote_core::tr!("open_export.open_export_exceeds_the_size_limit"),
+        )?;
         let mut output = self.file(path)?;
         let mut offset = 0;
         while offset < size {
@@ -154,30 +156,37 @@ fn portable_scene(
     }
     stage.copy(&format!("_assets/{hash}.scene.json"), book, hash)?;
     let info = &assets[hash];
-    ensure(info.size <= 50 * 1024 * 1024, "白板场景超限")?;
+    ensure(
+        info.size <= 50 * 1024 * 1024,
+        anynote_core::tr!("open_export.the_whiteboard_scene_exceeds_the_limit"),
+    )?;
     let mut scene: Value = serde_json::from_slice(&fs::read(
         stage.root.join(format!("_assets/{hash}.scene.json")),
     )?)?;
-    let object = scene
-        .as_object_mut()
-        .ok_or_else(|| ArchiveError::Invalid("场景不是对象".into()))?;
+    let object = scene.as_object_mut().ok_or_else(|| {
+        ArchiveError::Invalid(anynote_core::tr!("open_export.the_scene_is_not_an_object").into())
+    })?;
     let files = object.remove("files").unwrap_or_else(|| json!({}));
-    let files = files
-        .as_object()
-        .ok_or_else(|| ArchiveError::Invalid("场景 files 无效".into()))?;
+    let files = files.as_object().ok_or_else(|| {
+        ArchiveError::Invalid(anynote_core::tr!("open_export.invalid_scene_files").into())
+    })?;
     object.insert("type".into(), json!("excalidraw"));
     object.insert("version".into(), json!(2));
     object.insert("source".into(), json!("Anynote"));
     for file in files.values() {
-        let id = file["resourceId"]
-            .as_str()
-            .ok_or_else(|| ArchiveError::Invalid("场景图片身份缺失".into()))?;
-        let hash = pins
-            .get(id)
-            .ok_or_else(|| ArchiveError::Invalid("场景图片未固定到修订".into()))?;
-        let image = assets
-            .get(hash)
-            .ok_or_else(|| ArchiveError::Invalid("场景图片缺失".into()))?;
+        let id = file["resourceId"].as_str().ok_or_else(|| {
+            ArchiveError::Invalid(
+                anynote_core::tr!("open_export.missing_scene_image_identity").into(),
+            )
+        })?;
+        let hash = pins.get(id).ok_or_else(|| {
+            ArchiveError::Invalid(
+                anynote_core::tr!("open_export.the_scene_image_is_not_pinned_to_a_revision").into(),
+            )
+        })?;
+        let image = assets.get(hash).ok_or_else(|| {
+            ArchiveError::Invalid(anynote_core::tr!("open_export.missing_scene_image").into())
+        })?;
         let path = format!("_assets/{hash}.{}", suffix(&image.mime));
         stage.copy(&path, book, hash)?;
         resources.insert(id.into(), path);
@@ -210,7 +219,9 @@ fn portable_scene(
         written += header.len() as u64 + image.size.div_ceil(3) * 4 + 3;
         ensure(
             stage.bytes + written <= SNAPSHOT_BYTES,
-            "嵌图场景超过导出预算",
+            anynote_core::tr!(
+                "open_export.the_scene_with_embedded_images_exceeds_the_export_limit"
+            ),
         )?;
         output.write_all(header.as_bytes())?;
         let mut asset = book.asset_by_hash(hash)?;
@@ -247,16 +258,22 @@ pub fn export_markdown(
     }
     ensure(
         snapshot.mode() == Some(SnapshotMode::Current),
-        "开放导出需要仅当前切面",
+        anynote_core::tr!("open_export.open_export_requires_a_current_content_only_snapshot"),
     )?;
     let target = destination(output)?;
-    ensure(!target.exists(), "导出目标已存在")?;
+    ensure(
+        !target.exists(),
+        anynote_core::tr!("archive.the_export_destination_already_exists"),
+    )?;
     let directory = tempfile::Builder::new()
         .prefix("anynote.markdown.")
         .tempdir_in(target.parent().unwrap())?;
     let book = ReadonlyNotebook::open(snapshot.path(), Some(snapshot.notebook_id()))?;
     let nodes = book.nodes()?;
-    ensure(nodes.len() <= MAX_ENTRIES - 2, "导出节点超限")?;
+    ensure(
+        nodes.len() <= MAX_ENTRIES - 2,
+        anynote_core::tr!("open_export.the_number_of_exported_items_exceeds_the_limit"),
+    )?;
     let by_id = nodes
         .iter()
         .map(|n| (n.id.clone(), n))
@@ -303,7 +320,7 @@ pub fn export_markdown(
                 .map_or_else(|| name.clone(), |id| format!("{}/{name}", paths[id]));
             if path.len() > 220 {
                 path = format!("_long/{name}");
-                warnings.insert("过长目录已映射到 _long；原目录关系见 EXPORT-MAP.json。".into());
+                warnings.insert(anynote_core::tr!("open_export.long_directory_paths_were_mapped_to_long_see_export_map_json_for_the_original_hierarchy").into());
             }
             paths.insert(node.id.clone(), path);
         }
@@ -410,15 +427,23 @@ pub fn export_markdown(
                         "[{}]({})\n",
                         data["title"]
                             .as_str()
-                            .unwrap_or("视频链接")
+                            .unwrap_or(anynote_core::tr!("open_export.video_link"))
                             .replace(['[', ']', '\\'], ""),
                         data["url"].as_str().unwrap()
                     ));
                 } else if kind == "core.whiteboard" && version == "1" {
                     let mut parts = Vec::new();
                     for (key, label, marker) in [
-                        ("previewResourceId", "白板预览", "!"),
-                        ("resourceId", "白板场景", ""),
+                        (
+                            "previewResourceId",
+                            anynote_core::tr!("document_editor.whiteboard_preview"),
+                            "!",
+                        ),
+                        (
+                            "resourceId",
+                            anynote_core::tr!("open_export.whiteboard_scene"),
+                            "",
+                        ),
                     ] {
                         if let Some(dest) = data[key].as_str().and_then(|id| exported.get(id)) {
                             parts.push(format!("{marker}[{label}]({})", link(path, dest)));
@@ -427,8 +452,10 @@ pub fn export_markdown(
                     body.push_str(&parts.join("\n\n"));
                     body.push('\n');
                 } else {
-                    warnings.insert(format!(
-                        "保留原始扩展块：{kind}@{version}；开放阅读器可能无法渲染。"
+                    warnings.insert(anynote_core::tr!(
+                        "open_export.retained_extension",
+                        kind = kind,
+                        version = version
                     ));
                     body.push_str(source);
                 }
@@ -446,7 +473,7 @@ pub fn export_markdown(
                         )
                     } else {
                         warnings.insert(
-                            "跨库或未导出目标链接保留 anynote:// 地址，需要 Anynote 打开。".into(),
+                            anynote_core::tr!("open_export.links_to_other_notebooks_or_unexported_items_retain_their_anynote_urls_and_require_anynote_to_open").into(),
                         );
                         c[0].into()
                     }
@@ -475,8 +502,8 @@ pub fn export_markdown(
         }
     }
     stage.put("EXPORT-MAP.json",&serde_json::to_vec_pretty(&json!({"format":"anynote.open-export.v1","notebookId":snapshot.notebook_id(),"resources":resources,"nodes":nodes.iter().map(|n|json!({"id":n.id,"parentId":n.parent_id,"title":n.title,"path":paths[&n.id]})).collect::<Vec<_>>()}))?)?;
-    let report = format!(
-        "普通 Markdown 导出：仅当前未删除内容。历史、回收站、图片显示尺寸与插件编辑能力不包含；扩展独立状态不包含。白板保留原场景 .scene.json、预览、图片原件与嵌图 Excalidraw 场景；批注为 JSON sidecar，target_asset_hash 对应 _assets 原件。EXPORT-MAP.json 保存目录和名称映射。完整恢复请使用完整 .anynote 导出。\n{}",
+    let report = anynote_core::tr!(
+        "open_export.report",
         warnings.into_iter().collect::<Vec<_>>().join("\n")
     );
     stage.put("EXPORT-REPORT.txt", report.as_bytes())?;
@@ -485,7 +512,10 @@ pub fn export_markdown(
         OpenExportFormat::Directory => {
             sync_tree(stage.root)?;
             destination(output)?;
-            ensure(!target.exists(), "目标在导出期间出现")?;
+            ensure(
+                !target.exists(),
+                anynote_core::tr!("open_export.the_destination_was_created_during_export"),
+            )?;
             fs::rename(stage.root, &target)?;
             sync_directory(target.parent().unwrap())?;
         }

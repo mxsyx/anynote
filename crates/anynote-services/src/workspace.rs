@@ -5,7 +5,9 @@ use std::sync::{Arc, atomic::AtomicBool};
 use uuid::Uuid;
 
 fn uuid(value: &str) -> ReadResult<Uuid> {
-    Uuid::parse_str(value).map_err(|_| ReadError::invalid_input("记录身份无效"))
+    Uuid::parse_str(value).map_err(|_| {
+        ReadError::invalid_input(anynote_core::tr!("workspace.invalid_record_identity"))
+    })
 }
 fn entry(book: Uuid, node: Node) -> ReadResult<Entry> {
     let mut result = Entry::new(DocumentId::new(book, uuid(&node.id)?), node.title);
@@ -153,7 +155,11 @@ pub fn execute(
             }
             WorkspaceReply::Done
         }
-        _ => return Err(ReadError::invalid_input("此命令需要工作区会话")),
+        _ => {
+            return Err(ReadError::invalid_input(anynote_core::tr!(
+                "workspace.this_command_requires_a_workspace_session"
+            )));
+        }
     })
 }
 pub fn search(
@@ -170,7 +176,11 @@ pub fn search(
         Some("markdown") => Some(NoteType::Markdown),
         Some("image") => Some(NoteType::Image),
         Some("pdf") => Some(NoteType::Pdf),
-        _ => return Err(ReadError::invalid_input("搜索类型无效")),
+        _ => {
+            return Err(ReadError::invalid_input(anynote_core::tr!(
+                "workspace.invalid_search_type"
+            )));
+        }
     };
     query.limit = 200;
     let response = catalog.search(&query, cancelled)?;

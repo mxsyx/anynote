@@ -46,6 +46,7 @@ impl Backend {
                     &serde_json::to_vec(&value)
                         .map_err(|_| ServiceError::new(ErrorCode::InvalidRequest))?,
                 )?;
+                anynote_core::i18n::set_language(value.language);
                 Some(R::Done)
             }
             C::CancelSearch { token } => {

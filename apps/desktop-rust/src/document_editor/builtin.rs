@@ -27,7 +27,7 @@ impl DocumentEditor {
             let source =
                 anynote_editor::builtin::insert(kind, &Uuid::new_v4().to_string()).unwrap();
             let result = if self.is_composing() {
-                Err("请先完成当前输入".into())
+                Err(anynote_core::tr!("document_editor.finish_the_current_input_first").into())
             } else {
                 let range = if let Some(start) = self.slash_start.take() {
                     self.state.projection.source_at(start)
@@ -113,10 +113,16 @@ impl DocumentEditor {
                             .child(div().line_height(rems(1.75)).child(body.value().to_owned())),
                     )
                     .child(
-                        icon_button(("edit-fields", key), IconName::SquarePen, "编辑字段")
-                            .on_click(cx.listener(move |this, _, window, cx| {
+                        icon_button(
+                            ("edit-fields", key),
+                            IconName::SquarePen,
+                            anynote_core::tr!("document_editor.edit_field"),
+                        )
+                        .on_click(
+                            cx.listener(move |this, _, window, cx| {
                                 this.edit_builtin(id, window, cx)
-                            })),
+                            }),
+                        ),
                     )
                     .into_any_element(),
             );
@@ -147,9 +153,9 @@ impl DocumentEditor {
                             IconName::ChevronDown
                         },
                         if open {
-                            "收起折叠块"
+                            anynote_core::tr!("document_editor.collapse_block")
                         } else {
-                            "展开折叠块"
+                            anynote_core::tr!("document_editor.expand_block")
                         },
                     )
                     .selected(open)
@@ -177,7 +183,12 @@ impl DocumentEditor {
                 .child(block.title())
                 .child(content)
                 .child(
-                    icon_button(("edit-fields", key), IconName::SquarePen, "编辑字段").on_click(
+                    icon_button(
+                        ("edit-fields", key),
+                        IconName::SquarePen,
+                        anynote_core::tr!("document_editor.edit_field"),
+                    )
+                    .on_click(
                         cx.listener(move |this, _, window, cx| this.edit_builtin(id, window, cx)),
                     ),
                 )
@@ -213,19 +224,30 @@ impl DocumentEditor {
             let mut form = Form::new().gap_3();
             for (_, label, input) in &fields {
                 form = form.child(
-                    Field::new().label(*label)
+                    Field::new()
+                        .label(*label)
                         .child(Textarea::new(input).h(rems(5.)).aria_label(*label)),
                 );
             }
-            let mut dialog = dialog.title(format!("编辑{}", block.title())).child(form);
-            if let Some(error) = feedback.borrow().clone() { dialog = dialog.child(div().child(error)); }
+            let mut dialog = dialog
+                .title(anynote_core::tr!("document_editor.edit", block.title()))
+                .child(form);
+            if let Some(error) = feedback.borrow().clone() {
+                dialog = dialog.child(div().child(error));
+            }
             dialog
                 .footer(
                     DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label("取消")))
+                        .child(DialogClose::new().trigger(|b| {
+                            b.focus_ring(false).label(anynote_core::tr!("shell.cancel"))
+                        }))
                         .child(
-                            DialogAction::new()
-                                .child(Button::new("apply-fields").focus_ring(false).primary().label("应用")),
+                            DialogAction::new().child(
+                                Button::new("apply-fields")
+                                    .focus_ring(false)
+                                    .primary()
+                                    .label(anynote_core::tr!("shell.apply")),
+                            ),
                         ),
                 )
                 .on_ok(move |_, window, cx| {
@@ -245,7 +267,12 @@ impl DocumentEditor {
                             .map_err(state::error)
                             .and_then(|tx| this.state.apply(tx));
                             let ok = result.is_ok();
-                            *feedback.borrow_mut() = result.as_ref().err().map(|_| "字段未应用：请检查长度（最多 2000 个 UTF-16 单元）；正文变化后请重新打开字段编辑。".into());
+                            *feedback.borrow_mut() = result.as_ref().err().map(|_| {
+                                anynote_core::tr!(
+                                    "document_editor.field_not_applied_check_the_length_up_to_2"
+                                )
+                                .into()
+                            });
                             cx.refresh_windows();
                             this.changed(result, window, cx);
                             ok
@@ -273,9 +300,9 @@ impl DocumentEditor {
                 let _ = this.update_in(cx, |this, _, cx| {
                     this.error = Some(
                         if result.is_ok() {
-                            "原文已导出"
+                            anynote_core::tr!("document_editor.source_exported")
                         } else {
-                            "无法导出原文，请重试"
+                            anynote_core::tr!("document_editor.could_not_export_source_try_again")
                         }
                         .into(),
                     );
@@ -449,7 +476,10 @@ mod tests {
                 .unwrap();
             let key = view.keys[ix];
             window.click(("edit-fields", key), cx);
-            let point = window.find_by_label("标题").bounds().center();
+            let point = window
+                .find_by_label(anynote_core::tr!("document_editor.title"))
+                .bounds()
+                .center();
             window.pointer_down(point, MouseButton::Left, cx);
             window.pointer_up(point, MouseButton::Left, cx);
             window.press(

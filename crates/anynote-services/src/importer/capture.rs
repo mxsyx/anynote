@@ -37,10 +37,9 @@ pub fn canonical(value: &Value) -> ImportResult<String> {
                 .join(",")
         ),
         Value::Number(n) => {
-            let n = n
-                .as_f64()
-                .filter(|v| v.is_finite())
-                .ok_or_else(|| ImportError::invalid("JSON 数值无效"))?;
+            let n = n.as_f64().filter(|v| v.is_finite()).ok_or_else(|| {
+                ImportError::invalid(anynote_core::tr!("importer.invalid_json_number"))
+            })?;
             ryu_js::Buffer::new().format(n).to_owned()
         }
         _ => serde_json::to_string(value)?,
@@ -129,7 +128,7 @@ pub(super) fn prepare(
 ) -> ImportResult<Capture> {
     check(
         file.metadata()?.is_file() && file.metadata()?.len() <= 90 * MIB,
-        "采集包超过 90 MiB",
+        anynote_core::tr!("importer.the_capture_package_exceeds_90_mib"),
     )?;
     let count = crate::archive::preflight_zip(
         &mut file,
@@ -140,7 +139,10 @@ pub(super) fn prepare(
     )
     .map_err(|e| ImportError::invalid(e.to_string()))?;
     let mut zip = zip::ZipArchive::new(file)?;
-    check(zip.len() == count, "采集包含重复条目")?;
+    check(
+        zip.len() == count,
+        anynote_core::tr!("importer.the_capture_package_contains_duplicate_entries"),
+    )?;
     let central = zip.central_directory_start();
     let mut ranges = Vec::new();
     for i in 0..zip.len() {
@@ -148,19 +150,26 @@ pub(super) fn prepare(
         let end = entry
             .data_start()
             .checked_add(entry.compressed_size())
-            .ok_or_else(|| ImportError::invalid("采集包范围溢出"))?;
+            .ok_or_else(|| {
+                ImportError::invalid(anynote_core::tr!(
+                    "importer.the_capture_package_range_overflows"
+                ))
+            })?;
         check(
             entry.header_start() < entry.data_start() && end <= central,
-            "采集包数据越界",
+            anynote_core::tr!("importer.capture_package_data_is_out_of_bounds"),
         )?;
         ranges.push((entry.header_start(), end));
     }
     ranges.sort_unstable();
     check(
         ranges.windows(2).all(|r| r[0].1 <= r[1].0),
-        "采集包数据重叠",
+        anynote_core::tr!("importer.capture_package_data_overlaps"),
     )?;
-    check(zip.len() <= 202, "采集条目过多")?;
+    check(
+        zip.len() <= 202,
+        anynote_core::tr!("importer.too_many_capture_entries"),
+    )?;
     let mut entries = BTreeMap::new();
     let mut total = 0;
     for i in 0..zip.len() {
@@ -169,7 +178,7 @@ pub(super) fn prepare(
         let name = entry.name().to_owned();
         check(
             name == "manifest.json" || name == "content.md" || asset_path(&name),
-            "采集包路径无效",
+            anynote_core::tr!("importer.invalid_capture_package_path"),
         )?;
         check(
             !entries.contains_key(&name)
@@ -181,7 +190,7 @@ pub(super) fn prepare(
                 && entry
                     .unix_mode()
                     .is_none_or(|m| m & 0xf000 == 0 || m & 0xf000 == 0x8000),
-            "重复、加密或非普通采集条目",
+            anynote_core::tr!("importer.duplicate_encrypted_or_non_regular_capture_entry"),
         )?;
         let limit = if name == "manifest.json" {
             MIB
@@ -190,7 +199,10 @@ pub(super) fn prepare(
         } else {
             20 * MIB
         };
-        check(entry.size() <= limit, "采集条目超过预算")?;
+        check(
+            entry.size() <= limit,
+            anynote_core::tr!("importer.the_capture_entry_exceeds_the_size_limit"),
+        )?;
         let mut output = tempfile::NamedTempFile::new_in(stage.dir.path())?;
         let mut hasher = Sha256::new();
         let mut size = 0;
@@ -203,17 +215,25 @@ pub(super) fn prepare(
             }
             size += n as u64;
             total += n as u64;
-            check(size <= limit && total <= 90 * MIB, "采集包解压超过预算")?;
+            check(
+                size <= limit && total <= 90 * MIB,
+                anynote_core::tr!("importer.the_extracted_capture_package_exceeds_the_size_limit"),
+            )?;
             hasher.update(&bytes[..n]);
             output.write_all(&bytes[..n])?;
         }
-        check(size == entry.size(), "采集条目大小不匹配")?;
+        check(
+            size == entry.size(),
+            anynote_core::tr!("importer.capture_entry_size_mismatch"),
+        )?;
         output.seek(SeekFrom::Start(0))?;
         entries.insert(name, (output, size, format!("{:x}", hasher.finalize())));
     }
     let mut metadata = entries
         .remove("manifest.json")
-        .ok_or_else(|| ImportError::invalid("缺少采集清单"))?
+        .ok_or_else(|| {
+            ImportError::invalid(anynote_core::tr!("importer.missing_capture_manifest"))
+        })?
         .0;
     let mut raw = String::new();
     metadata.read_to_string(&mut raw)?;
@@ -221,24 +241,27 @@ pub(super) fn prepare(
     for name in ["conversationId", "messageIds", "adapterVersion"] {
         check(
             value["source"].get(name).is_none_or(|v| !v.is_null()),
-            "采集可选字段不能为 null",
+            anynote_core::tr!("importer.optional_capture_fields_cannot_be_null"),
         )?;
     }
     let canonical_manifest = canonical(&value)?;
-    check(canonical_manifest.len() as u64 <= MIB, "采集清单超过预算")?;
+    check(
+        canonical_manifest.len() as u64 <= MIB,
+        anynote_core::tr!("importer.the_capture_manifest_exceeds_the_size_limit"),
+    )?;
     let manifest: Manifest = serde_json::from_str(&canonical_manifest)?;
     check(
         manifest.format == "anynote.capture"
             && manifest.version == 1
             && uuid::Uuid::parse_str(&manifest.capture_id).is_ok()
             && manifest.capture_id.len() == 36,
-        "采集格式或身份无效",
+        anynote_core::tr!("importer.invalid_capture_format_or_identity"),
     )?;
     check(
         !manifest.title.is_empty()
             && utf16(&manifest.title, 240)
             && ["selection", "chatgpt"].contains(&manifest.source.kind.as_str()),
-        "采集标题或来源无效",
+        anynote_core::tr!("importer.invalid_capture_title_or_source"),
     )?;
     let source = crate::network::public_url(&manifest.source.url)?;
     check(
@@ -246,10 +269,14 @@ pub(super) fn prepare(
             && source.fragment().is_none()
             && source.as_str() == manifest.source.url
             && utf16(source.as_str(), 4000),
-        "采集来源含隐私字段或未规范化",
+        anynote_core::tr!(
+            "importer.the_capture_source_contains_private_fields_or_is_not_normalized"
+        ),
     )?;
-    let captured = chrono::DateTime::parse_from_rfc3339(&manifest.source.captured_at)
-        .map_err(|_| ImportError::invalid("采集时间无效"))?;
+    let captured =
+        chrono::DateTime::parse_from_rfc3339(&manifest.source.captured_at).map_err(|_| {
+            ImportError::invalid(anynote_core::tr!("importer.invalid_capture_timestamp"))
+        })?;
     check(
         manifest.source.captured_at.ends_with('Z')
             && manifest
@@ -267,7 +294,7 @@ pub(super) fn prepare(
                 .message_ids
                 .as_ref()
                 .is_none_or(|v| v.len() <= 10000 && v.iter().all(|s| utf16(s, 200))),
-        "采集来源元数据超限",
+        anynote_core::tr!("importer.capture_source_metadata_exceeds_the_limit"),
     )?;
     check(
         manifest.assets.len() + manifest.missing.len() <= stage.budget.media_count
@@ -276,24 +303,27 @@ pub(super) fn prepare(
                 .missing
                 .iter()
                 .all(|m| utf16(&m.name, 240) && utf16(&m.reason, 500)),
-        "采集缺失报告无效",
+        anynote_core::tr!("importer.invalid_capture_missing_resource_report"),
     )?;
     let mut content = entries
         .remove("content.md")
-        .ok_or_else(|| ImportError::invalid("缺少正文"))?;
+        .ok_or_else(|| ImportError::invalid(anynote_core::tr!("importer.missing_content")))?;
     check(
         manifest.body.path == "content.md"
             && manifest.body.size == content.1
             && manifest.body.sha256 == content.2,
-        "采集正文大小或哈希不匹配",
+        anynote_core::tr!("importer.capture_content_size_or_hash_mismatch"),
     )?;
     let mut body = String::new();
     content.0.read_to_string(&mut body)?;
     check(
         utf16(&body, 2_000_000) && !body.contains("anynote-resource:"),
-        "采集正文超限或含笔记资源",
+        anynote_core::tr!("importer.capture_content_exceeds_the_limit_or_contains_note_resources"),
     )?;
-    check(entries.len() == manifest.assets.len(), "未声明的采集文件")?;
+    check(
+        entries.len() == manifest.assets.len(),
+        anynote_core::tr!("importer.undeclared_capture_file"),
+    )?;
     let mut paths = BTreeMap::new();
     let mut hashes = HashSet::new();
     let mut resources = Vec::new();
@@ -323,14 +353,16 @@ pub(super) fn prepare(
                 && utf16(&asset.name, 240)
                 && !asset.mime.is_empty()
                 && utf16(&asset.mime, 120),
-            "采集资源声明无效",
+            anynote_core::tr!("importer.invalid_capture_resource_declaration"),
         )?;
-        let mut entry = entries
-            .remove(&asset.path)
-            .ok_or_else(|| ImportError::invalid("采集资源缺失或重复"))?;
+        let mut entry = entries.remove(&asset.path).ok_or_else(|| {
+            ImportError::invalid(anynote_core::tr!(
+                "importer.missing_or_duplicate_capture_resource"
+            ))
+        })?;
         check(
             asset.size == entry.1 && asset.sha256 == entry.2,
-            "采集资源大小或哈希不匹配",
+            anynote_core::tr!("importer.capture_resource_size_or_hash_mismatch"),
         )?;
         let mime = if asset.mime.starts_with("image/")
             && !["image/png", "image/jpeg", "image/webp"].contains(&asset.mime.as_str())
@@ -348,7 +380,7 @@ pub(super) fn prepare(
         )?;
         paths.insert(asset.path, format!("anynote-resource:{}", resource.id));
         let mut item = ImportMedia::pending(
-            "采集包".into(),
+            anynote_core::tr!("importer.capture_package").into(),
             asset.name,
             if mime.starts_with("image/") {
                 MediaKind::Image
@@ -363,7 +395,11 @@ pub(super) fn prepare(
         resources.push(resource);
     }
     for missing in manifest.missing {
-        let mut item = ImportMedia::pending("采集包".into(), missing.name, MediaKind::Unsupported);
+        let mut item = ImportMedia::pending(
+            anynote_core::tr!("importer.capture_package").into(),
+            missing.name,
+            MediaKind::Unsupported,
+        );
         item.status = MediaStatus::Skipped;
         item.error = Some(missing.reason);
         report.media.push(item);
@@ -383,8 +419,9 @@ pub(super) fn prepare(
     })
 }
 pub(super) fn localize_body(body: &str, paths: &BTreeMap<String, String>) -> ImportResult<String> {
-    let root = markdown::to_mdast(body, &markdown::ParseOptions::gfm())
-        .map_err(|_| ImportError::invalid("采集 Markdown 无效"))?;
+    let root = markdown::to_mdast(body, &markdown::ParseOptions::gfm()).map_err(|_| {
+        ImportError::invalid(anynote_core::tr!("importer.invalid_capture_markdown"))
+    })?;
     let mut stack = vec![&root];
     let mut replacements = Vec::new();
     while let Some(node) = stack.pop() {
@@ -398,7 +435,9 @@ pub(super) fn localize_body(body: &str, paths: &BTreeMap<String, String>) -> Imp
             });
             check(
                 !RAW.is_match(&html.value),
-                "采集 HTML 媒体或链接必须转为 Markdown",
+                anynote_core::tr!(
+                    "importer.captured_html_media_and_links_must_be_converted_to_markdown"
+                ),
             )?;
         }
         let (url, definition) = match node {
@@ -413,13 +452,20 @@ pub(super) fn localize_body(body: &str, paths: &BTreeMap<String, String>) -> Imp
                     || url.split(':').next().is_some_and(|s| {
                         ["https", "http", "mailto"].contains(&s.to_ascii_lowercase().as_str())
                     }),
-                "采集正文包含未声明或不安全的资源引用",
+                anynote_core::tr!(
+                    "importer.capture_content_contains_undeclared_or_unsafe_resource_references"
+                ),
             )?;
             continue;
         };
         let p = node.position().unwrap();
-        let range = destination_range(&body[p.start.offset..p.end.offset], definition)
-            .ok_or_else(|| ImportError::invalid("无法定位采集链接"))?;
+        let range = destination_range(&body[p.start.offset..p.end.offset], definition).ok_or_else(
+            || {
+                ImportError::invalid(anynote_core::tr!(
+                    "importer.could_not_locate_the_capture_link"
+                ))
+            },
+        )?;
         replacements.push((
             p.start.offset + range.start..p.start.offset + range.end,
             target,

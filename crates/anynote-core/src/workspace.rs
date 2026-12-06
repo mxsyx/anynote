@@ -221,6 +221,7 @@ pub struct ReadingPosition {
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct Preferences {
+    pub language: crate::i18n::Language,
     pub theme: String,
     #[serde(deserialize_with = "finite_number")]
     pub font_size: f32,
@@ -239,6 +240,7 @@ pub struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            language: crate::i18n::Language::default(),
             theme: "system".into(),
             font_size: 16.,
             ui_font: String::new(),

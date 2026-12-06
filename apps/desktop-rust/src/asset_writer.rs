@@ -14,33 +14,42 @@ pub(crate) fn export_reader(
     cancel: &AtomicBool,
 ) -> Result<(), String> {
     if cancel.load(Ordering::Relaxed) {
-        return Err("导出已取消".into());
+        return Err(anynote_core::tr!("asset_writer.export_cancelled").into());
     }
-    let parent = path.parent().ok_or("导出位置无效")?;
+    let parent = path
+        .parent()
+        .ok_or(anynote_core::tr!("asset_writer.invalid_export_location"))?;
     let temporary = parent.join(format!(".anynote-export-{}", uuid::Uuid::new_v4()));
     let result = (|| {
         let mut output = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&temporary)
-            .map_err(|_| "无法创建导出文件")?;
+            .map_err(|_| anynote_core::tr!("asset_writer.could_not_create_export_file"))?;
         let mut buffer = [0u8; 64 * 1024];
         loop {
             if cancel.load(Ordering::Relaxed) {
-                return Err("导出已取消");
+                return Err(anynote_core::tr!("asset_writer.export_cancelled"));
             }
-            let count = reader.read(&mut buffer).map_err(|_| "文件读取失败")?;
+            let count = reader
+                .read(&mut buffer)
+                .map_err(|_| anynote_core::tr!("asset_writer.could_not_read_file"))?;
             if count == 0 {
                 break;
             }
-            output.write_all(&buffer[..count]).map_err(|_| "导出失败")?;
+            output
+                .write_all(&buffer[..count])
+                .map_err(|_| anynote_core::tr!("asset_writer.export_failed"))?;
         }
-        output.sync_all().map_err(|_| "导出失败")?;
+        output
+            .sync_all()
+            .map_err(|_| anynote_core::tr!("asset_writer.export_failed"))?;
         drop(output);
         if cancel.load(Ordering::Relaxed) {
-            return Err("导出已取消");
+            return Err(anynote_core::tr!("asset_writer.export_cancelled"));
         }
-        std::fs::rename(&temporary, path).map_err(|_| "无法写入导出位置")
+        std::fs::rename(&temporary, path)
+            .map_err(|_| anynote_core::tr!("asset_writer.could_not_write_to_export_location"))
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(temporary);

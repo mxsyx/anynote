@@ -19,7 +19,7 @@ impl Slot {
         ACTIVE
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
             .map(|_| Self)
-            .map_err(|_| "请先关闭正在播放的视频".into())
+            .map_err(|_| anynote_core::tr!("webview.close_the_playing_video_first").into())
     }
 }
 impl Drop for Slot {
@@ -45,7 +45,9 @@ pub(crate) fn builder() -> wry::WebViewBuilder<'static> {
 impl MediaHost {
     pub fn external(card: &VideoCard, window: &mut Window, cx: &mut App) -> Result<Self, String> {
         let slot = Slot::acquire()?;
-        let embed = card.embed().ok_or("此链接不支持嵌入播放")?;
+        let embed = card.embed().ok_or(anynote_core::tr!(
+            "webview.this_link_does_not_support_embedded_playback"
+        ))?;
         let allowed = embed.clone();
         let html = player_html(&embed);
         let native = WebView::build(
@@ -55,7 +57,7 @@ impl MediaHost {
             window,
             cx,
         )
-        .map_err(|e| format!("无法创建系统播放器：{e}"))?;
+        .map_err(|e| anynote_core::tr!("webview.could_not_create_system_player", e = e))?;
         // The external builder deliberately never installs IPC or a resource scheme.
         Ok(Self {
             view: Some(cx.new(|_| native)),
@@ -97,7 +99,7 @@ impl MediaHost {
             window,
             cx,
         )
-        .map_err(|e| format!("无法创建本地媒体视图：{e}"))?;
+        .map_err(|e| anynote_core::tr!("webview.could_not_create_local_media_view", e = e))?;
         Ok((
             Self {
                 view: Some(cx.new(|_| native)),
@@ -124,12 +126,15 @@ impl MediaHost {
     pub fn set_visible(&self, visible: bool, cx: &mut App) -> Result<(), String> {
         self.view
             .as_ref()
-            .ok_or("视图已关闭")?
+            .ok_or(anynote_core::tr!("webview.view_closed"))?
             .update(cx, |view, _| view.set_visible(visible))
             .map_err(|e| e.to_string())
     }
     pub fn focus(&self, window: &mut Window, cx: &mut App) -> Result<(), String> {
-        let view = self.view.as_ref().ok_or("视图已关闭")?;
+        let view = self
+            .view
+            .as_ref()
+            .ok_or(anynote_core::tr!("webview.view_closed"))?;
         view.read(cx).focus_handle(cx).focus(window, cx);
         view.read(cx).raw().focus().map_err(|e| e.to_string())
     }
@@ -157,9 +162,10 @@ impl Drop for MediaHost {
 fn player_html(embed: &str) -> String {
     // Only validated templates reach this function. The iframe cannot open windows,
     // navigate its parent, submit forms, or request camera/microphone permissions.
+    let title = anynote_core::tr!("document_editor.video");
     let embed = embed.replace('&', "&amp;");
     format!(
-        r#"<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src {embed}; style-src 'nonce-player'; object-src 'none'; base-uri 'none'; form-action 'none'"><style nonce="player">html,body,iframe{{margin:0;width:100%;height:100%;border:0;overflow:hidden}}</style><iframe title="视频播放器" src="{embed}" sandbox="allow-scripts allow-same-origin allow-presentation" allow="fullscreen; encrypted-media" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>"#
+        r#"<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src {embed}; style-src 'nonce-player'; object-src 'none'; base-uri 'none'; form-action 'none'"><style nonce="player">html,body,iframe{{margin:0;width:100%;height:100%;border:0;overflow:hidden}}</style><iframe title="{title}" src="{embed}" sandbox="allow-scripts allow-same-origin allow-presentation" allow="fullscreen; encrypted-media" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>"#
     )
 }
 fn local_response(

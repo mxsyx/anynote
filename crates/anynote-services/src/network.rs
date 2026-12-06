@@ -80,26 +80,29 @@ pub fn is_public_address(address: IpAddr) -> bool {
     }
 }
 pub fn public_url(raw: &str) -> ImportResult<Url> {
-    let u = Url::parse(raw).map_err(|_| ImportError::invalid("URL 无效"))?;
+    let u = Url::parse(raw)
+        .map_err(|_| ImportError::invalid(anynote_core::tr!("network.invalid_url")))?;
     check(
         ["http", "https"].contains(&u.scheme())
             && u.username().is_empty()
             && u.password().is_none()
             && u.host_str().is_some(),
-        "仅允许无凭据的 HTTP(S) 地址",
+        anynote_core::tr!("network.only_http_s_urls_without_credentials_are_allowed"),
     )?;
     Ok(u)
 }
 fn validate_addresses(addresses: &[SocketAddr]) -> ImportResult<()> {
     check(
         !addresses.is_empty() && addresses.iter().all(|a| is_public_address(a.ip())),
-        "不允许私网、回环、链路本地或保留地址",
+        anynote_core::tr!(
+            "network.private_loopback_link_local_and_reserved_addresses_are_not_allowed"
+        ),
     )
 }
 fn validate_peer(peer: Option<SocketAddr>, pinned: SocketAddr) -> ImportResult<()> {
     check(
         peer == Some(pinned) && is_public_address(pinned.ip()),
-        "连接地址校验失败",
+        anynote_core::tr!("network.connection_address_validation_failed"),
     )
 }
 #[derive(Debug)]
@@ -119,7 +122,7 @@ pub async fn download<W: AsyncWrite + Unpin>(
 ) -> ImportResult<Download> {
     check(
         max_bytes > 0 && max_bytes <= 50 * 1024 * 1024 && response_ms > 0 && response_ms <= 30_000,
-        "下载预算无效",
+        anynote_core::tr!("network.invalid_download_limits"),
     )?;
     emit(|| NetworkEvent::Start {
         url: raw.into(),
@@ -141,7 +144,7 @@ async fn bounded<T>(
     tokio::select! {
         biased;
         _=cancel.cancelled()=>Err(ImportError::cancelled()),
-        result=tokio::time::timeout(Duration::from_millis(response_ms),future)=>result.map_err(|_|ImportError::invalid("下载超时"))?,
+        result=tokio::time::timeout(Duration::from_millis(response_ms),future)=>result.map_err(|_|ImportError::invalid(anynote_core::tr!("network.download_timed_out")))?,
     }
 }
 async fn download_inner<W: AsyncWrite + Unpin>(
@@ -183,15 +186,22 @@ async fn download_inner<W: AsyncWrite + Unpin>(
         let response = request(&u, pinned).await?;
         validate_peer(response.remote_addr(), pinned)?;
         if response.status().is_redirection() {
-            check(redirect < 5, "重定向次数超限")?;
+            check(
+                redirect < 5,
+                anynote_core::tr!("network.too_many_redirects"),
+            )?;
             let location = response
                 .headers()
                 .get(reqwest::header::LOCATION)
                 .and_then(|v| v.to_str().ok())
-                .ok_or_else(|| ImportError::invalid("重定向地址缺失"))?;
+                .ok_or_else(|| {
+                    ImportError::invalid(anynote_core::tr!("network.missing_redirect_url"))
+                })?;
             u = public_url(
                 u.join(location)
-                    .map_err(|_| ImportError::invalid("重定向地址无效"))?
+                    .map_err(|_| {
+                        ImportError::invalid(anynote_core::tr!("network.invalid_redirect_url"))
+                    })?
                     .as_str(),
             )?;
             continue;
@@ -251,11 +261,11 @@ async fn consume<W: AsyncWrite + Unpin>(
 ) -> ImportResult<Download> {
     check(
         response.status() == reqwest::StatusCode::OK,
-        "下载 HTTP 状态失败",
+        anynote_core::tr!("network.the_download_returned_an_unsuccessful_http_status"),
     )?;
     check(
         response.content_length().is_none_or(|n| n <= max_bytes),
-        "响应大小超过上限",
+        anynote_core::tr!("network.the_response_exceeds_the_size_limit"),
     )?;
     let content_type = response
         .headers()
@@ -269,7 +279,10 @@ async fn consume<W: AsyncWrite + Unpin>(
             bytes: bytes.len() as u64,
         });
         size += bytes.len() as u64;
-        check(size <= max_bytes, "响应大小超过上限")?;
+        check(
+            size <= max_bytes,
+            anynote_core::tr!("network.the_response_exceeds_the_size_limit"),
+        )?;
         sink.write_all(&bytes).await?;
     }
     sink.flush().await?;

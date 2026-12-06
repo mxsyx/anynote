@@ -25,7 +25,7 @@ impl BackupBatch {
 
 pub fn create_batch(root: &Target, set: BackupSet, probe: &dyn VolumeProbe) -> Result<BackupBatch> {
     set.validate()
-        .map_err(|e| Error::new(&e.code, "备份记录无效"))?;
+        .map_err(|e| Error::new(&e.code, anynote_core::tr!("backup.invalid_backup_record")))?;
     let session = Session::open(root, &[], probe)?;
     let parent = checked_local_path(&root.path, "batches")?;
     fs::create_dir_all(&parent)?;
@@ -62,8 +62,12 @@ pub fn open_batch(root: &Target, id: &str, probe: &dyn VolumeProbe) -> Result<Ba
     batch
         .set
         .validate()
-        .map_err(|e| Error::new(&e.code, "备份记录无效"))?;
-    require(batch.set.id == id, "MANIFEST_INVALID", "备份记录身份不匹配")?;
+        .map_err(|e| Error::new(&e.code, anynote_core::tr!("backup.invalid_backup_record")))?;
+    require(
+        batch.set.id == id,
+        "MANIFEST_INVALID",
+        anynote_core::tr!("backup.backup_record_identity_mismatch"),
+    )?;
     batch.target(root)?;
     session.guard()?;
     Ok(batch)
@@ -79,7 +83,11 @@ pub fn list_batches(root: &Target, probe: &dyn VolumeProbe) -> Result<Vec<Backup
     for entry in fs::read_dir(path)? {
         let id = entry?.file_name().to_string_lossy().into_owned();
         if uuid::Uuid::parse_str(&id).is_ok() {
-            require(ids.len() < 10000, "BACKUP_LIMIT", "备份记录数量超限")?;
+            require(
+                ids.len() < 10000,
+                "BACKUP_LIMIT",
+                anynote_core::tr!("backup.too_many_backup_records"),
+            )?;
             ids.push(id);
         }
     }

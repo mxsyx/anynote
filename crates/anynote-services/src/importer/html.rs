@@ -32,7 +32,7 @@ pub fn convert_html(
 ) -> ImportResult<ConvertedHtml> {
     check(
         budget.valid() && !html.is_empty() && html.len() as u64 <= budget.html_bytes,
-        "HTML 为空或超过预算",
+        anynote_core::tr!("importer.html_is_empty_or_exceeds_the_size_limit"),
     )?;
     cancelled(cancel)?;
     let original = Document::from(html);
@@ -40,7 +40,10 @@ pub fn convert_html(
     let mut stack = vec![(original.root(), 0)];
     while let Some((node, depth)) = stack.pop() {
         nodes += 1;
-        check(nodes <= 100_000 && depth <= 256, "HTML 结构超过预算")?;
+        check(
+            nodes <= 100_000 && depth <= 256,
+            anynote_core::tr!("importer.the_html_structure_exceeds_the_limit"),
+        )?;
         for child in node.children_it(false) {
             stack.push((child, depth + 1));
         }
@@ -150,7 +153,7 @@ pub fn convert_html(
                 if tag.as_ref() == "a" {
                     element.text().trim().to_owned()
                 } else {
-                    "媒体".into()
+                    anynote_core::tr!("importer.media").into()
                 }
             });
         let mut item = ImportMedia::pending(raw, truncate_utf16(&name, 240), kind);
@@ -165,7 +168,10 @@ pub fn convert_html(
         item.marker = Some(marker.clone());
         element.replace_with_html(format!("<p>({marker})</p>"));
         media.push(item);
-        check(media.len() <= budget.media_count, "媒体数量超过预算")?;
+        check(
+            media.len() <= budget.media_count,
+            anynote_core::tr!("importer.the_number_of_media_items_exceeds_the_limit"),
+        )?;
     }
     let input = original.html().to_string();
     let article = if page {
@@ -197,7 +203,7 @@ pub fn convert_html(
     media.retain(|m| body.contains(&format!("({})", m.marker.as_deref().unwrap())));
     Ok(ConvertedHtml {
         title: if title.is_empty() {
-            "网页收藏".into()
+            anynote_core::tr!("importer.web_clipping").into()
         } else {
             truncate_utf16(&title, 240)
         },
@@ -281,7 +287,10 @@ fn escape(s: &str) -> String {
     NUMBER.replace(&out, "$1\\. ").into_owned()
 }
 fn render(node: NodeRef<'_>, base: &str, depth: usize) -> ImportResult<String> {
-    check(depth <= 256, "HTML 结构超过预算")?;
+    check(
+        depth <= 256,
+        anynote_core::tr!("importer.the_html_structure_exceeds_the_limit"),
+    )?;
     if node.is_text() {
         static SPACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\t\r\n ]+").unwrap());
         return Ok(escape(&SPACE.replace_all(&node.text(), " ")));

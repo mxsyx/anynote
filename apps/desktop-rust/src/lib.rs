@@ -22,3 +22,5 @@ pub mod webview;
 pub mod workspace;
 
 pub mod management;
+
+mod i18n;

@@ -72,6 +72,7 @@ pub struct BoardView {
     _receiver: Option<Task<()>>,
     timeout: Option<Task<()>>,
     _theme: Subscription,
+    _locale: Subscription,
 }
 impl EventEmitter<BoardViewEvent> for BoardView {}
 impl Focusable for BoardView {
@@ -92,7 +93,7 @@ impl BoardView {
         } else {
             "light"
         };
-        let bootstrap = json!({"token":token,"scene":scene.to_json(),"theme":theme});
+        let bootstrap = json!({"token":token,"scene":scene.to_json(),"theme":theme,"locale":anynote_core::i18n::language().code()});
         let result = WebView::build(
             wry::WebViewBuilder::new()
                 .with_incognito(true)
@@ -148,7 +149,13 @@ impl BoardView {
         );
         let (webview, error) = match result {
             Ok(view) => (Some(cx.new(|_| view)), None),
-            Err(error) => (None, Some(format!("无法打开系统白板：{error}"))),
+            Err(error) => (
+                None,
+                Some(anynote_core::tr!(
+                    "board.could_not_open_system_whiteboard",
+                    error = error
+                )),
+            ),
         };
         let focus = webview
             .as_ref()
@@ -173,13 +180,22 @@ impl BoardView {
             };
             let _ = this.send(json!({"kind":"theme","theme":theme}), cx);
         });
+        let locale = cx.observe_global::<crate::i18n::Locale>(|this, cx| {
+            let _ = this.send(
+                json!({"kind":"locale","locale":anynote_core::i18n::language().code()}),
+                cx,
+            );
+        });
         let startup = cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_secs(30))
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if !this.ready && this.error.is_none() {
-                    this.error = Some("白板加载超时，请取消后重新打开".into());
+                    this.error = Some(
+                        anynote_core::tr!("board.whiteboard_timed_out_cancel_and_open_it_again")
+                            .into(),
+                    );
                     cx.notify();
                 }
             });
@@ -195,6 +211,7 @@ impl BoardView {
             _receiver: Some(task),
             timeout: Some(startup),
             _theme: theme,
+            _locale: locale,
         }
     }
     pub(super) fn is_loading(&self) -> bool {
@@ -210,7 +227,7 @@ impl BoardView {
     }
     pub(super) fn capture(&mut self, preview: bool, cx: &mut Context<Self>) -> Result<(), String> {
         if !self.ready || self.pending.is_some() {
-            return Err("白板尚未就绪，请稍后重试".into());
+            return Err(anynote_core::tr!("board.whiteboard_not_ready_try_again_shortly").into());
         }
         let request = Uuid::new_v4();
         self.send(
@@ -227,7 +244,10 @@ impl BoardView {
                     this.pending = None;
                     this.resume(cx);
                     cx.emit(BoardViewEvent::Failed(
-                        "白板快照超时，草稿已保留，请重试".into(),
+                        anynote_core::tr!(
+                            "board.whiteboard_capture_timed_out_draft_preserved_try_again"
+                        )
+                        .into(),
                     ));
                 }
             });
@@ -244,7 +264,7 @@ impl BoardView {
         command["token"] = json!(self.token);
         self.webview
             .as_ref()
-            .ok_or("白板视图不可用")?
+            .ok_or(anynote_core::tr!("board.whiteboard_view_unavailable"))?
             .read(cx)
             .raw()
             .evaluate_script(&format!("window.anynoteBoard?.({command});"))

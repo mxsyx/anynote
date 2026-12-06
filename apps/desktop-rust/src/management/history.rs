@@ -78,7 +78,7 @@ impl ListDelegate for BackupHistory {
         let disabled = owner.read(cx).busy() || backup.status() != TaskStatus::Completed;
         let operation = backup.restore().clone();
         let focus = focus.clone();
-        let mut metadata = format!("{} 个笔记本", backup.notebooks());
+        let mut metadata = anynote_core::tr!("management.notebooks", backup.notebooks());
         if let Some(bytes) = backup.bytes() {
             metadata.push_str(&format!(" · {}", targets::backup_size(bytes)));
         }
@@ -126,8 +126,8 @@ impl ListDelegate for BackupHistory {
                             .small()
                             .ghost()
                             .icon(IconName::RotateCcw)
-                            .accessibility_label("恢复")
-                            .tooltip("恢复")
+                            .accessibility_label(anynote_core::tr!("workspace.restore"))
+                            .tooltip(anynote_core::tr!("workspace.restore"))
                             .disabled(disabled)
                             .on_click(cx.listener(move |_, _, window, cx| {
                                 focus.focus(window, cx);
@@ -159,6 +159,6 @@ impl ListDelegate for BackupHistory {
             .p_2()
             .text_sm()
             .text_color(cx.theme().muted_foreground)
-            .child("没有备份记录")
+            .child(anynote_core::tr!("management.no_backups"))
     }
 }

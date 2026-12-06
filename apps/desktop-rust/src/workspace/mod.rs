@@ -143,6 +143,7 @@ pub struct Workspace {
     document_region_focus: FocusHandle,
     outline_region_focus: FocusHandle,
     outline_focus: FocusHandle,
+    outline: Entity<gpui_kit::component::list::ListState<inspector::Outline>>,
     books: Vec<Book>,
     book: Option<Uuid>,
     nodes: Vec<Entry>,
@@ -202,7 +203,9 @@ async fn call(client: &BackendClient, command: WorkspaceCommand) -> ServiceResul
 impl Workspace {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         cx.set_global(WorkspaceWindow(window.window_handle(), cx.weak_entity()));
-        let query = cx.new(|cx| InputState::new(window, cx).placeholder("搜索笔记"));
+        let query = cx.new(|cx| {
+            InputState::new(window, cx).placeholder(anynote_core::tr!("workspace.search_notes"))
+        });
         let tree = cx.new(|cx| TreeState::new(cx));
         let focus = cx.focus_handle().tab_stop(true);
         focus.focus(window, cx);
@@ -210,6 +213,11 @@ impl Workspace {
         let search_results = cx.new(|cx| {
             gpui_kit::component::list::ListState::new(search::SearchResults::new(owner), window, cx)
         });
+        let owner = cx.weak_entity();
+        let outline = cx.new(|cx| {
+            gpui_kit::component::list::ListState::new(inspector::Outline::new(owner), window, cx)
+        });
+        let outline_focus = outline.read(cx).focus_handle(cx);
         let mut this = Self {
             focus,
             notebook_focus: cx.focus_handle().tab_stop(true),
@@ -217,8 +225,9 @@ impl Workspace {
             backup_focus: cx.focus_handle().tab_stop(true),
             tree_region_focus: cx.focus_handle(),
             document_region_focus: cx.focus_handle(),
-            outline_region_focus: cx.focus_handle(),
-            outline_focus: cx.focus_handle().tab_stop(true),
+            outline_region_focus: cx.focus_handle().tab_stop(true),
+            outline_focus,
+            outline,
             books: vec![],
             book: None,
             nodes: vec![],
@@ -259,6 +268,28 @@ impl Workspace {
             subscriptions: vec![],
             operation: None,
         };
+        this.subscriptions.push(cx.on_focus(
+            &this.outline_region_focus,
+            window,
+            |this, window, cx| {
+                this.sync_outline(window, cx);
+                this.outline_focus.focus(window, cx);
+            },
+        ));
+        crate::i18n::apply(this.preferences.language, cx);
+        this.subscriptions
+            .push(
+                cx.observe_global_in::<crate::i18n::Locale>(window, |this, window, cx| {
+                    this.query.update(cx, |input, cx| {
+                        input.set_placeholder(
+                            anynote_core::tr!("workspace.search_notes"),
+                            window,
+                            cx,
+                        )
+                    });
+                    cx.notify();
+                }),
+            );
         this.subscriptions.push(
             cx.subscribe_in(&query, window, |this, _, event, window, cx| {
                 if this.show_search && matches!(event, InputEvent::Change) {
@@ -314,7 +345,7 @@ impl Workspace {
         }
         self.note_task = None;
         let Some(client) = self.client(cx) else {
-            self.status = "后端不可用".into();
+            self.status = anynote_core::tr!("workspace.backend_unavailable").into();
             return;
         };
         if !client.is_connected() {
@@ -322,7 +353,7 @@ impl Workspace {
                 return;
             }
             self.busy = true;
-            self.status = "正在重新连接".into();
+            self.status = anynote_core::tr!("workspace.reconnecting").into();
             cx.notify();
             cx.spawn_in(window, async move |this, cx| {
                 let result = client.reconnect().recv().await;
@@ -335,7 +366,8 @@ impl Workspace {
                         }
                         _ => {
                             BackendSession::end_reconnect(None, cx);
-                            this.status = "重新连接失败，请重试".into();
+                            this.status =
+                                anynote_core::tr!("workspace.could_not_reconnect_try_again").into();
                             cx.notify();
                         }
                     }
@@ -345,7 +377,7 @@ impl Workspace {
             return;
         }
         self.busy = true;
-        self.status = "正在加载".into();
+        self.status = anynote_core::tr!("workspace.loading").into();
         let generation = self.generation;
         let book = self.book;
         let load_preferences = !self.preferences_loaded;
@@ -406,6 +438,7 @@ impl Workspace {
                     Ok((books, nodes, selected, preferences)) => {
                         if load_preferences {
                             this.preferences = preferences;
+                            crate::i18n::apply(this.preferences.language, cx);
                             this.preferences_loaded = true;
                             shortcuts::apply(&this.preferences, cx);
                             this.apply_theme(window, cx);
@@ -425,7 +458,12 @@ impl Workspace {
                             this.persist_preferences(window, cx);
                         }
                     }
-                    Err(error) => this.status = format!("无法加载，请重试：{}", error_text(&error)),
+                    Err(error) => {
+                        this.status = anynote_core::tr!(
+                            "workspace.could_not_load_try_again",
+                            error_text(&error)
+                        )
+                    }
                 }
                 cx.notify();
             });
@@ -527,9 +565,12 @@ impl Workspace {
                     let result = call(&client, WorkspaceCommand::SetPreferences(prefs)).await;
                     let again = this
                         .update(cx, |this, cx| {
-                            this.preferences_error = result
-                                .err()
-                                .map(|error| format!("无法保存设置：{}", error_text(&error)));
+                            this.preferences_error = result.err().map(|error| {
+                                anynote_core::tr!(
+                                    "workspace.could_not_save_settings",
+                                    error_text(&error)
+                                )
+                            });
                             let again =
                                 this.preferences_pending && this.preferences_error.is_none();
                             if !again {
@@ -546,7 +587,10 @@ impl Workspace {
             })
             .detach();
         } else {
-            self.preferences_error = Some("后端尚未连接，设置尚未保存".into());
+            self.preferences_error = Some(
+                anynote_core::tr!("workspace.backend_disconnected_settings_have_not_been_saved")
+                    .into(),
+            );
             cx.notify();
         }
     }
@@ -610,16 +654,31 @@ fn preferred_book(
 
 fn error_text(error: &ServiceError) -> &'static str {
     match error.code() {
-        ErrorCode::Conflict => "笔记已更改，请刷新后重试",
-        ErrorCode::Busy => "笔记本正被占用，请稍后重试",
-        ErrorCode::NotFound => "笔记或目录不存在，请刷新",
-        ErrorCode::Disconnected | ErrorCode::StaleSession => "后端连接已中断，请重新连接",
-        ErrorCode::InvalidRequest => "参数无效，请检查名称、目标目录或输入内容",
-        ErrorCode::Timeout => "响应超时，请刷新检查结果",
-        ErrorCode::Cancelled => "操作已取消",
-        _ => "无法访问笔记本，请检查目录和权限后重试",
+        ErrorCode::Conflict => {
+            anynote_core::tr!("workspace.the_note_changed_refresh_and_try_again")
+        }
+        ErrorCode::Busy => anynote_core::tr!("workspace.the_notebook_is_busy_try_again_later"),
+        ErrorCode::NotFound => {
+            anynote_core::tr!("workspace.note_or_directory_not_found_refresh_to_continue")
+        }
+        ErrorCode::Disconnected | ErrorCode::StaleSession => {
+            anynote_core::tr!("workspace.backend_disconnected_reconnect_to_continue")
+        }
+        ErrorCode::InvalidRequest => {
+            anynote_core::tr!("workspace.invalid_input_check_the_name_destination_or_input")
+        }
+        ErrorCode::Timeout => {
+            anynote_core::tr!("workspace.response_timed_out_refresh_to_check_the_result")
+        }
+        ErrorCode::Cancelled => anynote_core::tr!("workspace.operation_cancelled"),
+        _ => anynote_core::tr!(
+            "workspace.could_not_access_notebook_check_the_directory_and_permissions"
+        ),
     }
 }
 
 #[cfg(all(test, feature = "ui-tests"))]
 mod tests;
+
+#[cfg(all(test, feature = "ui-tests"))]
+mod inspector_tests;

@@ -89,30 +89,36 @@ impl ArchiveManifest {
             self.format == "anynote.notebook"
                 && self.format_version == 1
                 && self.schema_version == 5,
-            "不支持的归档版本",
+            anynote_core::tr!("archive.unsupported_archive_version"),
         )?;
         ensure(
             uuid::Uuid::parse_str(&self.notebook_id).is_ok() && self.notebook_id.len() == 36,
-            "归档身份无效",
+            anynote_core::tr!("archive.invalid_archive_identity"),
         )?;
         ensure(
             self.database.path == "notebook.sqlite" && self.assets.len() <= 100000,
-            "归档数据库路径或附件数量无效",
+            anynote_core::tr!("archive.invalid_archive_database_path_or_attachment_count"),
         )?;
         let mut seen = BTreeSet::new();
         let mut total = 0u64;
         for e in std::iter::once(&self.database).chain(&self.assets) {
             asset_relative_path(&e.sha256)?;
-            ensure(seen.insert(&e.path), "重复清单项")?;
-            total = total
-                .checked_add(e.size)
-                .ok_or_else(|| ArchiveError::Invalid("归档超限".into()))?;
-            ensure(total <= SNAPSHOT_BYTES, "归档超过 20GiB")?;
+            ensure(
+                seen.insert(&e.path),
+                anynote_core::tr!("archive.duplicate_manifest_entry"),
+            )?;
+            total = total.checked_add(e.size).ok_or_else(|| {
+                ArchiveError::Invalid(anynote_core::tr!("archive.archive_exceeds_the_limit").into())
+            })?;
+            ensure(
+                total <= SNAPSHOT_BYTES,
+                anynote_core::tr!("archive.the_archive_exceeds_20_gib"),
+            )?;
         }
         for a in &self.assets {
             ensure(
                 a.path == asset_relative_path(&a.sha256)?,
-                "附件路径与 hash 不符",
+                anynote_core::tr!("archive.the_attachment_path_does_not_match_its_hash"),
             )?;
         }
         if let Some(r) = &self.required_extensions {
@@ -120,7 +126,7 @@ impl ArchiveManifest {
                 r.data
                     .iter()
                     .all(|d| d.schema_version > 0 && d.schema_version <= 9_007_199_254_740_991),
-                "内容版本无效",
+                anynote_core::tr!("archive.invalid_content_version"),
             )?;
         }
         Ok(())
@@ -143,7 +149,10 @@ pub(crate) fn copy_hash(
             break;
         }
         total += n as u64;
-        ensure(total <= max, "文件超过声明大小或预算")?;
+        ensure(
+            total <= max,
+            anynote_core::tr!("archive.the_file_exceeds_its_declared_size_or_the_size_limit"),
+        )?;
         digest.update(&buffer[..n]);
         output.write_all(&buffer[..n])?;
     }
@@ -155,7 +164,10 @@ pub(crate) fn describe(
     cancel: &Cancellation,
 ) -> ArchiveResult<ArchiveEntry> {
     let file = checked_local_path(root, relative)?;
-    ensure(fs::metadata(&file)?.is_file(), "不是普通文件")?;
+    ensure(
+        fs::metadata(&file)?.is_file(),
+        anynote_core::tr!("backup.not_a_regular_file"),
+    )?;
     let (size, sha256) = copy_hash(
         &mut File::open(file)?,
         &mut std::io::sink(),
@@ -170,13 +182,12 @@ pub(crate) fn describe(
     })
 }
 pub(crate) fn destination(path: &Path) -> ArchiveResult<PathBuf> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| ArchiveError::Invalid("缺少目标目录".into()))?;
-    let name = path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .ok_or_else(|| ArchiveError::Invalid("目标文件名无效".into()))?;
+    let parent = path.parent().ok_or_else(|| {
+        ArchiveError::Invalid(anynote_core::tr!("archive.missing_destination_directory").into())
+    })?;
+    let name = path.file_name().and_then(|s| s.to_str()).ok_or_else(|| {
+        ArchiveError::Invalid(anynote_core::tr!("archive.invalid_destination_filename").into())
+    })?;
     Ok(checked_local_path(parent, name)?)
 }
 
@@ -190,7 +201,10 @@ pub(crate) fn write_zip(
     cancel: &Cancellation,
 ) -> ArchiveResult<u64> {
     let target = destination(output)?;
-    ensure(!target.exists(), "导出目标已存在")?;
+    ensure(
+        !target.exists(),
+        anynote_core::tr!("archive.the_export_destination_already_exists"),
+    )?;
     let mut staging = tempfile::Builder::new()
         .prefix("anynote.archive.")
         .suffix(".partial")
@@ -200,11 +214,11 @@ pub(crate) fn write_zip(
         metadata
             .as_ref()
             .is_none_or(|m| m.len() as u64 <= MANIFEST_BYTES),
-        "清单超过 16MiB",
+        anynote_core::tr!("archive.the_manifest_exceeds_16_mib"),
     )?;
     ensure(
         entries.len() + usize::from(metadata.is_some()) <= MAX_ENTRIES,
-        "导出条目超限",
+        anynote_core::tr!("archive.the_number_of_export_entries_exceeds_the_limit"),
     )?;
     let mut total = metadata.as_ref().map_or(0, |m| m.len() as u64);
     let mut names = BTreeSet::new();
@@ -221,25 +235,40 @@ pub(crate) fn write_zip(
         }
         for e in entries {
             cancel.check()?;
-            ensure(names.insert(e.path.to_lowercase()), "重复导出路径")?;
-            total = total
-                .checked_add(e.size)
-                .ok_or_else(|| ArchiveError::Invalid("导出超限".into()))?;
-            ensure(total <= SNAPSHOT_BYTES, "导出超过 20GiB")?;
+            ensure(
+                names.insert(e.path.to_lowercase()),
+                anynote_core::tr!("archive.duplicate_export_path"),
+            )?;
+            total = total.checked_add(e.size).ok_or_else(|| {
+                ArchiveError::Invalid(anynote_core::tr!("archive.export_exceeds_the_limit").into())
+            })?;
+            ensure(
+                total <= SNAPSHOT_BYTES,
+                anynote_core::tr!("archive.the_export_exceeds_20_gib"),
+            )?;
             let source = checked_local_path(root, &e.path)?;
             if source.is_dir() {
-                ensure(e.size == 0 && e.sha256.is_empty(), "目录声明无效")?;
+                ensure(
+                    e.size == 0 && e.sha256.is_empty(),
+                    anynote_core::tr!("archive.invalid_directory_declaration"),
+                )?;
                 zip.add_directory(&e.path, options)?;
                 continue;
             }
             let mut input = File::open(source)?;
-            ensure(input.metadata()?.is_file(), "导出条目不是普通文件")?;
+            ensure(
+                input.metadata()?.is_file(),
+                anynote_core::tr!("archive.the_export_entry_is_not_a_regular_file"),
+            )?;
             zip.start_file(
                 &e.path,
                 options.large_file(force_zip64 || e.size >= u32::MAX as u64),
             )?;
             let (size, hash) = copy_hash(&mut input, &mut zip, e.size, cancel)?;
-            ensure(size == e.size && hash == e.sha256, "导出文件在读取时改变")?;
+            ensure(
+                size == e.size && hash == e.sha256,
+                anynote_core::tr!("archive.the_exported_file_changed_while_being_read"),
+            )?;
         }
         zip.finish()?;
     }
@@ -264,7 +293,10 @@ pub fn export_archive(
     if snapshot.mode().is_none() {
         snapshot.prepare(mode, cancel)?;
     }
-    ensure(snapshot.mode() == Some(mode), "快照模式不匹配")?;
+    ensure(
+        snapshot.mode() == Some(mode),
+        anynote_core::tr!("archive.snapshot_mode_mismatch"),
+    )?;
     export_directory(
         snapshot.path(),
         snapshot.notebook_id(),
@@ -340,7 +372,10 @@ pub(crate) fn preflight_zip(
     check_cancel: impl Fn() -> ArchiveResult<()>,
 ) -> ArchiveResult<usize> {
     let length = file.metadata()?.len();
-    ensure((22..=max_bytes).contains(&length), "归档容器大小无效")?;
+    ensure(
+        (22..=max_bytes).contains(&length),
+        anynote_core::tr!("archive.invalid_archive_container_size"),
+    )?;
     let tail_len = length.min(65557) as usize;
     file.seek(SeekFrom::End(-(tail_len as i64)))?;
     let mut tail = vec![0; tail_len];
@@ -351,13 +386,18 @@ pub(crate) fn preflight_zip(
             tail[i..i + 4] == [0x50, 0x4b, 5, 6]
                 && i + 22 + u16_at(&tail, i + 20) as usize == tail_len
         })
-        .ok_or_else(|| ArchiveError::Invalid("ZIP 缺少结束记录".into()))?;
+        .ok_or_else(|| {
+            ArchiveError::Invalid(anynote_core::tr!("archive.zip_end_record_is_missing").into())
+        })?;
     ensure(
         u16_at(&tail, end + 4) == 0 && u16_at(&tail, end + 6) == 0,
-        "不支持分卷 ZIP",
+        anynote_core::tr!("archive.split_zip_archives_are_not_supported"),
     )?;
     let mut count = u16_at(&tail, end + 10) as u64;
-    ensure(u16_at(&tail, end + 8) as u64 == count, "ZIP 条目计数不符")?;
+    ensure(
+        u16_at(&tail, end + 8) as u64 == count,
+        anynote_core::tr!("archive.zip_entry_count_mismatch"),
+    )?;
     let mut central_size = u32_at(&tail, end + 12) as u64;
     let mut offset = u32_at(&tail, end + 16) as u64;
     let end_offset = length - tail_len as u64 + end as u64;
@@ -365,12 +405,12 @@ pub(crate) fn preflight_zip(
     if end >= 20 && tail[end - 20..end - 16] == [0x50, 0x4b, 6, 7] {
         ensure(
             u32_at(&tail, end - 16) == 0 && u32_at(&tail, end - 4) == 1,
-            "不支持分卷 ZIP64",
+            anynote_core::tr!("archive.split_zip64_archives_are_not_supported"),
         )?;
         let at = u64_at(&tail, end - 12);
         ensure(
             at.checked_add(56).is_some_and(|n| n <= end_offset - 20),
-            "ZIP64 记录越界",
+            anynote_core::tr!("archive.zip64_record_is_out_of_bounds"),
         )?;
         file.seek(SeekFrom::Start(at))?;
         let mut record = [0u8; 56];
@@ -380,10 +420,13 @@ pub(crate) fn preflight_zip(
                 && u64_at(&record, 4) >= 44
                 && u32_at(&record, 16) == 0
                 && u32_at(&record, 20) == 0,
-            "ZIP64 记录无效",
+            anynote_core::tr!("archive.invalid_zip64_record"),
         )?;
         count = u64_at(&record, 32);
-        ensure(u64_at(&record, 24) == count, "ZIP64 计数不符")?;
+        ensure(
+            u64_at(&record, 24) == count,
+            anynote_core::tr!("archive.zip64_count_mismatch"),
+        )?;
         central_size = u64_at(&record, 40);
         offset = u64_at(&record, 48);
         central_end = at;
@@ -391,7 +434,9 @@ pub(crate) fn preflight_zip(
     ensure(
         (2..=max_entries as u64).contains(&count)
             && offset.checked_add(central_size) == Some(central_end),
-        "ZIP 中央目录越界或数量超限",
+        anynote_core::tr!(
+            "archive.the_zip_central_directory_is_out_of_bounds_or_exceeds_the_entry_limit"
+        ),
     )?;
     file.seek(SeekFrom::Start(offset))?;
     let mut names = BTreeSet::new();
@@ -399,34 +444,49 @@ pub(crate) fn preflight_zip(
         check_cancel()?;
         let mut header = [0u8; 46];
         file.read_exact(&mut header)?;
-        ensure(header[..4] == [0x50, 0x4b, 1, 2], "ZIP 中央目录损坏")?;
+        ensure(
+            header[..4] == [0x50, 0x4b, 1, 2],
+            anynote_core::tr!("archive.the_zip_central_directory_is_corrupt"),
+        )?;
         let name_len = u16_at(&header, 28) as usize;
-        ensure((1..=120).contains(&name_len), "归档路径无效")?;
+        ensure(
+            (1..=120).contains(&name_len),
+            anynote_core::tr!("archive.invalid_archive_path"),
+        )?;
         let mut name = vec![0; name_len];
         file.read_exact(&mut name)?;
-        let name =
-            std::str::from_utf8(&name).map_err(|_| ArchiveError::Invalid("路径编码无效".into()))?;
+        let name = std::str::from_utf8(&name).map_err(|_| {
+            ArchiveError::Invalid(anynote_core::tr!("archive.invalid_path_encoding").into())
+        })?;
         ensure(
             valid_entry(name) && names.insert(name.to_owned()),
-            "归档路径不安全或重复",
+            anynote_core::tr!("archive.unsafe_or_duplicate_archive_path"),
         )?;
         ensure(
             u16_at(&header, 8) & 1 == 0
                 && matches!(u16_at(&header, 10), 0 | 8)
                 && u16_at(&header, 34) == 0,
-            "不支持加密、分卷或压缩方法",
+            anynote_core::tr!("archive.unsupported_encryption_split_archive_or_compression_method"),
         )?;
         let mode = u32_at(&header, 38) >> 16 & 0o170000;
-        ensure(mode == 0 || mode == 0o100000, "归档含链接或特殊文件")?;
+        ensure(
+            mode == 0 || mode == 0o100000,
+            anynote_core::tr!("archive.the_archive_contains_links_or_special_files"),
+        )?;
         let skip = u16_at(&header, 30) as u64 + u16_at(&header, 32) as u64;
-        let next = file
-            .stream_position()?
-            .checked_add(skip)
-            .ok_or_else(|| ArchiveError::Invalid("目录越界".into()))?;
-        ensure(next <= central_end, "ZIP 目录越界")?;
+        let next = file.stream_position()?.checked_add(skip).ok_or_else(|| {
+            ArchiveError::Invalid(anynote_core::tr!("archive.directory_is_out_of_bounds").into())
+        })?;
+        ensure(
+            next <= central_end,
+            anynote_core::tr!("archive.zip_directory_is_out_of_bounds"),
+        )?;
         file.seek(SeekFrom::Start(next))?;
     }
-    ensure(file.stream_position()? == central_end, "ZIP 目录大小不符")?;
+    ensure(
+        file.stream_position()? == central_end,
+        anynote_core::tr!("archive.zip_directory_size_mismatch"),
+    )?;
     file.rewind()?;
     Ok(count as usize)
 }
@@ -470,10 +530,16 @@ pub fn validate_archive(
     cancel.check()?;
     let source = destination(input)?;
     let mut file = File::open(&source)?;
-    ensure(file.metadata()?.is_file(), "归档不是普通文件")?;
+    ensure(
+        file.metadata()?.is_file(),
+        anynote_core::tr!("archive.the_archive_is_not_a_regular_file"),
+    )?;
     let count = preflight(&mut file, cancel)?;
     let mut archive = ZipArchive::new(file)?;
-    ensure(archive.len() == count, "ZIP 含重复条目")?;
+    ensure(
+        archive.len() == count,
+        anynote_core::tr!("archive.the_zip_archive_contains_duplicate_entries"),
+    )?;
     let mut sizes = BTreeMap::new();
     let mut total = 0u64;
     let mut ranges = Vec::new();
@@ -488,28 +554,35 @@ pub fn validate_archive(
                     e.compression(),
                     CompressionMethod::Stored | CompressionMethod::Deflated
                 ),
-            "ZIP 条目无效",
+            anynote_core::tr!("archive.invalid_zip_entry"),
         )?;
-        total = total
-            .checked_add(e.size())
-            .ok_or_else(|| ArchiveError::Invalid("解压超限".into()))?;
+        total = total.checked_add(e.size()).ok_or_else(|| {
+            ArchiveError::Invalid(anynote_core::tr!("archive.extraction_exceeds_the_limit").into())
+        })?;
         ensure(
             total <= SNAPSHOT_BYTES && (e.name() != "manifest.json" || e.size() <= MANIFEST_BYTES),
-            "解压预算超限",
+            anynote_core::tr!("archive.extraction_exceeds_the_size_limit"),
         )?;
         let end = e
             .data_start()
             .checked_add(e.compressed_size())
-            .ok_or_else(|| ArchiveError::Invalid("ZIP 越界".into()))?;
+            .ok_or_else(|| {
+                ArchiveError::Invalid(
+                    anynote_core::tr!("archive.zip_archive_is_out_of_bounds").into(),
+                )
+            })?;
         ensure(
             end <= central && e.header_start() < e.data_start(),
-            "ZIP 数据越界",
+            anynote_core::tr!("archive.zip_data_is_out_of_bounds"),
         )?;
         ranges.push((e.header_start(), end));
         sizes.insert(e.name().to_owned(), e.size());
     }
     ranges.sort_unstable();
-    ensure(ranges.windows(2).all(|w| w[0].1 <= w[1].0), "ZIP 数据重叠")?;
+    ensure(
+        ranges.windows(2).all(|w| w[0].1 <= w[1].0),
+        anynote_core::tr!("archive.zip_data_overlaps"),
+    )?;
     let mut bytes = Vec::new();
     copy_hash(
         &mut archive.by_name("manifest.json")?,
@@ -521,14 +594,17 @@ pub fn validate_archive(
     manifest.validate()?;
     ensure(
         sizes.len() == manifest.assets.len() + 2,
-        "归档存在未声明条目",
+        anynote_core::tr!("archive.the_archive_contains_undeclared_entries"),
     )?;
     checked_local_path(staging_parent, "probe")?;
     let directory = tempfile::Builder::new()
         .prefix("anynote.import.")
         .tempdir_in(staging_parent)?;
     for e in std::iter::once(&manifest.database).chain(&manifest.assets) {
-        ensure(sizes.get(&e.path) == Some(&e.size), "归档声明大小不符")?;
+        ensure(
+            sizes.get(&e.path) == Some(&e.size),
+            anynote_core::tr!("archive.archive_declared_size_mismatch"),
+        )?;
         let target = directory.path().join(&e.path);
         fs::create_dir_all(target.parent().unwrap())?;
         let mut output = fs::OpenOptions::new()
@@ -538,7 +614,7 @@ pub fn validate_archive(
         let (size, hash) = copy_hash(&mut archive.by_name(&e.path)?, &mut output, e.size, cancel)?;
         ensure(
             size == e.size && hash == e.sha256,
-            "归档 SHA-256 或大小错误",
+            anynote_core::tr!("archive.archive_sha_256_or_size_mismatch"),
         )?;
         output.sync_all()?;
     }
@@ -546,7 +622,7 @@ pub fn validate_archive(
     let assets = book.assets()?;
     ensure(
         assets.len() == manifest.assets.len(),
-        "数据库附件与清单不符",
+        anynote_core::tr!("archive.database_attachments_do_not_match_the_manifest"),
     )?;
     let declared_assets = manifest
         .assets
@@ -558,7 +634,7 @@ pub fn validate_archive(
             declared_assets.get(a.hash.as_str()).is_some_and(|e| {
                 e.size == a.size && e.mime_type.as_ref().is_none_or(|m| m == &a.mime)
             }),
-            "数据库附件与清单不符",
+            anynote_core::tr!("archive.database_attachments_do_not_match_the_manifest"),
         )?;
     }
     if let Some(declared) = &manifest.required_extensions {
@@ -566,7 +642,7 @@ pub fn validate_archive(
         ensure(
             declared.blocks.iter().collect::<BTreeSet<_>>() == actual.blocks.iter().collect()
                 && declared.data.iter().collect::<BTreeSet<_>>() == actual.data.iter().collect(),
-            "requiredExtensions 与内容不符",
+            anynote_core::tr!("archive.requiredextensions_does_not_match_the_content"),
         )?;
     }
     if manifest.includes_history == Some(false)
@@ -593,7 +669,10 @@ pub fn import_archive(
     let meta = remap_imported_notebook(staged.path(), &staged.manifest.notebook_id)?;
     drop(ReadonlyNotebook::open(staged.path(), Some(&meta.id))?);
     let target = checked_local_path(root, &meta.id)?;
-    ensure(!target.exists(), "目标库已存在")?;
+    ensure(
+        !target.exists(),
+        anynote_core::tr!("archive.the_destination_notebook_already_exists"),
+    )?;
     cancel.check()?;
     sync_tree(staged.path())?;
     fs::rename(staged.path(), &target)?;
@@ -613,8 +692,13 @@ fn snapshot_name(name: &str) -> ArchiveResult<u64> {
         .strip_suffix(".anynote")
         .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
         .and_then(|s| s.parse::<u64>().ok());
-    let value = value.ok_or_else(|| ArchiveError::Invalid("快照名称无效".into()))?;
-    ensure(value <= 9_007_199_254_740_991, "快照时间无效")?;
+    let value = value.ok_or_else(|| {
+        ArchiveError::Invalid(anynote_core::tr!("archive.invalid_snapshot_name").into())
+    })?;
+    ensure(
+        value <= 9_007_199_254_740_991,
+        anynote_core::tr!("archive.invalid_snapshot_timestamp"),
+    )?;
     Ok(value)
 }
 pub fn list_snapshots(notebook_root: &Path) -> ArchiveResult<Vec<SnapshotInfo>> {
@@ -629,7 +713,10 @@ pub fn list_snapshots(notebook_root: &Path) -> ArchiveResult<Vec<SnapshotInfo>> 
         if let Ok(created_at) = snapshot_name(&name) {
             let path = checked_local_path(notebook_root, &format!("snapshots/{name}"))?;
             let meta = fs::metadata(path)?;
-            ensure(meta.is_file(), "快照不是普通文件")?;
+            ensure(
+                meta.is_file(),
+                anynote_core::tr!("archive.the_snapshot_is_not_a_regular_file"),
+            )?;
             snapshots.push(SnapshotInfo {
                 name,
                 created_at,
@@ -659,7 +746,9 @@ pub fn snapshot(
     fs::create_dir_all(&directory)?;
     let time = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|_| ArchiveError::Invalid("系统时间无效".into()))?
+        .map_err(|_| {
+            ArchiveError::Invalid(anynote_core::tr!("archive.invalid_system_time").into())
+        })?
         .as_millis();
     let name = format!("{time}.anynote");
     let output = checked_local_path(&root, &format!("snapshots/{name}"))?;
@@ -703,10 +792,15 @@ pub fn inspect_snapshot(
 ) -> ArchiveResult<IntegrityReport> {
     ensure(
         snapshot.preserves_unpruned_evidence(),
-        "不能将裁剪快照作为恢复保全证据",
+        anynote_core::tr!(
+            "archive.a_partial_snapshot_cannot_be_used_as_recovery_preservation_evidence"
+        ),
     )?;
     let target = destination(output)?;
-    ensure(!target.exists(), "保全目标已存在")?;
+    ensure(
+        !target.exists(),
+        anynote_core::tr!("archive.the_preservation_destination_already_exists"),
+    )?;
     let directory = tempfile::Builder::new()
         .prefix("anynote.evidence.")
         .tempdir_in(target.parent().unwrap())?;
@@ -724,19 +818,26 @@ pub fn inspect_snapshot(
             let relative = relative.join(entry.file_name());
             let name = relative
                 .to_str()
-                .ok_or_else(|| ArchiveError::Invalid("证据路径编码无效".into()))?
+                .ok_or_else(|| {
+                    ArchiveError::Invalid(
+                        anynote_core::tr!("archive.invalid_evidence_path_encoding").into(),
+                    )
+                })?
                 .replace('\\', "/");
             let source = checked_local_path(snapshot.path(), &name)?;
             if entry.file_type()?.is_dir() {
                 pending.push(relative);
                 continue;
             }
-            ensure(entry.file_type()?.is_file(), "证据包含特殊文件")?;
+            ensure(
+                entry.file_type()?.is_file(),
+                anynote_core::tr!("archive.the_evidence_contains_special_files"),
+            )?;
             let item = describe(snapshot.path(), &name, cancel)?;
             bytes += item.size;
             ensure(
                 bytes <= SNAPSHOT_BYTES && files.len() < MAX_ENTRIES,
-                "证据超过预算",
+                anynote_core::tr!("archive.the_evidence_exceeds_the_size_limit"),
             )?;
             let target = directory.path().join(&name);
             fs::create_dir_all(target.parent().unwrap())?;
@@ -745,7 +846,10 @@ pub fn inspect_snapshot(
                 .create_new(true)
                 .open(target)?;
             let (size, hash) = copy_hash(&mut File::open(source)?, &mut output, item.size, cancel)?;
-            ensure(size == item.size && hash == item.sha256, "证据在保全时改变")?;
+            ensure(
+                size == item.size && hash == item.sha256,
+                anynote_core::tr!("archive.the_evidence_changed_during_preservation"),
+            )?;
             output.sync_all()?;
             files.push(item);
         }
@@ -764,7 +868,10 @@ pub fn inspect_snapshot(
     drop(file);
     cancel.check()?;
     destination(output)?;
-    ensure(!target.exists(), "保全目标在处理期间出现")?;
+    ensure(
+        !target.exists(),
+        anynote_core::tr!("archive.the_preservation_destination_was_created_during_processing"),
+    )?;
     sync_tree(directory.path())?;
     fs::rename(directory.path(), &target)?;
     sync_directory(target.parent().unwrap())?;

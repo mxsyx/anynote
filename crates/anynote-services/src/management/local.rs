@@ -10,20 +10,24 @@ impl Manager<'_> {
                     .queue
                     .submit(move |catalog| catalog.attach_directory(&path))?
                     .wait()?;
-                Report::new("已恢复的笔记本已登记到工作区").line("笔记本", meta.name)
+                Report::new(anynote_core::tr!(
+                    "management.restored_notebook_registered_in_workspace"
+                ))
+                .line(anynote_core::tr!("workspace.notebook"), meta.name)
             }
             LocalContents { target, offset } => {
                 let t = self.local(&target)?;
                 let batches = crate::local_backup::list_batches(&t.target, &NativeVolumes)
                     .map_err(local_error)?;
-                let mut report = Report::new(format!("{} 次本地备份", batches.len()));
+                let mut report =
+                    Report::new(anynote_core::tr!("management.local_backups", batches.len()));
                 for batch in batches.iter().skip(offset).take(25) {
                     let complete =
                         crate::local_backup::batch_complete(&t.target, batch, &NativeVolumes)
                             .map_err(local_error)?;
                     report = report.backup(
                         BackupVersion::new(
-                            "手动备份",
+                            anynote_core::tr!("management.manual_backup"),
                             &batch.set.created_at,
                             LocalRestoreBatch {
                                 target: target.clone(),
@@ -41,7 +45,7 @@ impl Manager<'_> {
                 }
                 if offset + 25 < batches.len() {
                     report = report.action(
-                        "下一页",
+                        anynote_core::tr!("workspace.next_page"),
                         LocalContents {
                             target,
                             offset: offset + 25,
@@ -53,14 +57,16 @@ impl Manager<'_> {
             Integrity { notebook } => {
                 let temporary = self.temporary()?;
                 let cancel = self.cancel.storage.clone();
-                (self.progress)(Report::new("正在捕获一致切面并检查数据库和资源"));
+                (self.progress)(Report::new(anynote_core::tr!(
+                    "management.capturing_a_consistent_snapshot_and_checking_database_and_resources"
+                )));
                 let mut cut = self
                     .queue
                     .submit(move |s| s.capture_snapshot(&notebook, &temporary, &cancel))?
                     .wait()?;
                 cut.prepare(SnapshotMode::Preservation, &self.cancel.storage)?;
                 ReadonlyNotebook::open(cut.path(), Some(cut.notebook_id()))?.integrity_check()?;
-                Report::new("完整性检查通过")
+                Report::new(anynote_core::tr!("management.integrity_check_passed"))
             }
             CleanupPreview {
                 notebook,
@@ -72,17 +78,17 @@ impl Manager<'_> {
                     .queue
                     .submit(move |s| s.preview_cleanup(&id, keep, days))?
                     .wait()?;
-                let mut r = Report::new(format!(
-                    "可隔离 {} 份快照，共 {} 字节。预览 5 分钟内有效。",
+                let mut r = Report::new(anynote_core::tr!(
+                    "management.snapshots_to_quarantine_bytes_this_preview_is_valid_for",
                     p.files.len(),
                     p.bytes
                 ));
                 for f in p.files.iter().take(200) {
-                    r = r.line(&f.path, format!("{} 字节", f.size));
+                    r = r.line(&f.path, anynote_core::tr!("management.bytes", f.size));
                 }
                 if !p.files.is_empty() {
                     r = r.action(
-                        "隔离这些快照",
+                        anynote_core::tr!("management.quarantine_these_snapshots"),
                         CleanupApply {
                             notebook,
                             plan: p.id,
@@ -95,35 +101,36 @@ impl Manager<'_> {
                 let id = notebook.clone();
                 let p = plan.clone();
                 // Save the recovery identity before mutation, including failure/partial rollback.
-                (self.progress)(Report::new("正在隔离快照").action(
-                    "恢复隔离快照",
-                    CleanupRecover {
-                        notebook: notebook.clone(),
-                        plan: plan.clone(),
-                    },
-                ));
+                (self.progress)(
+                    Report::new(anynote_core::tr!("management.quarantining_snapshots")).action(
+                        anynote_core::tr!("backend.recover_quarantined_snapshots"),
+                        CleanupRecover {
+                            notebook: notebook.clone(),
+                            plan: plan.clone(),
+                        },
+                    ),
+                );
                 match self
                     .queue
                     .submit(move |s| s.apply_cleanup(&id, &p, true))?
                     .wait()
                 {
-                    Ok(r) => Report::new(format!(
-                        "已隔离 {} 份快照（{} 字节），尚未永久删除。",
+                    Ok(r) => Report::new(anynote_core::tr!("management.quarantined_snapshots_bytes_they_have_not_been_permanently_deleted",
                         r.quarantined, r.bytes
                     ))
                     .action(
-                        "恢复隔离快照",
+                        anynote_core::tr!("backend.recover_quarantined_snapshots"),
                         CleanupRecover {
                             notebook: notebook.clone(),
                             plan: plan.clone(),
                         },
                     )
-                    .action("永久删除隔离快照", CleanupPurge { notebook, plan }),
+                    .action(anynote_core::tr!("management.permanently_delete_quarantined_snapshots"), CleanupPurge { notebook, plan }),
                     Err(e) => {
                         return Ok(Outcome::new(
                             TaskStatus::Failed,
-                            Report::new(format!("隔离未完成：{e}。保留回执供恢复。"))
-                                .action("恢复隔离快照", CleanupRecover { notebook, plan }),
+                            Report::new(anynote_core::tr!("management.quarantine_incomplete_receipt_retained_for_recovery", e = e))
+                                .action(anynote_core::tr!("backend.recover_quarantined_snapshots"), CleanupRecover { notebook, plan }),
                         ));
                     }
                 }
@@ -133,8 +140,8 @@ impl Manager<'_> {
                 let path = self.queue.submit(move |s| s.notebook_path(&id))?.wait()?;
                 if purge {
                     let r = purge_cleanup(&path, &notebook, &plan, true)?;
-                    let report = Report::new(format!(
-                        "已释放 {} 字节；剩余 {} 个文件。",
+                    let report = Report::new(anynote_core::tr!(
+                        "management.freed_bytes_files_remain",
                         r.reclaimed_bytes,
                         r.pending.len()
                     ));
@@ -142,14 +149,17 @@ impl Manager<'_> {
                         return Ok(Outcome::new(
                             TaskStatus::Failed,
                             report
-                                .line("失败原因", error)
-                                .action("恢复剩余快照", CleanupRecover { notebook, plan }),
+                                .line(anynote_core::tr!("management.failure_reason"), error)
+                                .action(
+                                    anynote_core::tr!("management.recover_remaining_snapshots"),
+                                    CleanupRecover { notebook, plan },
+                                ),
                         ));
                     }
                     report
                 } else {
-                    Report::new(format!(
-                        "已恢复 {} 份快照",
+                    Report::new(anynote_core::tr!(
+                        "management.recovered_snapshots",
                         recover_cleanup(&path, &notebook, &plan)?
                     ))
                 }
@@ -165,11 +175,11 @@ impl Manager<'_> {
                     crate::local_backup::initialize_target(&directory, &sources, &NativeVolumes)
                         .map_err(local_error)?;
                 self.settings.local = Some(LocalTarget {
-                    name: "本地备份".into(),
+                    name: anynote_core::tr!("management.local_backup").into(),
                     target,
                 });
                 self.save()?;
-                Report::new("备份目录已保存")
+                Report::new(anynote_core::tr!("management.backup_directory_saved"))
             }
             LocalBackup { target } => return self.backup_local(&target),
             LocalVerify { target, notebook } => {
@@ -183,17 +193,17 @@ impl Manager<'_> {
                         &NativeVolumes,
                     )
                     .map_err(local_error)?;
-                let mut report = Report::new(format!(
-                    "校验{}：{} / {} 个文件",
+                let mut report = Report::new(anynote_core::tr!(
+                    "management.verification_files",
                     if r.status == "passed" {
-                        "通过"
+                        anynote_core::tr!("management.passed")
                     } else {
-                        "未通过"
+                        anynote_core::tr!("management.failed_578")
                     },
                     r.verified_files,
                     r.checked_files
                 ))
-                .line("数据库", &r.database_check);
+                .line(anynote_core::tr!("management.database"), &r.database_check);
                 for issue in r.issues.iter().take(200) {
                     report = report.line(&issue.path, &issue.message);
                 }
@@ -222,7 +232,7 @@ impl Manager<'_> {
                     "BACKUP_SET_INCOMPLETE",
                 )?;
                 let source = batch.target(&t.target).map_err(local_error)?;
-                let mut report = Report::new("正在恢复备份");
+                let mut report = Report::new(anynote_core::tr!("management.restoring_backup"));
                 for (ix, notebook) in batch.set.notebooks.iter().enumerate() {
                     (self.progress)(report.clone().with_progress(ix, batch.set.notebooks.len()));
                     let result = LocalBackupService::default()
@@ -244,8 +254,8 @@ impl Manager<'_> {
                                     TaskStatus::Failed
                                 },
                                 report
-                                    .with_summary("恢复未全部完成，已恢复的笔记本已保留")
-                                    .line("错误", error_message(&e)),
+                                    .with_summary(anynote_core::tr!("management.restore_incomplete_restored_notebooks_are_preserved"))
+                                    .line(anynote_core::tr!("management.error"), error_message(&e)),
                             ));
                         }
                     };
@@ -258,14 +268,16 @@ impl Manager<'_> {
                     if outcome.status() != TaskStatus::Completed {
                         return Ok(Outcome::new(
                             outcome.status(),
-                            report.with_summary("恢复未全部完成，已恢复的笔记本已保留"),
+                            report.with_summary(anynote_core::tr!(
+                                "management.restore_incomplete_restored_notebooks_are_preserved"
+                            )),
                         ));
                     }
                 }
                 return Ok(Outcome::new(
                     TaskStatus::Completed,
                     report
-                        .with_summary("本次备份已恢复")
+                        .with_summary(anynote_core::tr!("management.backup_restored"))
                         .with_progress(batch.set.notebooks.len(), batch.set.notebooks.len()),
                 ));
             }
@@ -300,19 +312,27 @@ impl Manager<'_> {
     }
     pub(super) fn restored_outcome(&self, destination: &Path, meta: &NotebookMeta) -> Outcome {
         let path = destination.join(&meta.id);
-        let report = Report::new("备份已恢复为新笔记本")
-            .line("笔记本", &meta.name)
-            .line("位置", path.display());
+        let report = Report::new(anynote_core::tr!(
+            "management.backup_restored_as_a_new_notebook"
+        ))
+        .line(anynote_core::tr!("workspace.notebook"), &meta.name)
+        .line(anynote_core::tr!("management.location"), path.display());
         match self.register_restored(destination, meta) {
             Ok(()) => Outcome::new(TaskStatus::Completed, report),
             Err(e) => Outcome::new(
                 TaskStatus::Interrupted,
                 report
                     .line(
-                        "登记未完成",
-                        format!("{}；新库已保存，请勿重复恢复。", e.code),
+                        anynote_core::tr!("management.registration_incomplete"),
+                        anynote_core::tr!(
+                            "management.the_new_notebook_is_saved_do_not_restore_it",
+                            e.code
+                        ),
                     )
-                    .action("登记已恢复笔记本", Operation::AttachRestored { path }),
+                    .action(
+                        anynote_core::tr!("management.register_restored_notebook"),
+                        Operation::AttachRestored { path },
+                    ),
             ),
         }
     }
@@ -340,7 +360,7 @@ impl Manager<'_> {
         let batch_target = batch.target(&t.target).map_err(local_error)?;
         let mut service = LocalBackupService::default();
         let temporary = self.temporary()?;
-        let mut report = Report::new("正在备份全部笔记本");
+        let mut report = Report::new(anynote_core::tr!("management.backing_up_all_notebooks"));
         let mut status = TaskStatus::Completed;
         let mut completed = 0;
         for (ix, book) in books.iter().enumerate() {
@@ -366,13 +386,13 @@ impl Manager<'_> {
                     completed += 1;
                     report.line(
                         &book.name,
-                        format!(
-                            "已提交 · 复制 {} 字节 · {}",
+                        anynote_core::tr!(
+                            "management.committed_copied_bytes",
                             r.copied_bytes,
                             if r.pending_cleanup {
-                                "旧文件清理待续"
+                                anynote_core::tr!("management.old_file_cleanup_pending")
                             } else {
-                                "完成"
+                                anynote_core::tr!("workspace.done")
                             }
                         ),
                     )
@@ -392,16 +412,25 @@ impl Manager<'_> {
                         status = TaskStatus::Cancelled;
                     }
                     for remaining in &books[ix + 1..] {
-                        report = report.line(&remaining.name, "未执行（已取消）");
+                        report = report.line(
+                            &remaining.name,
+                            anynote_core::tr!("management.skipped_cancelled"),
+                        );
                     }
                 }
                 break;
             }
         }
         let summary = match status {
-            TaskStatus::Completed => "全部笔记本本地备份已完成",
-            TaskStatus::Cancelled => "本地备份已取消，已提交的备份已保留",
-            _ => "本地备份未全部完成，请检查失败的笔记本后重试",
+            TaskStatus::Completed => {
+                anynote_core::tr!("management.local_backup_of_all_notebooks_completed")
+            }
+            TaskStatus::Cancelled => anynote_core::tr!(
+                "management.local_backup_cancelled_committed_backups_are_preserved"
+            ),
+            _ => anynote_core::tr!(
+                "management.local_backup_incomplete_check_the_failed_notebooks_and_try"
+            ),
         };
         Ok(Outcome::new(
             status,
@@ -420,12 +449,14 @@ struct Progress<'a> {
 impl Observer for Progress<'_> {
     fn checkpoint(&mut self, point: Checkpoint) -> crate::local_backup::Result<()> {
         let stage = match point {
-            Checkpoint::PendingWritten => "已记录备份计划",
-            Checkpoint::BeforeFileWrite => "正在复制文件",
-            Checkpoint::FilesWritten => "正在校验文件",
-            Checkpoint::BeforeManifest => "正在提交备份",
-            Checkpoint::ManifestPublished => "备份已提交",
-            Checkpoint::BeforeCleanup => "正在清理旧备份文件",
+            Checkpoint::PendingWritten => anynote_core::tr!("management.backup_plan_recorded"),
+            Checkpoint::BeforeFileWrite => anynote_core::tr!("management.copying_files"),
+            Checkpoint::FilesWritten => anynote_core::tr!("management.verifying_files"),
+            Checkpoint::BeforeManifest => anynote_core::tr!("management.committing_backup"),
+            Checkpoint::ManifestPublished => anynote_core::tr!("management.backup_committed"),
+            Checkpoint::BeforeCleanup => {
+                anynote_core::tr!("management.cleaning_up_old_backup_files")
+            }
         };
         let fraction = match point {
             Checkpoint::PendingWritten => 0,
@@ -437,7 +468,7 @@ impl Observer for Progress<'_> {
         };
         (self.progress)(
             Report::new(stage)
-                .line("笔记本", self.notebook)
+                .line(anynote_core::tr!("workspace.notebook"), self.notebook)
                 .with_progress(self.completed * 6 + fraction, self.total * 6),
         );
         Ok(())

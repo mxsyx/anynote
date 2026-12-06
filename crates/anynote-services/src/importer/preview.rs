@@ -81,9 +81,12 @@ impl ImportService {
         self.prune();
         check(
             uuid::Uuid::parse_str(notebook_id).is_ok(),
-            "Notebook 身份无效",
+            anynote_core::tr!("importer.invalid_notebook_identity"),
         )?;
-        check(self.grants.len() < 8, "目录授权数量已满")?;
+        check(
+            self.grants.len() < 8,
+            anynote_core::tr!("importer.the_directory_authorization_limit_has_been_reached"),
+        )?;
         let id = uuid::Uuid::new_v4().to_string();
         self.grants.insert(
             id.clone(),
@@ -110,7 +113,11 @@ impl ImportService {
                 .get(id)
                 .filter(|g| g.book == book && g.created.elapsed() < TTL)
                 .map(|g| &g.directory)
-                .ok_or_else(|| ImportError::invalid("资源目录授权已失效"))
+                .ok_or_else(|| {
+                    ImportError::invalid(anynote_core::tr!(
+                        "importer.resource_directory_authorization_has_expired"
+                    ))
+                })
         })
         .transpose()
     }
@@ -123,19 +130,24 @@ impl ImportService {
     ) -> ImportResult<PreviewSummary> {
         self.prune();
         cancelled(cancel)?;
-        check(self.previews.len() < 4, "预览数量已满，请关闭已有预览")?;
+        check(
+            self.previews.len() < 4,
+            anynote_core::tr!(
+                "importer.the_preview_limit_has_been_reached_close_an_existing_preview"
+            ),
+        )?;
         check(
             uuid::Uuid::parse_str(&target.notebook_id).is_ok()
                 && target
                     .parent_id
                     .as_ref()
                     .is_none_or(|s| uuid::Uuid::parse_str(s).is_ok()),
-            "预览目标身份无效",
+            anynote_core::tr!("importer.invalid_preview_target_identity"),
         )?;
         let directory = self.directory(&target.notebook_id, options.directory_grant.as_deref())?;
         let mut stage = Staging::new(self.root.path(), options.budget.clone())?;
         let mut resources = Vec::new();
-        let mut request = CreateNode::note("导入", "");
+        let mut request = CreateNode::note(anynote_core::tr!("importer.import"), "");
         request.parent_id = target.parent_id.clone();
         let mut report = ImportReport {
             budget: options.budget.clone(),
@@ -190,7 +202,7 @@ impl ImportService {
                 } else {
                     check(
                         file.metadata()?.is_file() && file.metadata()?.len() <= 50 * MIB,
-                        "普通单文件超过 50 MiB",
+                        anynote_core::tr!("importer.the_file_exceeds_50_mib"),
                     )?;
                     file.seek(SeekFrom::Start(0))?;
                     request.title = truncate_utf16(&name, 240);
@@ -203,12 +215,18 @@ impl ImportService {
                             8 * MIB
                         };
                         file.take(limit + 1).read_to_end(&mut bytes)?;
-                        check(bytes.len() as u64 <= limit, "文本文件超过预算")?;
+                        check(
+                            bytes.len() as u64 <= limit,
+                            anynote_core::tr!("importer.the_text_file_exceeds_the_size_limit"),
+                        )?;
                         if ext == "html" || ext == "htm" {
                             Some(decode_html(&bytes, ""))
                         } else {
-                            request.body = String::from_utf8(bytes)
-                                .map_err(|_| ImportError::invalid("Markdown 不是 UTF-8"))?;
+                            request.body = String::from_utf8(bytes).map_err(|_| {
+                                ImportError::invalid(anynote_core::tr!(
+                                    "importer.markdown_is_not_utf_8"
+                                ))
+                            })?;
                             None
                         }
                     } else {
@@ -223,7 +241,8 @@ impl ImportService {
                             NoteType::Markdown
                         });
                         if request.note_type == Some(NoteType::Markdown) {
-                            request.body = format!("[附件](anynote-resource:{})", resource.id);
+                            request.body =
+                                anynote_core::tr!("importer.attachment_link", resource.id);
                         } else {
                             request.primary_resource_id = Some(resource.id.clone());
                         }
@@ -302,9 +321,11 @@ impl ImportService {
                     item.status = MediaStatus::Skipped;
                     item.error = Some(
                         if selected {
-                            "无法本地化的媒体，保留来源"
+                            anynote_core::tr!(
+                                "importer.media_could_not_be_saved_locally_the_source_is_preserved"
+                            )
                         } else {
-                            "未选择下载"
+                            anynote_core::tr!("importer.not_selected_for_download")
                         }
                         .into(),
                     );
@@ -325,9 +346,10 @@ impl ImportService {
                         Err(e) => {
                             cancelled(cancel)?;
                             item.error = Some(e.message);
-                            let text = format!(
-                                "({marker}) [媒体未下载：{}]",
-                                item.name.replace(['\r', '\n', '[', ']'], " ")
+                            let text = anynote_core::tr!(
+                                "importer.media_not_downloaded",
+                                item.name.replace(['\r', '\n', '[', ']'], " "),
+                                marker = marker
                             );
                             item.placeholder = Some(text.clone());
                             text
@@ -345,7 +367,7 @@ impl ImportService {
             !request.title.trim().is_empty()
                 && request.title.encode_utf16().count() <= 240
                 && request.body.encode_utf16().count() <= 2_000_000,
-            "导入标题或正文超过预算",
+            anynote_core::tr!("importer.the_imported_title_or_content_exceeds_the_limit"),
         )?;
         for item in &mut report.media {
             if let Some(placeholder) = &item.placeholder
@@ -387,7 +409,11 @@ impl ImportService {
             .previews
             .get(id)
             .filter(|p| &p.target == target)
-            .ok_or_else(|| ImportError::invalid("预览已失效或目标已变化"))?;
+            .ok_or_else(|| {
+                ImportError::invalid(anynote_core::tr!(
+                    "importer.the_preview_has_expired_or_the_target_has_changed"
+                ))
+            })?;
         let mut units = 0;
         let body = p
             .request
@@ -458,7 +484,11 @@ impl ImportService {
         let ticket = queue.submit(move |c| c.notebook(&b)?.import_report(&n))?;
         let report = tokio::task::spawn_blocking(move || ticket.wait())
             .await
-            .map_err(|_| ImportError::invalid("等待导入报告失败"))??;
+            .map_err(|_| {
+                ImportError::invalid(anynote_core::tr!(
+                    "importer.could_not_wait_for_the_import_report"
+                ))
+            })??;
         let directory = self.directory(book, grant)?;
         let mut stage = Staging::new(self.root.path(), report.budget.clone())?;
         stage.bytes = report.bytes + report.original_html.as_ref().map_or(0, |o| o.size);
@@ -502,7 +532,11 @@ impl ImportService {
         })?;
         tokio::task::spawn_blocking(move || ticket.wait())
             .await
-            .map_err(|_| ImportError::invalid("等待媒体重试提交失败"))?
+            .map_err(|_| {
+                ImportError::invalid(anynote_core::tr!(
+                    "importer.could_not_wait_for_the_media_retry_to_commit"
+                ))
+            })?
             .map_err(ImportError::from)?
     }
 }
@@ -514,12 +548,13 @@ fn safe_external(item: &ImportMedia, base: Option<&str>) -> String {
         .map(|u| u.to_string())
         .unwrap_or_else(|| item.source.clone());
     if let Ok(url) = crate::network::public_url(&source) {
-        format!(
-            "[{label}]({})（未本地化）",
-            url.as_str().replace('(', "%28").replace(')', "%29")
+        anynote_core::tr!(
+            "importer.external_media_link",
+            url.as_str().replace('(', "%28").replace(')', "%29"),
+            label = label
         )
     } else {
-        format!("（未本地化媒体：{label}）")
+        anynote_core::tr!("importer.external_media", label = label)
     }
 }
 

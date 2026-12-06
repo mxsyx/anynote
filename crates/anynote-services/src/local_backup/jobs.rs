@@ -47,7 +47,10 @@ pub fn prepare_job(history: &mut TaskHistory, state: &RuntimeState) -> Result<Ta
 }
 fn receipt_key(record: &TaskRecord) -> Result<String> {
     let RecoveryPolicy::Receipt { operation_id } = record.recovery() else {
-        return Err(Error::new("TASK_STATE", "任务缺少回执身份"));
+        return Err(Error::new(
+            "TASK_STATE",
+            anynote_core::tr!("backup.task_receipt_identity_missing"),
+        ));
     };
     Ok(format!("backup.local.receipt.{operation_id}"))
 }
@@ -75,13 +78,13 @@ impl LocalBackupService {
                     && r.recovery() == record.recovery()
             }),
             "TASK_STATE",
-            "任务不处于运行状态",
+            anynote_core::tr!("backup.task_is_not_running"),
         )?;
         let key = receipt_key(record)?;
         require(
             state.read(&key).map_err(task_error)?.is_none(),
             "TASK_STATE",
-            "已有回执，禁止重复执行",
+            anynote_core::tr!("backup.receipt_already_exists_cannot_repeat_operation"),
         )?;
         let result: Result<(String, Value)> = (|| match job {
             LocalJob::Backup { notebook_ids } => {
@@ -120,7 +123,7 @@ impl LocalBackupService {
                         && notebook_ids.len() <= 1000
                         && notebook_ids.iter().collect::<BTreeSet<_>>().len() == notebook_ids.len(),
                     "INVALID_INPUT",
-                    "无效恢复分组",
+                    anynote_core::tr!("backup.invalid_restore_group"),
                 )?;
                 let mut results = Vec::new();
                 let mut statuses = Vec::new();

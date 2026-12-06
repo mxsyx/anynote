@@ -223,6 +223,7 @@ fn external_detach_retains_files_and_preferences_survive_reconnect() {
     b.call(WorkspaceCommand::Detach { book: id });
     assert!(path.join("notebook.sqlite").exists());
     let mut prefs = Preferences::default();
+    prefs.language = anynote_core::i18n::Language::English;
     prefs.theme = "dark".into();
     prefs.font_size = 24.;
     prefs.ui_font = "Test UI Font".into();
@@ -254,6 +255,7 @@ fn external_detach_retains_files_and_preferences_survive_reconnect() {
     else {
         panic!()
     };
+    assert_eq!(prefs.language, anynote_core::i18n::Language::English);
     assert_eq!(prefs.theme, "dark");
     assert_eq!(prefs.font_size, 24.);
     assert_eq!(prefs.ui_font, "Test UI Font");

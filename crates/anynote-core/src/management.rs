@@ -145,70 +145,93 @@ pub enum Operation {
 impl Operation {
     pub fn title(&self) -> &'static str {
         match self {
-            Self::ConfigureLocal { .. } => "保存备份目录",
-            Self::BackupCloudAll { .. } => "备份到云端",
-            Self::Overview => "刷新管理页",
-            Self::AttachRestored { .. } => "登记已恢复笔记本",
-            Self::Integrity { .. } => "检查笔记本完整性",
-            Self::CleanupPreview { .. } => "预览本地清理",
-            Self::CleanupApply { .. } => "隔离过期快照",
-            Self::CleanupRecover { .. } => "恢复隔离快照",
-            Self::CleanupPurge { .. } => "永久删除隔离快照",
-            Self::LocalContents { .. } => "浏览本地备份",
-            Self::LocalBackup { .. } => "备份到本地磁盘",
-            Self::LocalVerify { .. } => "校验本地备份",
-            Self::LocalRestore { .. } | Self::LocalRestoreBatch { .. } => "从本地备份恢复",
-            Self::ArchiveRestore { .. } => "从归档恢复",
-            Self::SaveConnection { .. } => "保存云连接",
-            Self::TestConnection { .. } => "测试云连接",
-            Self::Discover { .. } => "浏览云备份",
-            Self::CloudBackup { .. } => "备份到云端",
-            Self::CloudStatus { .. } => "查看云备份状态",
-            Self::CloudRestore { .. } | Self::CloudRestoreBatch { .. } => "从云备份恢复",
-            Self::WriterPreview { .. } => "查看云端写入设备",
-            Self::WriterTakeover { .. } => "接管云端写入",
-            Self::WriterResume { .. } => "核对写入接管结果",
-            Self::RetentionSave { .. } => "保存云端保留策略",
-            Self::RetentionPreview { .. } => "预览云端清理",
-            Self::RetentionApply { .. } => "执行云端清理",
-            Self::RetentionResume { .. } => "继续已确认的云端清理",
-            Self::RetentionRecover { .. } => "恢复云端维护任务",
-            Self::Maintenance { .. } => "检查云端维护",
-            Self::Devices { .. } => "查看采集设备",
-            Self::PairDevice { .. } => "配对采集设备",
-            Self::RevokeDevice { .. } => "撤销采集设备",
-            Self::ConsumeCaptures { .. } => "接收采集内容",
+            Self::ConfigureLocal { .. } => tr!("management.save_backup_directory"),
+            Self::BackupCloudAll { .. } => tr!("management.back_up_to_cloud"),
+            Self::Overview => tr!("management.refresh_backup_view"),
+            Self::AttachRestored { .. } => tr!("management.register_restored_notebook"),
+            Self::Integrity { .. } => tr!("management.check_notebook_integrity"),
+            Self::CleanupPreview { .. } => tr!("management.preview_local_cleanup"),
+            Self::CleanupApply { .. } => tr!("management.quarantine_expired_snapshots"),
+            Self::CleanupRecover { .. } => tr!("backend.recover_quarantined_snapshots"),
+            Self::CleanupPurge { .. } => tr!("management.permanently_delete_quarantined_snapshots"),
+            Self::LocalContents { .. } => tr!("management.browse_local_backups"),
+            Self::LocalBackup { .. } => tr!("management.back_up_to_local_disk"),
+            Self::LocalVerify { .. } => tr!("management.verify_local_backup"),
+            Self::LocalRestore { .. } | Self::LocalRestoreBatch { .. } => {
+                tr!("management.restore_from_local_backup")
+            }
+            Self::ArchiveRestore { .. } => tr!("management.restore_from_archive"),
+            Self::SaveConnection { .. } => tr!("management.save_cloud_connection"),
+            Self::TestConnection { .. } => tr!("management.test_cloud_connection"),
+            Self::Discover { .. } => tr!("management.browse_cloud_backups"),
+            Self::CloudBackup { .. } => tr!("management.back_up_to_cloud"),
+            Self::CloudStatus { .. } => tr!("management.view_cloud_backup_status"),
+            Self::CloudRestore { .. } | Self::CloudRestoreBatch { .. } => {
+                tr!("management.restore_from_cloud_backup")
+            }
+            Self::WriterPreview { .. } => tr!("management.view_cloud_writer"),
+            Self::WriterTakeover { .. } => tr!("management.take_over_cloud_writes"),
+            Self::WriterResume { .. } => tr!("management.review_write_takeover_result"),
+            Self::RetentionSave { .. } => tr!("management.save_cloud_retention_policy"),
+            Self::RetentionPreview { .. } => tr!("management.preview_cloud_cleanup"),
+            Self::RetentionApply { .. } => tr!("management.run_cloud_cleanup"),
+            Self::RetentionResume { .. } => tr!("management.resume_confirmed_cloud_cleanup"),
+            Self::RetentionRecover { .. } => tr!("management.recover_cloud_maintenance_task"),
+            Self::Maintenance { .. } => tr!("management.check_cloud_maintenance"),
+            Self::Devices { .. } => tr!("management.view_capture_devices"),
+            Self::PairDevice { .. } => tr!("management.pair_capture_device"),
+            Self::RevokeDevice { .. } => tr!("management.revoke_capture_device"),
+            Self::ConsumeCaptures { .. } => tr!("management.receive_captured_content"),
         }
     }
     pub fn confirmation(&self) -> Option<String> {
         Some(match self {
             Self::CleanupApply { notebook, plan } => {
-                format!("将笔记本 {notebook} 的预览 {plan} 所列快照移入隔离区。隔离后仍可恢复。")
+                tr!(
+                    "management.move_the_snapshots_in_preview_for_notebook_to_quarantine",
+                    notebook = notebook,
+                    plan = plan
+                )
             }
             Self::CleanupPurge { notebook, plan } => {
-                format!("永久删除笔记本 {notebook} 隔离区 {plan} 的文件，无法撤销。")
+                tr!(
+                    "management.permanently_delete_the_files_in_quarantine_for_notebook_this",
+                    notebook = notebook,
+                    plan = plan
+                )
             }
-            Self::WriterTakeover { target, epoch, .. } => format!(
-                "接管目标 {target} 的云端写入权限（当前版本 {epoch}）。其他设备将无法继续写入。"
+            Self::WriterTakeover { target, epoch, .. } => tr!(
+                "management.take_over_cloud_writes_for_target_current_version_other",
+                target = target,
+                epoch = epoch
             ),
-            Self::RetentionApply { target, plan } => format!(
-                "执行目标 {target} 的清理计划 {plan}。仅删除本次预览列出的版本，删除后无法恢复。"
+            Self::RetentionApply { target, plan } => tr!(
+                "management.run_cleanup_plan_for_target_only_the_previewed_versions",
+                target = target,
+                plan = plan
             ),
             Self::RetentionRecover { target, plan } => {
-                format!("继续目标 {target} 已在云端确认的清理计划 {plan}。")
+                tr!(
+                    "management.resume_confirmed_cloud_cleanup_plan_for_target",
+                    target = target,
+                    plan = plan
+                )
             }
             Self::RevokeDevice { device, .. } => {
-                format!("撤销设备 {device} 的采集权限。重新使用需要再次配对。")
+                tr!(
+                    "management.revoke_capture_access_for_device_it_will_need_to",
+                    device = device
+                )
             }
             Self::LocalRestoreBatch { destination, .. }
-            | Self::CloudRestoreBatch { destination, .. } => format!(
-                "校验后在 {} 恢复本次备份中的全部笔记本，创建新笔记本并保留现有内容。",
+            | Self::CloudRestoreBatch { destination, .. } => tr!(
+                "management.after_verification_restore_all_notebooks_in_this_backup_to",
                 destination.display()
             ),
             Self::LocalRestore { destination, .. }
             | Self::ArchiveRestore { destination, .. }
-            | Self::CloudRestore { destination, .. } => format!(
-                "校验后在 {} 创建新的笔记本。源笔记本和备份会保留。",
+            | Self::CloudRestore { destination, .. } => tr!(
+                "management.after_verification_create_a_new_notebook_at_the_source",
                 destination.display()
             ),
             _ => return None,
@@ -354,6 +377,7 @@ impl Report {
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct JobDetails {
+    connection_save: bool,
     task: TaskRecord,
     title: String,
     operation: Option<Operation>,
@@ -364,11 +388,15 @@ impl JobDetails {
     pub fn new(task: TaskRecord, operation: &Operation) -> Self {
         Self {
             task,
+            connection_save: matches!(operation, Operation::SaveConnection { .. }),
             title: operation.title().into(),
             operation: operation.durable().then(|| operation.clone()),
-            report: Report::new("等待服务执行"),
+            report: Report::new(tr!("management.waiting_for_service")),
             cancel_requested: false,
         }
+    }
+    pub fn is_connection_save(&self) -> bool {
+        self.connection_save
     }
     pub fn task(&self) -> &TaskRecord {
         &self.task
@@ -401,7 +429,9 @@ impl JobDetails {
     pub fn persisted(&self, compact: bool) -> Self {
         let mut saved = self.clone();
         if self.operation.is_none() {
-            saved.report = Report::new("敏感结果仅在本次会话显示；需要时重新操作。");
+            saved.report = Report::new(tr!(
+                "management.sensitive_results_are_only_shown_in_this_session_run"
+            ));
         }
         if compact {
             saved.report.compact();

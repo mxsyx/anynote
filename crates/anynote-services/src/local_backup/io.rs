@@ -53,7 +53,7 @@ pub fn initialize_target(
     require(
         marker.format == "anynote.local-backup-root" && marker.format_version == 1,
         "TARGET_ID_MISMATCH",
-        "备份根标记无效",
+        anynote_core::tr!("backup.invalid_backup_root_marker"),
     )?;
     valid_id(&marker.target_id)?;
     Ok(Target {
@@ -68,7 +68,7 @@ fn check_overlap(root: &Path, sources: &[PathBuf]) -> Result<()> {
         require(
             !root.starts_with(&source) && !source.starts_with(root),
             "PATH_OVERLAP",
-            "源与备份目录不能交叠",
+            anynote_core::tr!("backup.source_and_backup_directories_must_not_overlap"),
         )?;
     }
     Ok(())
@@ -78,7 +78,7 @@ impl Target {
         match self.guard(probe) {
             Ok(volume) => TargetStatus {
                 status: "ready".into(),
-                message: "磁盘已连接".into(),
+                message: anynote_core::tr!("backup.disk_connected").into(),
                 volume: Some(volume),
             },
             Err(e) => TargetStatus {
@@ -96,11 +96,17 @@ impl Target {
     fn guard(&self, probe: &dyn VolumeProbe) -> Result<VolumeInfo> {
         valid_id(&self.id)?;
         if !self.path.try_exists()? {
-            return Err(Error::new("TARGET_OFFLINE", "等待备份磁盘连接"));
+            return Err(Error::new(
+                "TARGET_OFFLINE",
+                anynote_core::tr!("backup.waiting_for_backup_disk"),
+            ));
         }
         let marker_path = checked_local_path(&self.path, "backup-root.json")?;
         if !marker_path.try_exists()? {
-            return Err(Error::new("TARGET_OFFLINE", "等待备份磁盘身份标记"));
+            return Err(Error::new(
+                "TARGET_OFFLINE",
+                anynote_core::tr!("backup.waiting_for_backup_disk_identity_marker"),
+            ));
         }
         let dir = Dir::open_ambient_dir(&self.path, ambient_authority())?;
         let marker: RootMarker = read_json(&dir, "backup-root.json")?;
@@ -109,13 +115,13 @@ impl Target {
                 && marker.format_version == 1
                 && marker.target_id == self.id,
             "TARGET_ID_MISMATCH",
-            "备份磁盘身份改变",
+            anynote_core::tr!("backup.backup_disk_identity_changed"),
         )?;
         let volume = probe.inspect(&self.path)?;
         require(
             volume.same_volume(&self.volume),
             "TARGET_ID_MISMATCH",
-            "目标卷身份改变",
+            anynote_core::tr!("backup.destination_volume_identity_changed"),
         )?;
         volume.require_local(0, 0)?;
         Ok(volume)
@@ -152,9 +158,12 @@ impl<'a> Session<'a> {
                 OpenOptions::new().create(true).write(true),
             )?
             .into_std();
-        process_lock
-            .try_lock()
-            .map_err(|_| Error::new("TARGET_LOCKED", "另一个备份任务正在使用磁盘"))?;
+        process_lock.try_lock().map_err(|_| {
+            Error::new(
+                "TARGET_LOCKED",
+                anynote_core::tr!("backup.another_backup_task_is_using_the_disk"),
+            )
+        })?;
         let s = Self {
             target,
             probe,
@@ -170,7 +179,7 @@ impl<'a> Session<'a> {
         require(
             self.identity == same_file::Handle::from_path(&self.target.path)?,
             "TARGET_ID_MISMATCH",
-            "运行期间备份路径被替换",
+            anynote_core::tr!("backup.backup_path_replaced_during_operation"),
         )?;
         Ok(v)
     }
@@ -208,7 +217,7 @@ impl BookDir<'_> {
         require(
             self.identity == same_file::Handle::from_file(current.into_std_file())?,
             "TARGET_ID_MISMATCH",
-            "Notebook 备份路径被替换",
+            anynote_core::tr!("backup.notebook_backup_path_replaced"),
         )?;
         Ok(v)
     }
@@ -219,7 +228,7 @@ impl BookDir<'_> {
         require(
             f.metadata()?.is_file(),
             "NOT_REGULAR_FILE",
-            "备份条目不是普通文件",
+            anynote_core::tr!("backup.backup_entry_is_not_a_regular_file"),
         )?;
         Ok(f)
     }
@@ -302,7 +311,7 @@ pub(super) fn read_json<T: DeserializeOwned>(dir: &Dir, path: &str) -> Result<T>
     require(
         file.metadata()?.is_file() && file.metadata()?.len() <= MANIFEST_BYTES,
         "MANIFEST_INVALID",
-        "JSON 文件无效或超限",
+        anynote_core::tr!("backup.json_file_is_invalid_or_exceeds_the_limit"),
     )?;
     Ok(serde_json::from_reader(std::io::BufReader::new(
         (&mut file).take(MANIFEST_BYTES + 1),
@@ -360,21 +369,21 @@ fn safe(dir: &Dir, path: &str) -> Result<()> {
     require(
         !path.contains('\\') && !path.is_empty(),
         "PATH_UNSAFE",
-        "不安全路径",
+        anynote_core::tr!("backup.unsafe_path"),
     )?;
     let mut current = PathBuf::new();
     for c in Path::new(path).components() {
         require(
             matches!(c, Component::Normal(_)),
             "PATH_UNSAFE",
-            "不安全路径",
+            anynote_core::tr!("backup.unsafe_path"),
         )?;
         current.push(c);
         match dir.symlink_metadata(&current) {
             Ok(m) => require(
                 !m.file_type().is_symlink() && dir.canonicalize(&current)? == current,
                 "PATH_UNSAFE",
-                "路径包含链接或重定向",
+                anynote_core::tr!("backup.path_contains_a_link_or_redirection"),
             )?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
             Err(e) => return Err(e.into()),
@@ -384,7 +393,11 @@ fn safe(dir: &Dir, path: &str) -> Result<()> {
 }
 pub(super) fn token(file: &fs::File, session: &str) -> Result<Option<String>> {
     let m = file.metadata()?;
-    require(m.is_file(), "NOT_REGULAR_FILE", "不是普通文件")?;
+    require(
+        m.is_file(),
+        "NOT_REGULAR_FILE",
+        anynote_core::tr!("backup.not_a_regular_file"),
+    )?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;

@@ -16,7 +16,8 @@ impl DocumentEditor {
         cx: &mut Context<Self>,
     ) {
         if self.is_composing() || self.state.range().is_empty() {
-            self.error = Some("请先选择链接文字".into());
+            self.error =
+                Some(anynote_core::tr!("document_editor.select_the_link_text_first").into());
             cx.notify();
             return;
         }
@@ -93,7 +94,13 @@ impl DocumentEditor {
             .filter(|editor| editor.trigger == trigger);
         Popover::new((ElementId::Name(trigger.into()), "popover"))
             .open(editor.is_some())
-            .trigger(self.format_button(trigger, "link", "链接", IconName::Link, icon_size))
+            .trigger(self.format_button(
+                trigger,
+                "link",
+                anynote_core::tr!("document_editor.link"),
+                IconName::Link,
+                icon_size,
+            ))
             .on_open_change(cx.listener(move |this, open, window, cx| {
                 if *open {
                     this.edit_link(trigger, window, cx);
@@ -121,7 +128,7 @@ impl DocumentEditor {
                         .child(
                             Input::new(&editor.input)
                                 .id("link-url")
-                                .aria_label("链接地址"),
+                                .aria_label(anynote_core::tr!("document_editor.link_url")),
                         )
                         .when_some(editor.error.clone(), |view, error| {
                             view.child(
@@ -140,16 +147,23 @@ impl DocumentEditor {
                                 .flex()
                                 .justify_end()
                                 .gap_2()
-                                .child(Button::new("cancel-link").label("取消").on_click(
-                                    cx.listener(|this, _, window, cx| {
-                                        this.link_editor = None;
-                                        this.focus.focus(window, cx);
-                                        cx.notify();
-                                    }),
-                                ))
-                                .child(Button::new("apply-link").primary().label("应用").on_click(
-                                    cx.listener(|this, _, window, cx| this.apply_link(window, cx)),
-                                )),
+                                .child(
+                                    Button::new("cancel-link")
+                                        .label(anynote_core::tr!("shell.cancel"))
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.link_editor = None;
+                                            this.focus.focus(window, cx);
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    Button::new("apply-link")
+                                        .primary()
+                                        .label(anynote_core::tr!("shell.apply"))
+                                        .on_click(cx.listener(|this, _, window, cx| {
+                                            this.apply_link(window, cx)
+                                        })),
+                                ),
                         ),
                 )
             })

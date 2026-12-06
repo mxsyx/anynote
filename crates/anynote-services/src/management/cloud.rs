@@ -25,16 +25,21 @@ impl Manager<'_> {
                     .test(cancel)
                     .await?;
                 save_recovery_connection(&self.state, self.vault, connection.clone(), &token)?;
-                Report::new("云连接已保存，令牌保存在系统凭据库。").line("连接", connection.name)
+                Report::new(anynote_core::tr!(
+                    "management.cloud_connection_saved_token_stored_in_system_credential_store"
+                ))
+                .line(anynote_core::tr!("management.connection"), connection.name)
             }
             TestConnection { connection } => {
                 let caps = self.client(&connection)?.test(cancel).await?;
-                Report::new("云连接可用").line(
-                    "采集设备",
+                Report::new(anynote_core::tr!("management.cloud_connection_available")).line(
+                    anynote_core::tr!("management.capture_devices"),
                     if caps.has("capture-v1") {
-                        "支持"
+                        anynote_core::tr!("management.supported")
                     } else {
-                        "当前服务不支持；备份仍可使用"
+                        anynote_core::tr!(
+                            "management.not_supported_by_this_service_backups_remain_available"
+                        )
                     },
                 )
             }
@@ -45,11 +50,12 @@ impl Manager<'_> {
                     .parse::<usize>()
                     .map_err(|_| CloudError::new("INVALID_CURSOR"))?;
                 let batches = self.cloud_batches(&connection).await?;
-                let mut report = Report::new(format!("{} 次云端备份", batches.len()));
+                let mut report =
+                    Report::new(anynote_core::tr!("management.cloud_backups", batches.len()));
                 for batch in batches.iter().skip(offset).take(25) {
                     report = report.backup(
                         BackupVersion::new(
-                            "手动备份",
+                            anynote_core::tr!("management.manual_backup"),
                             &batch.set.created_at,
                             CloudRestoreBatch {
                                 connection: connection.clone(),
@@ -68,7 +74,7 @@ impl Manager<'_> {
                 }
                 if offset + 25 < batches.len() {
                     report = report.action(
-                        "下一页",
+                        anynote_core::tr!("workspace.next_page"),
                         Discover {
                             connection,
                             cursor: Some((offset + 25).to_string()),
@@ -88,7 +94,7 @@ impl Manager<'_> {
                     .find(|b| b.set.id == batch)
                     .ok_or_else(|| CloudError::new("BACKUP_SET_NOT_FOUND"))?;
                 ensure(batch.complete(), "BACKUP_SET_INCOMPLETE")?;
-                let mut report = Report::new("正在恢复备份");
+                let mut report = Report::new(anynote_core::tr!("management.restoring_backup"));
                 for (ix, member) in batch.members.iter().enumerate() {
                     (self.progress)(report.clone().with_progress(ix, batch.members.len()));
                     let outcome = match self
@@ -110,8 +116,8 @@ impl Manager<'_> {
                                     TaskStatus::Failed
                                 },
                                 report
-                                    .with_summary("恢复未全部完成，已恢复的笔记本已保留")
-                                    .line("错误", error_message(&e)),
+                                    .with_summary(anynote_core::tr!("management.restore_incomplete_restored_notebooks_are_preserved"))
+                                    .line(anynote_core::tr!("management.error"), error_message(&e)),
                             ));
                         }
                     };
@@ -124,14 +130,16 @@ impl Manager<'_> {
                     if outcome.status() != TaskStatus::Completed {
                         return Ok(Outcome::new(
                             outcome.status(),
-                            report.with_summary("恢复未全部完成，已恢复的笔记本已保留"),
+                            report.with_summary(anynote_core::tr!(
+                                "management.restore_incomplete_restored_notebooks_are_preserved"
+                            )),
                         ));
                     }
                 }
                 return Ok(Outcome::new(
                     TaskStatus::Completed,
                     report
-                        .with_summary("本次备份已恢复")
+                        .with_summary(anynote_core::tr!("management.backup_restored"))
                         .with_progress(batch.members.len(), batch.members.len()),
                 ));
             }
@@ -150,24 +158,27 @@ impl Manager<'_> {
             }
             Devices { connection } => {
                 let devices = self.client(&connection)?.capture_devices(cancel).await?;
-                let mut r = Report::new(format!("{} 台采集设备", devices.len()));
+                let mut r = Report::new(anynote_core::tr!(
+                    "management.capture_devices_608",
+                    devices.len()
+                ));
                 for d in devices {
                     r = r.line(
                         &d.id,
-                        format!(
-                            "笔记本 {} · {} · 到期 {}",
+                        anynote_core::tr!(
+                            "management.notebook_expires",
                             d.notebook_id,
                             if d.revoked == 0 {
-                                "可用"
+                                anynote_core::tr!("management.available")
                             } else {
-                                "已撤销"
+                                anynote_core::tr!("management.revoked")
                             },
                             d.expires_at
                         ),
                     );
                     if d.revoked == 0 {
                         r = r.action(
-                            format!("撤销 {}", d.id),
+                            anynote_core::tr!("management.revoke", d.id),
                             RevokeDevice {
                                 connection: connection.clone(),
                                 device: d.id,
@@ -188,7 +199,9 @@ impl Manager<'_> {
                     "DEVICE_CHANGED",
                 )?;
                 client.revoke_capture_device(&device, cancel).await?;
-                Report::new("设备采集权限已撤销")
+                Report::new(anynote_core::tr!(
+                    "management.device_capture_access_revoked"
+                ))
             }
             RetentionSave {
                 target,
@@ -210,7 +223,9 @@ impl Manager<'_> {
                         },
                     },
                 )?;
-                Report::new("保留策略已保存。执行清理前仍需预览并确认。")
+                Report::new(anynote_core::tr!(
+                    "management.retention_policy_saved_preview_and_confirmation_are_still_required"
+                ))
             }
             other => self.cloud_target_operation(other).await?,
         };
@@ -239,16 +254,24 @@ impl Manager<'_> {
         Ok(match operation {
             CloudStatus { .. } => {
                 let c = session.cursor()?;
-                let mut r = Report::new("云备份本机状态")
-                    .line("最后确认的版本", &c.last_generation)
-                    .line("已确认序号", c.last_ack_seq)
+                let mut r = Report::new(anynote_core::tr!("management.local_cloud_backup_state"))
                     .line(
-                        "待确认版本",
-                        c.pending_generation.as_deref().unwrap_or("无"),
+                        anynote_core::tr!("management.last_confirmed_version"),
+                        &c.last_generation,
+                    )
+                    .line(
+                        anynote_core::tr!("management.confirmed_sequence"),
+                        c.last_ack_seq,
+                    )
+                    .line(
+                        anynote_core::tr!("management.unconfirmed_version"),
+                        c.pending_generation
+                            .as_deref()
+                            .unwrap_or(anynote_core::tr!("document_editor.none")),
                     );
                 if c.pending_generation.is_some() {
                     r = r.action(
-                        "核对并继续上传",
+                        anynote_core::tr!("management.verify_and_resume_upload"),
                         CloudBackup {
                             target: target.clone(),
                         },
@@ -256,16 +279,22 @@ impl Manager<'_> {
                 }
                 if pending_takeover(&session)?.is_some() {
                     r = r.action(
-                        "核对接管结果",
+                        anynote_core::tr!("management.review_takeover_result"),
                         WriterResume {
                             target: target.clone(),
                         },
                     );
                 }
                 if let Some(p) = pending_retention(&session)? {
-                    r = r.line("清理计划", format!("{} · {:?}", p.plan_id, p.phase));
+                    r = r.line(
+                        anynote_core::tr!("management.cleanup_plan"),
+                        format!("{} · {:?}", p.plan_id, p.phase),
+                    );
                     if p.phase != RetentionPhase::Planned {
-                        r = r.action("继续已确认清理", RetentionResume { target });
+                        r = r.action(
+                            anynote_core::tr!("management.resume_confirmed_cleanup"),
+                            RetentionResume { target },
+                        );
                     }
                 }
                 r
@@ -273,16 +302,16 @@ impl Manager<'_> {
             WriterPreview { .. } => {
                 let w = remote_writer(&client, &session, cancel).await?;
                 let mut r = Report::new(if w.owns(&t.identity) {
-                    "本设备拥有云端写入权限"
+                    anynote_core::tr!("management.this_device_can_write_to_the_cloud")
                 } else {
-                    "其他设备拥有云端写入权限"
+                    anynote_core::tr!("management.another_device_can_write_to_the_cloud")
                 })
-                .line("设备", &w.device_id)
-                .line("版本", w.writer_epoch)
-                .line("最新备份", &w.head);
+                .line(anynote_core::tr!("management.device"), &w.device_id)
+                .line(anynote_core::tr!("management.version"), w.writer_epoch)
+                .line(anynote_core::tr!("management.latest_backup"), &w.head);
                 if !w.owns(&t.identity) {
                     r = r.action(
-                        "接管云端写入",
+                        anynote_core::tr!("management.take_over_cloud_writes"),
                         WriterTakeover {
                             target,
                             head: w.head,
@@ -320,8 +349,8 @@ impl Manager<'_> {
             RetentionPreview { .. } => {
                 let policy = remote_retention_policy(&self.state, &target)?;
                 let p = preview_retention(&client, &mut session, &policy, cancel).await?;
-                let mut r = Report::new(format!(
-                    "计划删除 {} 个版本，预计释放 {} 字节；保护 {} 个版本，宽限 {} 小时。",
+                let mut r = Report::new(anynote_core::tr!(
+                    "management.versions_to_delete_estimated_bytes_freed_protected_versions_grace",
                     p.remove.len(),
                     p.reclaim_bytes,
                     p.protected.len(),
@@ -332,14 +361,16 @@ impl Manager<'_> {
                 }
                 if p.remove.len() > 200 {
                     r = r.line(
-                        "其余版本",
-                        format!(
-                            "另有 {} 个版本；请缩小保留策略后重新预览。",
+                        anynote_core::tr!("management.remaining_versions"),
+                        anynote_core::tr!("management.more_versions_narrow_the_retention_policy_and_preview_again",
                             p.remove.len() - 200
                         ),
                     );
                 } else {
-                    r = r.action("执行此清理计划", RetentionApply { target, plan: p.id });
+                    r = r.action(
+                        anynote_core::tr!("management.run_this_cleanup_plan"),
+                        RetentionApply { target, plan: p.id },
+                    );
                 }
                 r
             }
@@ -359,23 +390,31 @@ impl Manager<'_> {
                 let d = maintenance_diagnostics(&client, &session, cancel).await?;
                 let state = remote_retention_state(&client, &session, cancel).await?;
                 let mut r = Report::new(if d.notebook_locked {
-                    "云端维护进行中"
+                    anynote_core::tr!("management.cloud_maintenance_in_progress")
                 } else {
-                    "云端当前未锁定"
+                    anynote_core::tr!("management.cloud_is_currently_unlocked")
                 });
                 if let Some(p) = state.active_plan {
-                    r = r.line("活动计划", &p.id).action(
-                        "恢复维护任务",
-                        RetentionRecover {
-                            target: target.clone(),
-                            plan: p.id,
-                        },
-                    );
+                    r = r
+                        .line(anynote_core::tr!("management.active_plan"), &p.id)
+                        .action(
+                            anynote_core::tr!("management.recover_maintenance_task"),
+                            RetentionRecover {
+                                target: target.clone(),
+                                plan: p.id,
+                            },
+                        );
                 }
                 if let Some(p) = d.plan {
                     r = r
-                        .line("已处理对象", p.object_cursor)
-                        .line("已处理版本", p.generation_cursor);
+                        .line(
+                            anynote_core::tr!("management.objects_processed"),
+                            p.object_cursor,
+                        )
+                        .line(
+                            anynote_core::tr!("management.versions_processed"),
+                            p.generation_cursor,
+                        );
                 }
                 r
             }
@@ -383,9 +422,11 @@ impl Manager<'_> {
                 let p = client
                     .pair_capture_device(&t.identity.notebook_id, &t.identity.lineage_id, cancel)
                     .await?;
-                Report::new("在采集扩展中输入配对码；到期后请重新生成。")
-                    .line("配对码", p.code)
-                    .line("到期时间", p.expires_at)
+                Report::new(anynote_core::tr!(
+                    "management.enter_the_pairing_code_in_the_capture_extension_generate"
+                ))
+                .line(anynote_core::tr!("management.pairing_code"), p.code)
+                .line(anynote_core::tr!("management.expires"), p.expires_at)
             }
             ConsumeCaptures { .. } => {
                 let count = consume_captures(
@@ -397,8 +438,9 @@ impl Manager<'_> {
                     cancel,
                 )
                 .await?;
-                Report::new(format!(
-                    "已接收 {count} 项采集内容。云备份提交后才会标为已备份。"
+                Report::new(anynote_core::tr!(
+                    "management.captured_items_received_they_will_be_marked_as_backed",
+                    count = count
                 ))
             }
             _ => return Err(CloudError::new("INVALID_OPERATION")),
@@ -413,7 +455,9 @@ impl Manager<'_> {
             .ok_or_else(|| CloudError::new("TARGET_NOT_FOUND"))?;
         t.identity = outcome.identity;
         self.save()?;
-        Ok(Report::new("云端写入已由本设备接管，可继续手动备份。"))
+        Ok(Report::new(anynote_core::tr!(
+            "management.this_device_now_owns_cloud_writes_you_can_resume"
+        )))
     }
     fn ensure_cloud_target(
         &mut self,
@@ -564,7 +608,9 @@ impl Manager<'_> {
         ensure(!books.is_empty(), "NOTEBOOK_SELECTION")?;
         let set = crate::backup_set::BackupSet::new(books.iter().map(|b| b.id.clone()).collect())?;
         let mut completed = 0;
-        let mut report = Report::new("全部笔记本云备份已完成");
+        let mut report = Report::new(anynote_core::tr!(
+            "management.cloud_backup_of_all_notebooks_completed"
+        ));
         let mut status = TaskStatus::Completed;
         for (ix, book) in books.iter().enumerate() {
             if self.cancel.network.is_cancelled() {
@@ -572,7 +618,10 @@ impl Manager<'_> {
                     status = TaskStatus::Cancelled;
                 }
                 for remaining in &books[ix..] {
-                    report = report.line(&remaining.name, "未执行（已取消）");
+                    report = report.line(
+                        &remaining.name,
+                        anynote_core::tr!("management.skipped_cancelled"),
+                    );
                 }
                 break;
             }
@@ -580,7 +629,7 @@ impl Manager<'_> {
             let progress = |stage: Report| {
                 (self.progress)(
                     stage
-                        .line("笔记本", &book.name)
+                        .line(anynote_core::tr!("workspace.notebook"), &book.name)
                         .with_progress(ix, books.len()),
                 );
             };
@@ -602,7 +651,7 @@ impl Manager<'_> {
                     report = report.line(&book.name, format!("{}：{}", error_message(&e), e.code));
                     if let Ok(target) = target {
                         report = report.action(
-                            format!("查看 {} 的写入权限", book.name),
+                            anynote_core::tr!("management.view_write_access_for", book.name),
                             Operation::WriterPreview { target },
                         );
                     }
@@ -610,9 +659,15 @@ impl Manager<'_> {
             }
         }
         let summary = match status {
-            TaskStatus::Completed => "全部笔记本云备份已完成",
-            TaskStatus::Cancelled => "云备份已取消，已提交的备份已保留",
-            _ => "云备份未全部完成，请检查失败的笔记本后重试",
+            TaskStatus::Completed => {
+                anynote_core::tr!("management.cloud_backup_of_all_notebooks_completed")
+            }
+            TaskStatus::Cancelled => anynote_core::tr!(
+                "management.cloud_backup_cancelled_committed_backups_are_preserved"
+            ),
+            _ => anynote_core::tr!(
+                "management.cloud_backup_incomplete_check_the_failed_notebooks_and_try"
+            ),
         };
         Ok(Outcome::new(
             status,
@@ -638,7 +693,9 @@ impl Manager<'_> {
             resume_upload(&client, &mut session, &self.cancel.network).await?;
         }
         if session.cursor()?.pending_generation.is_none() {
-            (progress)(Report::new("正在捕获云备份切面"));
+            (progress)(Report::new(anynote_core::tr!(
+                "management.capturing_cloud_backup_snapshot"
+            )));
             let caps = client.test(&self.cancel.network).await?;
             let pending = if caps.has("capture-v1") {
                 client
@@ -673,27 +730,43 @@ impl Manager<'_> {
                 &self.cancel.storage,
             )?;
         }
-        (progress)(Report::new("正在上传并核对云端提交结果"));
+        (progress)(Report::new(anynote_core::tr!(
+            "management.uploading_and_verifying_cloud_commit"
+        )));
         let cursor = resume_upload(&client, &mut session, &self.cancel.network).await?;
-        Ok(Report::new("云备份已确认提交")
-            .line("版本", cursor.last_generation)
-            .line("序号", cursor.last_ack_seq))
+        Ok(Report::new(anynote_core::tr!(
+            "management.cloud_backup_commit_confirmed"
+        ))
+        .line(
+            anynote_core::tr!("management.version"),
+            cursor.last_generation,
+        )
+        .line(
+            anynote_core::tr!("management.sequence"),
+            cursor.last_ack_seq,
+        ))
     }
 }
 fn retention_report(target: &str, p: RetentionProgress) -> Report {
     let r = Report::new(if p.completed {
-        "云端清理已完成"
+        anynote_core::tr!("management.cloud_cleanup_completed")
     } else {
-        "本批次清理已完成，仍有剩余内容"
+        anynote_core::tr!("management.this_cleanup_batch_completed_more_content_remains")
     })
-    .line("计划", p.plan_id)
-    .line("释放字节", p.reclaimed_bytes.unwrap_or(0))
-    .line("处理版本", p.processed_generations.unwrap_or(0));
+    .line(anynote_core::tr!("management.plan"), p.plan_id)
+    .line(
+        anynote_core::tr!("management.bytes_freed"),
+        p.reclaimed_bytes.unwrap_or(0),
+    )
+    .line(
+        anynote_core::tr!("management.versions_processed_in_batch"),
+        p.processed_generations.unwrap_or(0),
+    );
     if p.completed {
         r
     } else {
         r.action(
-            "继续已确认的清理",
+            anynote_core::tr!("management.continue_confirmed_cleanup"),
             Operation::RetentionResume {
                 target: target.into(),
             },

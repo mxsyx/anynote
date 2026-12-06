@@ -16,7 +16,7 @@ impl Workspace {
         let content = view.clone();
         window.open_dialog(cx, move |dialog, window, _| {
             dialog
-                .title("回收站")
+                .title(anynote_core::tr!("workspace.trash"))
                 .centered()
                 .w(window.rem_size() * 38.)
                 .child(content.clone())
@@ -106,8 +106,11 @@ impl TrashDialog {
                             cx.notify();
                         });
                     }
-                    Err(error) => this.error = format!("无法加载回收站：{}", error_text(&error)),
-                    _ => this.error = "回收站响应无效".into(),
+                    Err(error) => {
+                        this.error =
+                            anynote_core::tr!("workspace.could_not_load_trash", error_text(&error))
+                    }
+                    _ => this.error = anynote_core::tr!("workspace.invalid_trash_response").into(),
                 }
                 cx.notify();
             });
@@ -143,7 +146,10 @@ impl TrashDialog {
                     Ok(_) => {
                         this.load(0, window, cx);
                     }
-                    Err(error) => this.error = format!("无法恢复：{}", error_text(&error)),
+                    Err(error) => {
+                        this.error =
+                            anynote_core::tr!("workspace.could_not_restore", error_text(&error))
+                    }
                 }
                 cx.notify();
             });
@@ -174,7 +180,7 @@ impl Render for TrashDialog {
                             Button::new("trash-retry")
                                 .small()
                                 .ghost()
-                                .label("重试")
+                                .label(anynote_core::tr!("workspace.retry"))
                                 .on_click(
                                     cx.listener(|this, _, window, cx| this.load(0, window, cx)),
                                 ),
@@ -192,7 +198,7 @@ impl Render for TrashDialog {
                             Button::new("trash-more")
                                 .small()
                                 .ghost()
-                                .label("加载更多")
+                                .label(anynote_core::tr!("workspace.load_more"))
                                 .disabled(self.busy)
                                 .on_click(cx.listener(move |this, _, window, cx| {
                                     this.load(offset, window, cx)
@@ -203,7 +209,7 @@ impl Render for TrashDialog {
                     .child(
                         Button::new("trash-restore")
                             .small()
-                            .label("恢复")
+                            .label(anynote_core::tr!("workspace.restore"))
                             .disabled(self.busy || self.list.read(cx).selected_index().is_none())
                             .on_click(cx.listener(|this, _, window, cx| this.restore(window, cx))),
                     ),
@@ -297,9 +303,9 @@ impl ListDelegate for TrashList {
             .text_sm()
             .text_color(cx.theme().muted_foreground)
             .child(if loading {
-                "正在加载"
+                anynote_core::tr!("workspace.loading")
             } else {
-                "回收站为空"
+                anynote_core::tr!("workspace.trash_is_empty")
             })
     }
 }

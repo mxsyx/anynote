@@ -33,7 +33,10 @@ pub(super) fn project(source: &str) -> String {
                 if let Some(board) = anynote_core::board::parse(raw)
                     && let Some(preview) = board.preview()
                 {
-                    output.push_str(&format!("![白板预览](anynote-resource:{preview})\n\n"));
+                    output.push_str(&anynote_core::tr!(
+                        "workspace.whiteboard_preview_anynote_resource_n_n",
+                        preview = preview
+                    ));
                 }
                 output.push_str(&format!(
                     "\n```{BLOCK}\n{}\n```\n",
@@ -110,7 +113,11 @@ pub(super) fn extensions() -> MarkdownExtensions {
                                     Button::new(key)
                                         .focus_ring(false)
                                         .ghost()
-                                        .label(if open { "收起详情" } else { "展开详情" })
+                                        .label(if open {
+                                            anynote_core::tr!("workspace.collapse_details")
+                                        } else {
+                                            anynote_core::tr!("workspace.expand_details")
+                                        })
                                         .on_click(move |_, window, cx| {
                                             state.update(cx, |open, cx| {
                                                 *open = !*open;
@@ -126,7 +133,7 @@ pub(super) fn extensions() -> MarkdownExtensions {
                 return panel.child(fields).into_any_element();
             }
             let label = if anynote_core::board::parse(source).is_some() {
-                "白板"
+                anynote_core::tr!("document_editor.whiteboard")
             } else {
                 let document = Document::new(source.clone());
                 if document
@@ -135,12 +142,12 @@ pub(super) fn extensions() -> MarkdownExtensions {
                     .and_then(|b| anynote_editor::video::read(&document, b.id()))
                     .is_some()
                 {
-                    "视频"
+                    anynote_core::tr!("document_editor.video")
                 } else {
-                    "扩展块"
+                    anynote_core::tr!("workspace.extension_block")
                 }
             };
-            let unknown = label.starts_with("扩展块");
+            let unknown = label.starts_with(anynote_core::tr!("workspace.extension_block"));
             div()
                 .p_3()
                 .border_1()
@@ -212,7 +219,8 @@ pub(super) fn image_source(
             (resource, &scope, &client)
         else {
             return Some(Err(ImageCacheError::Asset(
-                "图片未本地化或资源不可用".into(),
+                anynote_core::tr!("workspace.image_not_stored_locally_or_resource_unavailable")
+                    .into(),
             )));
         };
         let scope = anynote_core::image::ImageScope {

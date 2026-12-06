@@ -12,303 +12,303 @@ pub(crate) struct Shortcut {
 pub(super) const ALL: &[Shortcut] = &[
     Shortcut {
         id: "note.new",
-        label: "新建笔记",
+        label: "shell.new_note",
         key: "primary-n",
         command: None,
     },
     Shortcut {
         id: "note.search",
-        label: "搜索笔记",
+        label: "workspace.search_notes",
         key: "primary-k",
         command: None,
     },
     Shortcut {
         id: "document.save",
-        label: "保存",
+        label: "document_editor.save",
         key: "primary-s",
         command: Some("save"),
     },
     Shortcut {
         id: "document.undo",
-        label: "撤销",
+        label: "document_editor.undo",
         key: "primary-z",
         command: Some("undo"),
     },
     Shortcut {
         id: "document.bold",
-        label: "加粗",
+        label: "document_editor.bold",
         key: "primary-b",
         command: Some("bold"),
     },
     Shortcut {
         id: "document.italic",
-        label: "斜体",
+        label: "document_editor.italic",
         key: "primary-i",
         command: Some("italic"),
     },
     Shortcut {
         id: "app.settings",
-        label: "设置",
+        label: "workspace.settings",
         key: "primary-,",
         command: None,
     },
     Shortcut {
         id: "document.redo",
-        label: "重做",
+        label: "document_editor.redo",
         key: "primary-shift-z",
         command: Some("redo"),
     },
     Shortcut {
         id: "document.underline",
-        label: "下划线",
+        label: "document_editor.underline",
         key: "primary-u",
         command: Some("underline"),
     },
     Shortcut {
         id: "document.find",
-        label: "查找正文",
+        label: "document_editor.find_in_note",
         key: "primary-f",
         command: Some("find"),
     },
     Shortcut {
         id: "document.replace",
-        label: "查找替换",
+        label: "document_editor.find_and_replace",
         key: "ctrl-h",
         command: Some("find"),
     },
     Shortcut {
         id: "document.find.next",
-        label: "查找下一个",
+        label: "document_editor.next_match",
         key: "f3",
         command: Some("findNext"),
     },
     Shortcut {
         id: "document.find.previous",
-        label: "查找上一个",
+        label: "document_editor.previous_match",
         key: "shift-f3",
         command: Some("findPrevious"),
     },
     #[cfg(target_os = "macos")]
     Shortcut {
         id: "document.find.next.alternate",
-        label: "查找下一个（备用）",
+        label: "workspace.next_match_alternate",
         key: "cmd-g",
         command: Some("findNext"),
     },
     #[cfg(target_os = "macos")]
     Shortcut {
         id: "document.find.previous.alternate",
-        label: "查找上一个（备用）",
+        label: "workspace.previous_match_alternate",
         key: "cmd-shift-g",
         command: Some("findPrevious"),
     },
     Shortcut {
         id: "note.search.alternate",
-        label: "搜索笔记（备用）",
+        label: "workspace.search_notes_alternate",
         key: "primary-p",
         command: None,
     },
     Shortcut {
         id: "note.import",
-        label: "导入文件",
+        label: "workspace.import_files",
         key: "primary-shift-o",
         command: None,
     },
     Shortcut {
         id: "note.import.alternate",
-        label: "导入文件（工作区）",
+        label: "workspace.import_files_workspace",
         key: "primary-o",
         command: None,
     },
     Shortcut {
         id: "note.refresh",
-        label: "刷新",
+        label: "workspace.refresh",
         key: "primary-r",
         command: None,
     },
     Shortcut {
         id: "folder.new",
-        label: "新建目录",
+        label: "workspace.new_folder",
         key: "primary-shift-n",
         command: None,
     },
     Shortcut {
         id: "note.rename",
-        label: "重命名",
+        label: "workspace.rename",
         key: "f2",
         command: None,
     },
     Shortcut {
         id: "note.trash",
-        label: "移入回收站",
+        label: "workspace.move_to_trash",
         key: "delete",
         command: None,
     },
     Shortcut {
         id: "workspace.focus.next",
-        label: "下一区域",
+        label: "workspace.next_region",
         key: "f6",
         command: None,
     },
     Shortcut {
         id: "workspace.focus.previous",
-        label: "上一区域",
+        label: "workspace.previous_region",
         key: "shift-f6",
         command: None,
     },
     Shortcut {
         id: "document.strike",
-        label: "删除线",
+        label: "document_editor.strikethrough",
         key: "primary-shift-x",
         command: Some("strike"),
     },
     Shortcut {
         id: "document.inlineCode",
-        label: "行内代码",
+        label: "document_editor.inline_code",
         key: "primary-e",
         command: Some("inlineCode"),
     },
     Shortcut {
         id: "document.link",
-        label: "链接",
+        label: "document_editor.link",
         key: "primary-shift-k",
         command: Some("link"),
     },
     Shortcut {
         id: "document.h1",
-        label: "一级标题",
+        label: "document_editor.heading_1",
         key: "primary-alt-1",
         command: Some("h1"),
     },
     Shortcut {
         id: "document.h2",
-        label: "二级标题",
+        label: "document_editor.heading_2",
         key: "primary-alt-2",
         command: Some("h2"),
     },
     Shortcut {
         id: "document.h3",
-        label: "三级标题",
+        label: "document_editor.heading_3",
         key: "primary-alt-3",
         command: Some("h3"),
     },
     Shortcut {
         id: "document.h4",
-        label: "四级标题",
+        label: "document_editor.heading_4",
         key: "primary-alt-4",
         command: Some("h4"),
     },
     Shortcut {
         id: "document.h5",
-        label: "五级标题",
+        label: "document_editor.heading_5",
         key: "primary-alt-5",
         command: Some("h5"),
     },
     Shortcut {
         id: "document.h6",
-        label: "六级标题",
+        label: "document_editor.heading_6",
         key: "primary-alt-6",
         command: Some("h6"),
     },
     Shortcut {
         id: "document.paragraph",
-        label: "正文段落",
+        label: "workspace.body_paragraph",
         key: "primary-alt-0",
         command: Some("paragraph"),
     },
     Shortcut {
         id: "document.ordered",
-        label: "有序列表",
+        label: "document_editor.numbered_list",
         key: "primary-shift-7",
         command: Some("ordered"),
     },
     Shortcut {
         id: "document.bullet",
-        label: "无序列表",
+        label: "document_editor.bulleted_list",
         key: "primary-shift-8",
         command: Some("bullet"),
     },
     Shortcut {
         id: "document.task",
-        label: "任务列表",
+        label: "document_editor.task_list",
         key: "primary-shift-9",
         command: Some("task"),
     },
     Shortcut {
         id: "workspace.sidebar",
-        label: "显示 / 隐藏侧栏",
+        label: "workspace.toggle_sidebar",
         key: "primary-\\",
         command: None,
     },
     Shortcut {
         id: "workspace.outline",
-        label: "显示 / 隐藏大纲",
+        label: "workspace.toggle_outline",
         key: "primary-alt-l",
         command: None,
     },
     Shortcut {
         id: "workspace.focus",
-        label: "专注模式",
+        label: "workspace.focus_mode",
         key: "primary-shift-f",
         command: None,
     },
     Shortcut {
         id: "workspace.notebooks",
-        label: "切换笔记本",
+        label: "workspace.switch_notebook",
         key: "primary-shift-p",
         command: None,
     },
     Shortcut {
         id: "workspace.book.new",
-        label: "新建笔记本",
+        label: "workspace.new_notebook",
         key: "primary-alt-n",
         command: None,
     },
     Shortcut {
         id: "workspace.book.open",
-        label: "打开笔记本",
+        label: "workspace.open_notebook",
         key: "primary-alt-o",
         command: None,
     },
     Shortcut {
         id: "workspace.trash",
-        label: "打开回收站",
+        label: "workspace.open_trash",
         key: "primary-alt-t",
         command: None,
     },
     Shortcut {
         id: "app.backup",
-        label: "备份与恢复",
+        label: "workspace.backup_and_restore",
         key: "primary-shift-b",
         command: None,
     },
     Shortcut {
         id: "app.zoom.in",
-        label: "放大界面",
+        label: "workspace.zoom_in_interface",
         key: "primary-=",
         command: None,
     },
     Shortcut {
         id: "app.zoom.out",
-        label: "缩小界面",
+        label: "workspace.zoom_out_interface",
         key: "primary--",
         command: None,
     },
     Shortcut {
         id: "app.zoom.reset",
-        label: "重置界面缩放",
+        label: "workspace.reset_interface_zoom",
         key: "primary-0",
         command: None,
     },
     Shortcut {
         id: "app.window.close",
-        label: "关闭窗口",
+        label: "workspace.close_window",
         key: "primary-w",
         command: None,
     },
     Shortcut {
         id: "app.quit",
-        label: "退出",
+        label: "workspace.quit",
         key: "primary-q",
         command: None,
     },
@@ -316,39 +316,47 @@ pub(super) const ALL: &[Shortcut] = &[
 
 pub(super) const NAVIGATION: &[(&str, &str, &str)] = &[
     (
-        "按词向左 / 向右",
+        "workspace.move_by_word",
         "alt-left / alt-right",
         "ctrl-left / ctrl-right",
     ),
     (
-        "按词扩展选区",
+        "workspace.extend_selection_by_word",
         "alt-shift-left / alt-shift-right",
         "ctrl-shift-left / ctrl-shift-right",
     ),
     (
-        "跳转文首 / 文尾",
+        "workspace.go_to_document_start_end",
         "cmd-up / cmd-down",
         "ctrl-home / ctrl-end",
     ),
     (
-        "选择至文首 / 文尾",
+        "workspace.select_to_document_start_end",
         "cmd-shift-up / cmd-shift-down",
         "ctrl-shift-home / ctrl-shift-end",
     ),
-    ("跳转行首 / 行尾", "cmd-left / cmd-right", "home / end"),
     (
-        "选择至行首 / 行尾",
+        "workspace.go_to_line_start_end",
+        "cmd-left / cmd-right",
+        "home / end",
+    ),
+    (
+        "workspace.select_to_line_start_end",
         "cmd-shift-left / cmd-shift-right",
         "shift-home / shift-end",
     ),
     (
-        "按词向前 / 向后删除",
+        "workspace.delete_previous_next_word",
         "alt-backspace / alt-delete",
         "ctrl-backspace / ctrl-delete",
     ),
-    ("向上 / 向下翻页", "pageup / pagedown", "pageup / pagedown"),
     (
-        "翻页扩展选区",
+        "workspace.page_up_down",
+        "pageup / pagedown",
+        "pageup / pagedown",
+    ),
+    (
+        "workspace.extend_selection_by_page",
         "shift-pageup / shift-pagedown",
         "shift-pageup / shift-pagedown",
     ),
@@ -372,6 +380,10 @@ pub(crate) fn bind_defaults(cx: &mut App, include: impl Fn(&Shortcut) -> bool) {
 }
 
 impl Shortcut {
+    pub fn label(&self) -> &'static str {
+        anynote_core::i18n::text(self.label)
+    }
+
     pub(crate) fn id(&self) -> &'static str {
         self.id
     }
@@ -413,10 +425,12 @@ impl Shortcut {
 
     pub fn scope_label(&self) -> &'static str {
         match self.context() {
-            Some("AnyNoteDocument" | "AnyNoteWorkspace || AnyNoteDocument") => "正文",
-            Some("Tree") => "目录",
-            Some("AnyNoteWorkspace") => "工作区",
-            _ => "应用",
+            Some("AnyNoteDocument" | "AnyNoteWorkspace || AnyNoteDocument") => {
+                anynote_core::tr!("document_editor.body")
+            }
+            Some("Tree") => anynote_core::tr!("workspace.outline"),
+            Some("AnyNoteWorkspace") => anynote_core::tr!("workspace.workspace"),
+            _ => anynote_core::tr!("workspace.application"),
         }
     }
 
@@ -539,11 +553,11 @@ pub(super) fn validate(
     cx: &App,
 ) -> Result<String, String> {
     if !valid_stroke(key) && key.unparse(cx.platform_info().os) != shortcut.default_key() {
-        return Err("请使用 Ctrl、Command、Alt 组合键或功能键".into());
+        return Err(anynote_core::tr!("workspace.use_ctrl_command_alt_or_a_function_key").into());
     }
     let value = key.unparse(cx.platform_info().os);
     let parsed = Keystroke::parse_with_os(&value, cx.platform_info().os)
-        .map_err(|_| "无法识别此快捷键".to_owned())?;
+        .map_err(|_| anynote_core::tr!("workspace.unrecognized_shortcut").to_owned())?;
     let keymap = cx.key_bindings();
     let keymap = keymap.borrow();
     for other in ALL {
@@ -553,7 +567,10 @@ pub(super) fn validate(
                 .match_keystrokes(&[&parsed])
                 .is_some()
         {
-            return Err(format!("此快捷键已用于“{}”", other.label));
+            return Err(anynote_core::tr!(
+                "workspace.this_shortcut_is_already_used_for",
+                other.label()
+            ));
         }
     }
     if NAVIGATION.iter().any(|(_, mac, other)| {
@@ -562,7 +579,10 @@ pub(super) fn validate(
                 .is_ok_and(|stroke| stroke == parsed)
         })
     }) {
-        return Err("此快捷键用于正文导航，请更换组合键".into());
+        return Err(anynote_core::tr!(
+            "workspace.this_shortcut_is_used_for_text_navigation_choose_another"
+        )
+        .into());
     }
     if value != shortcut.default_key()
         && keymap.bindings().any(|binding| {
@@ -571,7 +591,10 @@ pub(super) fn validate(
                 && binding.match_keystrokes(&[&parsed]).is_some()
         })
     {
-        return Err("此快捷键已被其他命令使用，请更换组合键".into());
+        return Err(anynote_core::tr!(
+            "workspace.this_shortcut_is_used_by_another_command_choose_another"
+        )
+        .into());
     }
     Ok(value)
 }

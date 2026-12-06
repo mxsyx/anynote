@@ -13,7 +13,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 pub(super) type Result<T> = std::result::Result<T, String>;
 pub(super) fn error(value: impl std::fmt::Debug) -> String {
-    format!("无法完成编辑：{value:?}")
+    anynote_core::tr!("document_editor.could_not_complete_edit", value = value)
 }
 
 pub(super) struct Composition {
@@ -65,7 +65,7 @@ impl DocumentSession {
     pub fn select(&mut self, anchor: usize, head: usize) -> Result<()> {
         let text = &self.projection.text;
         if !text.is_char_boundary(anchor) || !text.is_char_boundary(head) {
-            return Err("无效文本位置".into());
+            return Err(anynote_core::tr!("document_editor.invalid_text_position").into());
         }
         self.editor
             .set_selection(Selection::new(
@@ -130,15 +130,20 @@ impl DocumentSession {
         let leaf = &self.projection.leaves[ix];
         if let Some(checked) = self.pending_task {
             return if let Some(after) = &self.pending_after {
-                Structure::for_block(self.editor.document(), after.block.ok_or("没有任务块")?)
-                    .map_err(error)?
-                    .insert_task_after(
-                        &after.path[..after.path.len() - 1],
-                        text,
-                        self.marks.clone(),
-                        checked,
-                        self.millis(),
-                    )
+                Structure::for_block(
+                    self.editor.document(),
+                    after
+                        .block
+                        .ok_or(anynote_core::tr!("document_editor.task_block_not_found"))?,
+                )
+                .map_err(error)?
+                .insert_task_after(
+                    &after.path[..after.path.len() - 1],
+                    text,
+                    self.marks.clone(),
+                    checked,
+                    self.millis(),
+                )
             } else {
                 self.structure(leaf)?.insert_task_text(
                     &leaf.id.path,
@@ -151,7 +156,10 @@ impl DocumentSession {
             .map_err(error);
         }
         if matches!(leaf.kind, NodeKind::Atom | NodeKind::Rule) {
-            let id = leaf.id.block.ok_or("没有原子块")?;
+            let id = leaf
+                .id
+                .block
+                .ok_or(anynote_core::tr!("document_editor.atomic_block_not_found"))?;
             return Structure::for_blocks(self.editor.document(), id, id)
                 .map_err(error)?
                 .replace_between(
@@ -330,12 +338,12 @@ impl DocumentSession {
         let first_block = leaves
             .iter()
             .find_map(|leaf| leaf.id.block)
-            .ok_or("没有起始块")?;
+            .ok_or(anynote_core::tr!("document_editor.start_block_not_found"))?;
         let last_block = leaves
             .iter()
             .rev()
             .find_map(|leaf| leaf.id.block)
-            .ok_or("没有结束块")?;
+            .ok_or(anynote_core::tr!("document_editor.end_block_not_found"))?;
         let mut structure = Structure::for_blocks(self.editor.document(), first_block, last_block)
             .map_err(error)?;
         let a = &leaves[0];
@@ -463,7 +471,7 @@ impl DocumentSession {
                     .editor
                     .document()
                     .block(after.block.unwrap())
-                    .ok_or("块已变化")?
+                    .ok_or(anynote_core::tr!("document_editor.the_block_changed"))?
                     .span()
                     .end;
                 let generation = self.editor.document().generation();
@@ -574,7 +582,7 @@ impl DocumentSession {
     }
     pub fn command(&mut self, name: &str) -> Result<()> {
         if self.composition.is_some() {
-            return Err("请先完成当前输入".into());
+            return Err(anynote_core::tr!("document_editor.finish_the_current_input_first").into());
         }
         if matches!(name, "undo" | "redo") && self.pending_task.take().is_some() {
             self.pending_after = None;
@@ -582,11 +590,16 @@ impl DocumentSession {
             return Ok(());
         }
         if let Some(style) = name.strip_prefix("style:") {
-            let (property, value) = style.split_once(':').ok_or("无效格式")?;
+            let (property, value) = style
+                .split_once(':')
+                .ok_or(anynote_core::tr!("document_editor.invalid_format"))?;
             let value = if value == "default" {
                 None
             } else {
-                Some(StyleProperty::parse(property, value).ok_or("无效格式")?)
+                Some(
+                    StyleProperty::parse(property, value)
+                        .ok_or(anynote_core::tr!("document_editor.invalid_format"))?,
+                )
             };
             return self.set_style(property, value);
         }
@@ -670,7 +683,9 @@ impl DocumentSession {
         let (ix, start) = self.projection.at(self.range().start);
         let (last, end) = self.projection.at(self.range().end);
         if ix != last {
-            return Err("请选择一个段落或单元格".into());
+            return Err(
+                anynote_core::tr!("document_editor.select_a_paragraph_or_table_cell").into(),
+            );
         }
         let leaf = &self.projection.leaves[ix];
         if name == "task" && leaf.kind == NodeKind::Paragraph && leaf.text.is_empty() {
@@ -703,7 +718,7 @@ impl DocumentSession {
                                 .is_some_and(|node| node.kind() == &NodeKind::Quote)
                         })
                         .map(|length| &path[..length])
-                        .ok_or("没有引用块")?
+                        .ok_or(anynote_core::tr!("document_editor.quote_block_not_found"))?
                 } else {
                     path
                 };
@@ -714,7 +729,9 @@ impl DocumentSession {
             }
             "row" | "column" | "deleteRow" | "deleteColumn" => {
                 if leaf.kind != NodeKind::Cell {
-                    return Err("请先选择表格单元格".into());
+                    return Err(
+                        anynote_core::tr!("document_editor.select_a_table_cell_first").into(),
+                    );
                 }
                 let table = &path[..path.len() - 2];
                 let row = path[path.len() - 2];
@@ -733,7 +750,7 @@ impl DocumentSession {
                 "\n\n---\n\n",
                 self.millis(),
             ),
-            _ => return Err("未知编辑命令".into()),
+            _ => return Err(anynote_core::tr!("document_editor.unknown_editing_command").into()),
         }
         .map_err(error)?;
         self.apply(tx)?;
@@ -766,7 +783,7 @@ impl DocumentSession {
                 leaf.kind,
                 NodeKind::Paragraph | NodeKind::Heading(_) | NodeKind::Cell
             ) {
-                return Err("请选择可编辑文字".into());
+                return Err(anynote_core::tr!("document_editor.select_editable_text").into());
             }
             self.editor
                 .set_selection(self.editor.selection())
@@ -883,7 +900,7 @@ impl DocumentSession {
             let content = contents
                 .iter()
                 .find(|c| c.span().start >= leaf.span.start && c.span().end <= leaf.span.end)
-                .ok_or("请选择可编辑文字")?;
+                .ok_or(anynote_core::tr!("document_editor.select_editable_text"))?;
             transactions.push(
                 content
                     .format(
@@ -896,7 +913,7 @@ impl DocumentSession {
             );
         }
         if transactions.is_empty() {
-            return Err("请选择可编辑文字".into());
+            return Err(anynote_core::tr!("document_editor.select_editable_text").into());
         }
         let (anchor, head) = (self.anchor, self.head);
         let tx = Transaction::combine(
@@ -916,7 +933,10 @@ impl DocumentSession {
     }
     pub fn toggle_task(&mut self, ix: usize, checked: bool) -> Result<()> {
         let leaf = &self.projection.leaves[ix];
-        let (path, _) = leaf.task.as_ref().ok_or("没有任务项")?;
+        let (path, _) = leaf
+            .task
+            .as_ref()
+            .ok_or(anynote_core::tr!("document_editor.task_item_not_found"))?;
         let tx = self
             .structure(leaf)?
             .set_checked(path, checked, self.millis())
@@ -1003,7 +1023,10 @@ impl DocumentSession {
             .map_err(error)
     }
     pub fn commit_composition(&mut self, text: Option<&str>) -> Result<()> {
-        let c = self.composition.as_ref().ok_or("没有组合输入")?;
+        let c = self
+            .composition
+            .as_ref()
+            .ok_or(anynote_core::tr!("document_editor.no_active_composition"))?;
         let text = text.unwrap_or_else(|| self.editor.composition().unwrap().text());
         let tx = if c.leaf == c.last_leaf {
             self.prepare_replace(c.leaf, c.local_start..c.local_end, text)?
@@ -1160,7 +1183,7 @@ impl DocumentSession {
 // pair. Round nonempty ranges outward; keep a caret at the preceding scalar.
 pub(super) fn native_byte_range(text: &str, range: Range<usize>) -> Result<Range<usize>> {
     if range.start > range.end {
-        return Err("无效输入范围".into());
+        return Err(anynote_core::tr!("document_editor.invalid_input_range").into());
     }
     let mut units = 0;
     let mut start = 0;

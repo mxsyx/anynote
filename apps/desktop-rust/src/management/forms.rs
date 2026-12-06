@@ -94,10 +94,13 @@ impl Form {
         let endpoint = self.endpoint.read(cx).value().trim().to_owned();
         let token = self.token.read(cx).value().trim().to_owned();
         if !endpoint.starts_with("https://") || token.is_empty() {
-            return Err("请填写 HTTPS 服务地址和访问令牌".into());
+            return Err(anynote_core::tr!(
+                "management.enter_an_https_service_url_and_access_token"
+            )
+            .into());
         }
         Ok(Operation::SaveConnection {
-            name: "云端备份".into(),
+            name: anynote_core::tr!("management.cloud_backup").into(),
             endpoint,
             token,
         })
@@ -106,8 +109,11 @@ impl Form {
     pub(super) fn view(&self, busy: bool, cx: &App) -> gpui_kit::Div {
         let mut fields = FormLayout::new().gap_3();
         for (ix, (label, state)) in [
-            ("服务地址（HTTPS）", &self.endpoint),
-            ("访问令牌", &self.token),
+            (
+                anynote_core::tr!("management.service_url_https"),
+                &self.endpoint,
+            ),
+            (anynote_core::tr!("management.access_token"), &self.token),
         ]
         .into_iter()
         .enumerate()

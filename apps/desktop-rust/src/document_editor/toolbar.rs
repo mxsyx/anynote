@@ -2,37 +2,145 @@ use super::*;
 use anynote_editor::inline::Mark;
 use gpui_kit::component::{FocusableExt, separator::Separator, toolbar::Toolbar};
 
-pub(super) const COMMANDS: &[(&str, &str, IconName)] = &[
-    ("callout", "提示块", IconName::MessageSquare),
-    ("details", "折叠块", IconName::PanelTopOpen),
-    ("paragraph", "正文", IconName::Pilcrow),
-    ("h1", "一级标题", IconName::Heading1),
-    ("h2", "二级标题", IconName::Heading2),
-    ("h3", "三级标题", IconName::Heading3),
-    ("h4", "四级标题", IconName::Heading4),
-    ("h5", "五级标题", IconName::Heading5),
-    ("h6", "六级标题", IconName::Heading6),
-    ("bullet", "无序列表", IconName::List),
-    ("ordered", "有序列表", IconName::ListOrdered),
-    ("task", "任务列表", IconName::ListTodo),
-    ("quote", "引用", IconName::Quote),
-    ("code", "代码块", IconName::SquareCode),
-    ("table", "表格", IconName::Table),
-    ("rule", "分隔线", IconName::Minus),
-    ("break", "换行", IconName::TextWrap),
-    ("image", "图片", IconName::Image),
-    ("board", "白板", IconName::Presentation),
-    ("video", "视频", IconName::Video),
-];
+pub(super) fn commands() -> [(&'static str, &'static str, IconName); 20] {
+    [
+        (
+            "callout",
+            anynote_core::tr!("document_editor.callout"),
+            IconName::MessageSquare,
+        ),
+        (
+            "details",
+            anynote_core::tr!("document_editor.collapsible_block"),
+            IconName::PanelTopOpen,
+        ),
+        (
+            "paragraph",
+            anynote_core::tr!("document_editor.body"),
+            IconName::Pilcrow,
+        ),
+        (
+            "h1",
+            anynote_core::tr!("document_editor.heading_1"),
+            IconName::Heading1,
+        ),
+        (
+            "h2",
+            anynote_core::tr!("document_editor.heading_2"),
+            IconName::Heading2,
+        ),
+        (
+            "h3",
+            anynote_core::tr!("document_editor.heading_3"),
+            IconName::Heading3,
+        ),
+        (
+            "h4",
+            anynote_core::tr!("document_editor.heading_4"),
+            IconName::Heading4,
+        ),
+        (
+            "h5",
+            anynote_core::tr!("document_editor.heading_5"),
+            IconName::Heading5,
+        ),
+        (
+            "h6",
+            anynote_core::tr!("document_editor.heading_6"),
+            IconName::Heading6,
+        ),
+        (
+            "bullet",
+            anynote_core::tr!("document_editor.bulleted_list"),
+            IconName::List,
+        ),
+        (
+            "ordered",
+            anynote_core::tr!("document_editor.numbered_list"),
+            IconName::ListOrdered,
+        ),
+        (
+            "task",
+            anynote_core::tr!("document_editor.task_list"),
+            IconName::ListTodo,
+        ),
+        (
+            "quote",
+            anynote_core::tr!("document_editor.quote"),
+            IconName::Quote,
+        ),
+        (
+            "code",
+            anynote_core::tr!("document_editor.code_block"),
+            IconName::SquareCode,
+        ),
+        (
+            "table",
+            anynote_core::tr!("document_editor.table"),
+            IconName::Table,
+        ),
+        (
+            "rule",
+            anynote_core::tr!("document_editor.divider"),
+            IconName::Minus,
+        ),
+        (
+            "break",
+            anynote_core::tr!("document_editor.line_break"),
+            IconName::TextWrap,
+        ),
+        (
+            "image",
+            anynote_core::tr!("document_editor.image"),
+            IconName::Image,
+        ),
+        (
+            "board",
+            anynote_core::tr!("document_editor.whiteboard"),
+            IconName::Presentation,
+        ),
+        (
+            "video",
+            anynote_core::tr!("document_editor.video"),
+            IconName::Video,
+        ),
+    ]
+}
 
-pub(super) const FORMATTING: &[(&str, &str, IconName)] = &[
-    ("bold", "加粗", IconName::Bold),
-    ("italic", "斜体", IconName::Italic),
-    ("underline", "下划线", IconName::Underline),
-    ("strike", "删除线", IconName::Strikethrough),
-    ("inlineCode", "行内代码", IconName::Code),
-    ("link", "链接", IconName::Link),
-];
+pub(super) fn formatting() -> [(&'static str, &'static str, IconName); 6] {
+    [
+        (
+            "bold",
+            anynote_core::tr!("document_editor.bold"),
+            IconName::Bold,
+        ),
+        (
+            "italic",
+            anynote_core::tr!("document_editor.italic"),
+            IconName::Italic,
+        ),
+        (
+            "underline",
+            anynote_core::tr!("document_editor.underline"),
+            IconName::Underline,
+        ),
+        (
+            "strike",
+            anynote_core::tr!("document_editor.strikethrough"),
+            IconName::Strikethrough,
+        ),
+        (
+            "inlineCode",
+            anynote_core::tr!("document_editor.inline_code"),
+            IconName::Code,
+        ),
+        (
+            "link",
+            anynote_core::tr!("document_editor.link"),
+            IconName::Link,
+        ),
+    ]
+}
 
 pub(super) fn icon_button(
     id: impl Into<ElementId>,
@@ -90,15 +198,15 @@ impl DocumentEditor {
     pub(super) fn block_style(&self, id: &'static str) -> AnyElement {
         let kind = &self.state.projection.leaves[self.state.projection.at(self.state.head).0].kind;
         let label = match kind {
-            NodeKind::Heading(1) => "一级标题",
-            NodeKind::Heading(2) => "二级标题",
-            NodeKind::Heading(3) => "三级标题",
-            NodeKind::Heading(4) => "四级标题",
-            NodeKind::Heading(5) => "五级标题",
-            NodeKind::Heading(6) => "六级标题",
-            NodeKind::Heading(_) => "标题",
-            NodeKind::Code { .. } => "代码块",
-            _ => "正文",
+            NodeKind::Heading(1) => anynote_core::tr!("document_editor.heading_1"),
+            NodeKind::Heading(2) => anynote_core::tr!("document_editor.heading_2"),
+            NodeKind::Heading(3) => anynote_core::tr!("document_editor.heading_3"),
+            NodeKind::Heading(4) => anynote_core::tr!("document_editor.heading_4"),
+            NodeKind::Heading(5) => anynote_core::tr!("document_editor.heading_5"),
+            NodeKind::Heading(6) => anynote_core::tr!("document_editor.heading_6"),
+            NodeKind::Heading(_) => anynote_core::tr!("document_editor.title"),
+            NodeKind::Code { .. } => anynote_core::tr!("document_editor.code_block"),
+            _ => anynote_core::tr!("document_editor.body"),
         };
         let focus = self.focus.clone();
         Button::new(id)
@@ -107,10 +215,10 @@ impl DocumentEditor {
             .ghost()
             .label(label)
             .dropdown_caret(true)
-            .accessibility_label("段落样式")
+            .accessibility_label(anynote_core::tr!("document_editor.paragraph_style"))
             .disabled(self.is_composing())
             .dropdown_menu(move |menu, _, _| {
-                COMMANDS
+                commands()
                     .iter()
                     .filter(|(id, _, _)| {
                         matches!(*id, "paragraph" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6")
@@ -131,10 +239,11 @@ impl DocumentEditor {
         label: &str,
         icon: Option<IconName>,
         property: &'static str,
-        choices: &'static [(&'static str, &'static str)],
+        choices: &[(&'static str, &'static str)],
     ) -> AnyElement {
         let focus = self.focus.clone();
         let current = self.state.marks.style().get(property).cloned();
+        let choices = choices.to_vec();
         let editable = matches!(
             self.state.projection.leaves[self.state.projection.at(self.state.head).0].kind,
             NodeKind::Paragraph | NodeKind::Heading(_) | NodeKind::Cell
@@ -152,8 +261,8 @@ impl DocumentEditor {
                 .dropdown_caret(true)
         };
         let accessible = match property {
-            "font-family" => "字体",
-            "font-size" => "字号",
+            "font-family" => anynote_core::tr!("document_editor.font"),
+            "font-size" => anynote_core::tr!("document_editor.font_size"),
             _ => label,
         };
         button
@@ -193,13 +302,13 @@ impl DocumentEditor {
         for (id, label, icon, steps) in [
             (
                 "undo",
-                "撤销",
+                anynote_core::tr!("document_editor.undo"),
                 IconName::Undo2,
                 self.state.editor.undo_steps(),
             ),
             (
                 "redo",
-                "重做",
+                anynote_core::tr!("document_editor.redo"),
                 IconName::Redo2,
                 self.state.editor.redo_steps(),
             ),
@@ -217,16 +326,20 @@ impl DocumentEditor {
         }
         toolbar = toolbar
             .child(
-                icon_button("clear-format", IconName::Eraser, "清除格式")
-                    .disabled(self.is_composing())
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.run(&RunCommand::new("clearFormat"), window, cx)
-                    })),
+                icon_button(
+                    "clear-format",
+                    IconName::Eraser,
+                    anynote_core::tr!("document_editor.clear_formatting"),
+                )
+                .disabled(self.is_composing())
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.run(&RunCommand::new("clearFormat"), window, cx)
+                })),
             )
             .content(separator());
         let font = match self.state.marks.style().get("font-family") {
             Some(StyleProperty::Font(font)) => font.as_str(),
-            _ => "默认",
+            _ => anynote_core::tr!("document_editor.default"),
         };
         let size = match self.state.marks.style().get("font-size") {
             Some(StyleProperty::Size(size)) => size.to_string(),
@@ -239,7 +352,7 @@ impl DocumentEditor {
                 None,
                 "font-family",
                 &[
-                    ("默认", "default"),
+                    (anynote_core::tr!("document_editor.default"), "default"),
                     ("Inter", "Inter"),
                     ("JetBrains Mono", "JetBrains Mono"),
                     ("Noto Sans CJK SC", "Noto Sans CJK SC"),
@@ -253,7 +366,7 @@ impl DocumentEditor {
                 None,
                 "font-size",
                 &[
-                    ("默认", "default"),
+                    (anynote_core::tr!("document_editor.default"), "default"),
                     ("8", "8pt"),
                     ("10", "10pt"),
                     ("12", "12pt"),
@@ -267,7 +380,7 @@ impl DocumentEditor {
                 ],
             ))
             .content(separator());
-        for &(id, label, icon) in FORMATTING.iter().filter(|(id, _, _)| *id != "link") {
+        for &(id, label, icon) in formatting().iter().filter(|(id, _, _)| *id != "link") {
             toolbar = toolbar.child(
                 self.format_button(id, id, label, icon, rems(17. / 16.))
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -278,31 +391,31 @@ impl DocumentEditor {
         toolbar = toolbar
             .content(self.style_menu(
                 "text-color",
-                "文字颜色",
+                anynote_core::tr!("document_editor.text_color"),
                 Some(IconName::Baseline),
                 "color",
                 &[
-                    ("默认", "default"),
-                    ("红色", "#dc2626"),
-                    ("橙色", "#ea580c"),
-                    ("绿色", "#16a34a"),
-                    ("蓝色", "#2563eb"),
-                    ("紫色", "#9333ea"),
-                    ("灰色", "#64748b"),
+                    (anynote_core::tr!("document_editor.default"), "default"),
+                    (anynote_core::tr!("document_editor.red"), "#dc2626"),
+                    (anynote_core::tr!("document_editor.orange"), "#ea580c"),
+                    (anynote_core::tr!("document_editor.green"), "#16a34a"),
+                    (anynote_core::tr!("document_editor.blue"), "#2563eb"),
+                    (anynote_core::tr!("document_editor.purple"), "#9333ea"),
+                    (anynote_core::tr!("document_editor.gray"), "#64748b"),
                 ],
             ))
             .content(self.style_menu(
                 "text-highlight",
-                "文字高亮",
+                anynote_core::tr!("document_editor.highlight"),
                 Some(IconName::Highlighter),
                 "background-color",
                 &[
-                    ("无", "default"),
-                    ("黄色", "#fef08a"),
-                    ("绿色", "#bbf7d0"),
-                    ("蓝色", "#bfdbfe"),
-                    ("紫色", "#e9d5ff"),
-                    ("粉色", "#fbcfe8"),
+                    (anynote_core::tr!("document_editor.none"), "default"),
+                    (anynote_core::tr!("document_editor.yellow"), "#fef08a"),
+                    (anynote_core::tr!("document_editor.green"), "#bbf7d0"),
+                    (anynote_core::tr!("document_editor.blue"), "#bfdbfe"),
+                    (anynote_core::tr!("document_editor.purple"), "#e9d5ff"),
+                    (anynote_core::tr!("document_editor.pink"), "#fbcfe8"),
                 ],
             ))
             .content(separator());
@@ -314,7 +427,7 @@ impl DocumentEditor {
                 .as_deref()
                 .map(|marker| if marker == "•" { "bullet" } else { "ordered" })
         };
-        for &(id, label, icon) in COMMANDS
+        for &(id, label, icon) in commands()
             .iter()
             .filter(|(id, _, _)| matches!(*id, "bullet" | "ordered" | "task"))
         {
@@ -332,11 +445,11 @@ impl DocumentEditor {
             .content(separator())
             .content(self.style_menu(
                 "line-spacing",
-                "行距",
+                anynote_core::tr!("document_editor.line_spacing"),
                 Some(IconName::ArrowDownUp),
                 "line-height",
                 &[
-                    ("默认", "default"),
+                    (anynote_core::tr!("document_editor.default"), "default"),
                     ("1.0", "1.0"),
                     ("1.25", "1.25"),
                     ("1.5", "1.5"),
@@ -348,7 +461,7 @@ impl DocumentEditor {
             ))
             .content(self.style_menu(
                 "text-align",
-                "段落对齐",
+                anynote_core::tr!("document_editor.paragraph_alignment"),
                 Some(match self.state.marks.style().get("text-align") {
                     Some(StyleProperty::Align(align)) if align == "center" => {
                         IconName::TextAlignCenter
@@ -358,14 +471,22 @@ impl DocumentEditor {
                 }),
                 "text-align",
                 &[
-                    ("左对齐", "left"),
-                    ("居中对齐", "center"),
-                    ("右对齐", "right"),
+                    (anynote_core::tr!("document_editor.align_left"), "left"),
+                    (anynote_core::tr!("document_editor.align_center"), "center"),
+                    (anynote_core::tr!("document_editor.align_right"), "right"),
                 ],
             ));
         for (id, label, icon) in [
-            ("outdent", "减少缩进", IconName::ListIndentDecrease),
-            ("indent", "增加缩进", IconName::ListIndentIncrease),
+            (
+                "outdent",
+                anynote_core::tr!("document_editor.decrease_indent"),
+                IconName::ListIndentDecrease,
+            ),
+            (
+                "indent",
+                anynote_core::tr!("document_editor.increase_indent"),
+                IconName::ListIndentIncrease,
+            ),
         ] {
             let first_item = leaf.marker.is_some() && leaf.id.path.iter().rev().nth(1) == Some(&0);
             toolbar = toolbar.child(
@@ -377,17 +498,37 @@ impl DocumentEditor {
             );
         }
         toolbar = toolbar.content(separator()).child(
-            icon_button("find-text", IconName::Replace, "查找替换")
-                .selected(self.show_search)
-                .toggled(self.show_search)
-                .on_click(cx.listener(|this, _, window, cx| this.toggle_search(window, cx))),
+            icon_button(
+                "find-text",
+                IconName::Replace,
+                anynote_core::tr!("document_editor.find_and_replace"),
+            )
+            .selected(self.show_search)
+            .toggled(self.show_search)
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_search(window, cx))),
         );
         if leaf.kind == NodeKind::Cell {
             for (id, label, icon) in [
-                ("row", "增加表格行", IconName::TableRowsSplit),
-                ("column", "增加表格列", IconName::TableColumnsSplit),
-                ("deleteRow", "删除表格行", IconName::Rows2),
-                ("deleteColumn", "删除表格列", IconName::Columns2),
+                (
+                    "row",
+                    anynote_core::tr!("document_editor.add_table_row"),
+                    IconName::TableRowsSplit,
+                ),
+                (
+                    "column",
+                    anynote_core::tr!("document_editor.add_table_column"),
+                    IconName::TableColumnsSplit,
+                ),
+                (
+                    "deleteRow",
+                    anynote_core::tr!("document_editor.delete_table_row"),
+                    IconName::Rows2,
+                ),
+                (
+                    "deleteColumn",
+                    anynote_core::tr!("document_editor.delete_table_column"),
+                    IconName::Columns2,
+                ),
             ] {
                 toolbar = toolbar.child(
                     icon_button(id, icon, label)
@@ -406,20 +547,20 @@ impl DocumentEditor {
             .overflow_x_scroll()
             .child(
                 toolbar.content(
-                    icon_button("insert-content", IconName::Plus, "插入内容")
-                        .disabled(self.is_composing())
-                        .dropdown_menu(move |menu, _, _| {
-                            COMMANDS.iter().fold(
-                                menu.action_context(focus.clone()),
-                                |menu, (id, label, icon)| {
-                                    menu.menu_with_icon(
-                                        *label,
-                                        *icon,
-                                        Box::new(RunCommand::new(*id)),
-                                    )
-                                },
-                            )
-                        }),
+                    icon_button(
+                        "insert-content",
+                        IconName::Plus,
+                        anynote_core::tr!("document_editor.insert_content"),
+                    )
+                    .disabled(self.is_composing())
+                    .dropdown_menu(move |menu, _, _| {
+                        commands().iter().fold(
+                            menu.action_context(focus.clone()),
+                            |menu, (id, label, icon)| {
+                                menu.menu_with_icon(*label, *icon, Box::new(RunCommand::new(*id)))
+                            },
+                        )
+                    }),
                 ),
             )
             .into_any_element()

@@ -45,7 +45,7 @@ pub struct Preview {
 }
 fn check(cancel: &AtomicBool) -> Result<()> {
     if cancel.load(Ordering::Relaxed) {
-        Err("图片操作已取消".into())
+        Err(anynote_core::tr!("image.image_operation_cancelled").into())
     } else {
         Ok(())
     }
@@ -57,14 +57,14 @@ fn dimensions(width: u32, height: u32) -> Result<()> {
         || height > MAX_EDGE
         || u64::from(width) * u64::from(height) > MAX_PIXELS
     {
-        Err("图片超过 16384 像素边长或 40MP 上限".into())
+        Err(anynote_core::tr!("image.image_exceeds_16_384_pixels_per_side_or_40").into())
     } else {
         Ok(())
     }
 }
 fn sniff(bytes: &[u8]) -> Result<Option<ImageFormat>> {
     if bytes.is_empty() || bytes.len() > MAX_BYTES {
-        return Err("图片为空或超过 50 MiB 上限".into());
+        return Err(anynote_core::tr!("image.image_is_empty_or_exceeds_50_mib").into());
     }
     if let Ok(format) = image::guess_format(bytes)
         && matches!(
@@ -84,17 +84,20 @@ fn sniff(bytes: &[u8]) -> Result<Option<ImageFormat>> {
     if head.contains("<svg") {
         Ok(None)
     } else {
-        Err("不支持的图片格式".into())
+        Err(anynote_core::tr!("image.unsupported_image_format").into())
     }
 }
 fn svg(bytes: &[u8]) -> Result<resvg::usvg::Tree> {
     if bytes.len() > 4 * 1024 * 1024 {
-        return Err("SVG 超过 4 MiB 预览上限".into());
+        return Err(anynote_core::tr!("image.svg_exceeds_the_4_mib_preview_limit").into());
     }
-    let source = std::str::from_utf8(bytes).map_err(|_| "SVG 编码无效")?;
+    let source =
+        std::str::from_utf8(bytes).map_err(|_| anynote_core::tr!("image.invalid_svg_encoding"))?;
     // DTD and entities are unnecessary for a static preview and can amplify parser work.
     if source.contains("<!DOCTYPE") || source.contains("<!ENTITY") {
-        return Err("SVG 不支持 DTD 或实体声明".into());
+        return Err(
+            anynote_core::tr!("image.svg_does_not_support_dtd_or_entity_declarations").into(),
+        );
     }
     let options = resvg::usvg::Options {
         fontdb: SVG_FONTS.clone(),
@@ -105,7 +108,8 @@ fn svg(bytes: &[u8]) -> Result<resvg::usvg::Tree> {
         ..Default::default()
     };
     // usvg has no scripting engine; neither file, URL nor data-image resolution is enabled.
-    resvg::usvg::Tree::from_data(bytes, &options).map_err(|_| "SVG 无法解析".into())
+    resvg::usvg::Tree::from_data(bytes, &options)
+        .map_err(|_| anynote_core::tr!("image.could_not_parse_svg").into())
 }
 fn decoder(bytes: &[u8], format: ImageFormat) -> Result<impl ImageDecoder + '_> {
     let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
@@ -114,7 +118,9 @@ fn decoder(bytes: &[u8], format: ImageFormat) -> Result<impl ImageDecoder + '_> 
     limits.max_image_height = Some(MAX_EDGE);
     limits.max_alloc = Some(256 * 1024 * 1024);
     reader.limits(limits);
-    reader.into_decoder().map_err(|_| "图片无法解码".into())
+    reader
+        .into_decoder()
+        .map_err(|_| anynote_core::tr!("image.could_not_decode_image").into())
 }
 pub fn inspect(bytes: &[u8]) -> Result<Metadata> {
     match sniff(bytes)? {
@@ -123,9 +129,13 @@ pub fn inspect(bytes: &[u8]) -> Result<Metadata> {
             let (mut width, mut height) = decoder.dimensions();
             dimensions(width, height)?;
             if decoder.total_bytes() > 160 * 1024 * 1024 {
-                return Err("图片解码缓冲区超过预算".into());
+                return Err(
+                    anynote_core::tr!("image.image_decoding_buffer_exceeds_the_limit").into(),
+                );
             }
-            let orientation = decoder.orientation().map_err(|_| "图片方向信息无效")?;
+            let orientation = decoder
+                .orientation()
+                .map_err(|_| anynote_core::tr!("image.invalid_image_orientation"))?;
             if matches!(
                 orientation,
                 image::metadata::Orientation::Rotate90
@@ -177,8 +187,11 @@ fn decode(bytes: &[u8], edge: u32, cancel: &AtomicBool) -> Result<Preview> {
     let height = (metadata.height as f64 * scale).round().max(1.) as u32;
     let pixels = if let Some(format) = sniff(bytes)? {
         let mut decoder = decoder(bytes, format)?;
-        let orientation = decoder.orientation().map_err(|_| "图片方向信息无效")?;
-        let mut decoded = DynamicImage::from_decoder(decoder).map_err(|_| "图片数据损坏")?;
+        let orientation = decoder
+            .orientation()
+            .map_err(|_| anynote_core::tr!("image.invalid_image_orientation"))?;
+        let mut decoded = DynamicImage::from_decoder(decoder)
+            .map_err(|_| anynote_core::tr!("image.corrupt_image_data"))?;
         check(cancel)?;
         decoded.apply_orientation(orientation);
         if decoded.width() != width || decoded.height() != height {
@@ -188,7 +201,8 @@ fn decode(bytes: &[u8], edge: u32, cancel: &AtomicBool) -> Result<Preview> {
         }
     } else {
         let tree = svg(bytes)?;
-        let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height).ok_or("SVG 预览分配失败")?;
+        let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
+            .ok_or(anynote_core::tr!("image.could_not_allocate_svg_preview"))?;
         resvg::render(
             &tree,
             resvg::tiny_skia::Transform::from_scale(
@@ -206,13 +220,16 @@ fn decode(bytes: &[u8], edge: u32, cancel: &AtomicBool) -> Result<Preview> {
                 }
             }
         }
-        RgbaImage::from_raw(width, height, pixels).ok_or("SVG 预览无效")?
+        RgbaImage::from_raw(width, height, pixels)
+            .ok_or(anynote_core::tr!("image.invalid_svg_preview"))?
     };
     check(cancel)?;
     Ok(Preview { pixels, metadata })
 }
 pub fn preview(bytes: &[u8], requested: u32, cancel: &AtomicBool) -> Result<Preview> {
-    let _guard = DECODER.lock().map_err(|_| "图片解码器不可用")?;
+    let _guard = DECODER
+        .lock()
+        .map_err(|_| anynote_core::tr!("image.image_decoder_unavailable"))?;
     check(cancel)?;
     let metadata = inspect(bytes)?;
     decode(
@@ -222,11 +239,15 @@ pub fn preview(bytes: &[u8], requested: u32, cancel: &AtomicBool) -> Result<Prev
     )
 }
 pub fn rotate(bytes: &[u8], turns: u8, cancel: &AtomicBool) -> Result<Vec<u8>> {
-    let _guard = DECODER.lock().map_err(|_| "图片解码器不可用")?;
+    let _guard = DECODER
+        .lock()
+        .map_err(|_| anynote_core::tr!("image.image_decoder_unavailable"))?;
     check(cancel)?;
     let metadata = inspect(bytes)?;
     if u64::from(metadata.width) * u64::from(metadata.height) > EDIT_PIXELS {
-        return Err("超过 24MP 的图片暂不支持旋转另存".into());
+        return Err(
+            anynote_core::tr!("image.images_over_24_mp_cannot_be_rotated_and_saved").into(),
+        );
     }
     let decoded = decode(bytes, MAX_EDGE, cancel)?;
     let pixels = match turns % 4 {
@@ -239,10 +260,10 @@ pub fn rotate(bytes: &[u8], turns: u8, cancel: &AtomicBool) -> Result<Vec<u8>> {
     let mut output = Cursor::new(Vec::new());
     DynamicImage::ImageRgba8(pixels)
         .write_to(&mut output, ImageFormat::Png)
-        .map_err(|_| "图片编码失败")?;
+        .map_err(|_| anynote_core::tr!("image.could_not_encode_image"))?;
     let bytes = output.into_inner();
     if bytes.len() > MAX_BYTES {
-        return Err("旋转后的图片超过 50 MiB 上限".into());
+        return Err(anynote_core::tr!("image.rotated_image_exceeds_50_mib").into());
     }
     check(cancel)?;
     Ok(bytes)

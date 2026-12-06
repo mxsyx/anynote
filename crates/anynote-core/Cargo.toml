@@ -17,3 +17,6 @@ serde_json = { workspace = true, features = ["arbitrary_precision"] }
 
 [lints]
 workspace = true
+
+[build-dependencies]
+serde_json.workspace = true

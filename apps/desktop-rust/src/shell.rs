@@ -71,8 +71,10 @@ pub fn install_actions(cx: &mut App) {
             let _ = window.update(cx, |_, window, cx| {
                 window.open_dialog(cx, |dialog, _, _| {
                     dialog
-                        .title("关于 Anynote")
-                        .child("Anynote · 本地优先的笔记工作区")
+                        .title(anynote_core::tr!("shell.about_anynote"))
+                        .child(anynote_core::tr!(
+                            "shell.anynote_a_local_first_notebook_workspace"
+                        ))
                 })
             });
         }
@@ -135,7 +137,10 @@ pub struct Shell {
 
 impl Shell {
     pub fn new(window: &mut Window, cx: &mut Context<Self>, probe: Probe) -> Self {
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("中文、英文与 emoji"));
+        let input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(anynote_core::tr!("shell.chinese_english_and_emoji"))
+        });
         input.update(cx, |input, cx| input.focus(window, cx));
         let subscription = cx.subscribe_in(&input, window, |this, input, event, _, cx| {
             if matches!(event, InputEvent::Change) {
@@ -154,7 +159,7 @@ impl Shell {
         Self {
             input,
             focus: cx.focus_handle(),
-            selected: "尚未选择文件".into(),
+            selected: anynote_core::tr!("shell.no_file_selected").into(),
             picking: false,
             follow_system: true,
             probe,
@@ -191,10 +196,13 @@ impl Shell {
                         return;
                     }
                     if let Err(error) = crate::document_editor::open_document(snapshot, cx) {
-                        this.selected = format!("无法打开笔记：{error}").into();
+                        this.selected =
+                            anynote_core::tr!("shell.could_not_open_note", error = error).into();
                     }
                 } else {
-                    this.selected = "无法打开笔记；可先新建笔记，或稍后重试".into();
+                    this.selected =
+                        anynote_core::tr!("shell.could_not_open_note_create_a_note_first_or")
+                            .into();
                 }
                 cx.notify();
             });
@@ -212,7 +220,7 @@ impl Shell {
             files: true,
             directories: false,
             multiple: false,
-            prompt: Some("选择文件".into()),
+            prompt: Some(anynote_core::tr!("shell.choose_file").into()),
         });
         self.picker_task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = selection.await;
@@ -220,12 +228,14 @@ impl Shell {
                 this.picking = false;
                 this.selected = match result {
                     Ok(Ok(Some(paths))) => paths.first().map_or_else(
-                        || "已取消选择".into(),
+                        || anynote_core::tr!("shell.selection_cancelled").into(),
                         |path| path.display().to_string().into(),
                     ),
-                    Ok(Ok(None)) => "已取消选择".into(),
-                    Ok(Err(error)) => format!("无法打开文件选择器：{error}").into(),
-                    Err(_) => "文件选择器已关闭，请重试".into(),
+                    Ok(Ok(None)) => anynote_core::tr!("shell.selection_cancelled").into(),
+                    Ok(Err(error)) => {
+                        anynote_core::tr!("shell.could_not_open_file_picker", error = error).into()
+                    }
+                    Err(_) => anynote_core::tr!("shell.file_picker_closed_try_again").into(),
                 };
                 this.probe.record("file_selection", this.selected.as_ref());
                 cx.notify();
@@ -247,25 +257,26 @@ impl Shell {
             let draft = draft.clone();
             let owner = owner.clone();
             dialog
-                .title("编辑测试文本")
+                .title(anynote_core::tr!("shell.edit_test_text"))
                 .child(
                     Input::new(&draft)
                         .focus_ring(false)
                         .id("draft-text")
-                        .aria_label("测试文本草稿"),
+                        .aria_label(anynote_core::tr!("shell.test_text_draft")),
                 )
                 .footer(
                     DialogFooter::new()
-                        .child(
-                            DialogClose::new()
-                                .trigger(|button| button.focus_ring(false).label("取消")),
-                        )
+                        .child(DialogClose::new().trigger(|button| {
+                            button
+                                .focus_ring(false)
+                                .label(anynote_core::tr!("shell.cancel"))
+                        }))
                         .child(
                             DialogAction::new().child(
                                 Button::new("apply-draft")
                                     .focus_ring(false)
                                     .primary()
-                                    .label("应用"),
+                                    .label(anynote_core::tr!("shell.apply")),
                             ),
                         ),
                 )
@@ -345,20 +356,31 @@ impl Render for Shell {
                     .min_h_0()
                     .p_6()
                     .gap_4()
-                    .child(div().text_xl().child("平台检查"))
+                    .child(
+                        div()
+                            .text_xl()
+                            .child(anynote_core::tr!("shell.platform_check")),
+                    )
                     .child(
                         div()
                             .text_sm()
                             .text_color(cx.theme().muted_foreground)
-                            .child("输入内容仅用于平台检查，不会保存到笔记。"),
+                            .child(anynote_core::tr!(
+                                "shell.this_input_is_only_for_platform_checks_and_is"
+                            )),
                     )
                     .child(
-                        div().flex().flex_col().gap_2().child("测试文本").child(
-                            Input::new(&self.input)
-                                .focus_ring(false)
-                                .id("test-text")
-                                .aria_label("测试文本"),
-                        ),
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_2()
+                            .child(anynote_core::tr!("shell.test_text"))
+                            .child(
+                                Input::new(&self.input)
+                                    .focus_ring(false)
+                                    .id("test-text")
+                                    .aria_label(anynote_core::tr!("shell.test_text")),
+                            ),
                     )
                     .child(
                         div()
@@ -368,7 +390,7 @@ impl Render for Shell {
                             .child(
                                 Button::new("open-document-editor")
                                     .focus_ring(false)
-                                    .label("新建笔记")
+                                    .label(anynote_core::tr!("shell.new_note"))
                                     .on_click(|_, window, cx| {
                                         window.dispatch_action(Box::new(OpenDocumentEditor), cx)
                                     }),
@@ -376,7 +398,7 @@ impl Render for Shell {
                             .child(
                                 Button::new("open-last-document")
                                     .focus_ring(false)
-                                    .label("继续编辑")
+                                    .label(anynote_core::tr!("shell.continue_editing"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.open_document(true, window, cx)
                                     })),
@@ -384,7 +406,7 @@ impl Render for Shell {
                             .child(
                                 Button::new("choose-file")
                                     .focus_ring(false)
-                                    .label("选择文件")
+                                    .label(anynote_core::tr!("shell.choose_file"))
                                     .disabled(self.picking)
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.choose_file(&ChooseFile, window, cx)
@@ -393,7 +415,7 @@ impl Render for Shell {
                             .child(
                                 Button::new("edit-text")
                                     .focus_ring(false)
-                                    .label("编辑测试文本")
+                                    .label(anynote_core::tr!("shell.edit_test_text"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.edit_text(&EditText, window, cx)
                                     })),
@@ -401,7 +423,7 @@ impl Render for Shell {
                             .child(
                                 Button::new("toggle-theme")
                                     .focus_ring(false)
-                                    .label("切换主题")
+                                    .label(anynote_core::tr!("shell.toggle_theme"))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         this.toggle_theme(&ToggleTheme, window, cx)
                                     })),

@@ -48,7 +48,7 @@ use gpui_kit::{
 use projection::LeafId;
 use state::{DocumentSession, Result};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
-use toolbar::{COMMANDS, FORMATTING, icon_button};
+use toolbar::{commands, formatting, icon_button};
 
 #[derive(Clone, PartialEq, serde::Deserialize, Action)]
 #[action(no_json)]
@@ -162,11 +162,20 @@ impl DocumentEditor {
             slash: None,
             slash_first: None,
             slash_start: None,
-            search: cx.new(|cx| InputState::new(window, cx).placeholder("查找正文")),
-            title: cx.new(|cx| InputState::new(window, cx).placeholder("无标题")),
+            search: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(anynote_core::tr!("document_editor.find_in_note"))
+            }),
+            title: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(anynote_core::tr!("document_editor.untitled"))
+            }),
             show_search: false,
             selection_from_search: false,
-            replacement: cx.new(|cx| InputState::new(window, cx).placeholder("替换为")),
+            replacement: cx.new(|cx| {
+                InputState::new(window, cx)
+                    .placeholder(anynote_core::tr!("document_editor.replace_with"))
+            }),
             error: None,
             link_editor: None,
             save_task: None,
@@ -193,6 +202,22 @@ impl DocumentEditor {
                 }
             },
         ));
+        this.lifecycle
+            .push(
+                cx.observe_global_in::<crate::i18n::Locale>(window, |this, window, cx| {
+                    for (state, key) in [
+                        (&this.title, "document_editor.untitled"),
+                        (&this.search, "document_editor.find_in_note"),
+                        (&this.replacement, "document_editor.replace_with"),
+                    ] {
+                        state.update(cx, |input, cx| {
+                            input.set_placeholder(anynote_core::i18n::text(key), window, cx)
+                        });
+                    }
+                    this.slash = None;
+                    cx.notify();
+                }),
+            );
         this.rekey();
         this.install_title(window, cx);
         this.install_lifecycle(window, cx);
@@ -362,7 +387,7 @@ impl DocumentEditor {
         if query.chars().any(char::is_whitespace) {
             return;
         }
-        let matching = COMMANDS
+        let matching = commands()
             .iter()
             .filter(|(id, label, _)| id.contains(query) || label.contains(query))
             .copied()
@@ -374,17 +399,31 @@ impl DocumentEditor {
             matching.iter().copied().fold(
                 menu.action_context(focus.clone())
                     .min_w(window.rem_size() * 18.)
-                    .label("插入内容 · Esc 关闭"),
+                    .label(anynote_core::tr!(
+                        "document_editor.insert_content_esc_to_close"
+                    )),
                 |menu, (id, label, icon)| {
                     let hint = match id {
-                        "h1" => ("大节章节标题", "#"),
-                        "h2" => ("子章节标题", "##"),
-                        "h3" => ("三级章节标题", "###"),
-                        "task" => ("交互式勾选框", "[]"),
-                        "code" => ("语法高亮代码片段", "```"),
-                        "quote" => ("引用段落", ">"),
-                        "bullet" => ("无序条目", "-"),
-                        "ordered" => ("编号条目", "1."),
+                        "h1" => (anynote_core::tr!("document_editor.section_heading"), "#"),
+                        "h2" => (
+                            anynote_core::tr!("document_editor.subsection_heading"),
+                            "##",
+                        ),
+                        "h3" => (
+                            anynote_core::tr!("document_editor.third_level_heading"),
+                            "###",
+                        ),
+                        "task" => (
+                            anynote_core::tr!("document_editor.interactive_checkbox"),
+                            "[]",
+                        ),
+                        "code" => (
+                            anynote_core::tr!("document_editor.syntax_highlighted_code"),
+                            "```",
+                        ),
+                        "quote" => (anynote_core::tr!("document_editor.quoted_paragraph"), ">"),
+                        "bullet" => (anynote_core::tr!("document_editor.bulleted_item"), "-"),
+                        "ordered" => (anynote_core::tr!("document_editor.numbered_item"), "1."),
                         _ => ("", ""),
                     };
                     menu.menu_element(Box::new(RunCommand::new(id)), move |_, cx| {
@@ -490,7 +529,7 @@ impl DocumentEditor {
             .map(|at| at + self.state.range().end)
             .or_else(|| text.find(query));
         let Some(at) = next else {
-            self.error = Some("未找到匹配内容".into());
+            self.error = Some(anynote_core::tr!("document_editor.no_matches_found").into());
             cx.notify();
             return false;
         };
@@ -746,7 +785,7 @@ impl DocumentEditor {
                     .focus_ring(false)
                     .mt_1()
                     .checked(checked)
-                    .aria_label("完成任务")
+                    .aria_label(anynote_core::tr!("document_editor.complete_task"))
                     .on_click(cx.listener(|this, next, _, cx| {
                         this.state.pending_task = Some(*next);
                         cx.notify();
@@ -758,7 +797,7 @@ impl DocumentEditor {
                     .focus_ring(false)
                     .mt_1()
                     .checked(checked)
-                    .aria_label("完成任务")
+                    .aria_label(anynote_core::tr!("document_editor.complete_task"))
                     .on_click(cx.listener(move |this, next, window, cx| {
                         let result = this.state.toggle_task(first, *next);
                         this.changed(result, window, cx);
@@ -861,15 +900,23 @@ impl DocumentEditor {
                                             NodeKind::Code { language } => language
                                                 .clone()
                                                 .filter(|s| !s.is_empty())
-                                                .unwrap_or_else(|| "纯文本".into()),
+                                                .unwrap_or_else(|| {
+                                                    anynote_core::tr!("document_editor.plain_text")
+                                                        .into()
+                                                }),
                                             _ => String::new(),
                                         }),
                                 )
                                 .child(
-                                    icon_button(("copy-code", key), IconName::Copy, "复制代码")
-                                        .label("复制代码")
-                                        .disabled(self.is_composing())
-                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                    icon_button(
+                                        ("copy-code", key),
+                                        IconName::Copy,
+                                        anynote_core::tr!("document_editor.copy_code"),
+                                    )
+                                    .label(anynote_core::tr!("document_editor.copy_code"))
+                                    .disabled(self.is_composing())
+                                    .on_click(cx.listener(
+                                        move |this, _, window, cx| {
                                             if let Some(ix) = this
                                                 .keys
                                                 .iter()
@@ -884,7 +931,8 @@ impl DocumentEditor {
                                                 ));
                                                 this.focus.focus(window, cx);
                                             }
-                                        })),
+                                        },
+                                    )),
                                 ),
                         )
                     })
@@ -895,18 +943,26 @@ impl DocumentEditor {
             && let Some(block) = leaf.id.block
         {
             content = content.child(
-                icon_button(("copy-source-block", key), IconName::Copy, "复制原文").on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        if let Some(block) = this.state.editor.document().block(block) {
-                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                this.source()[block.span()].to_owned(),
-                            ));
-                        }
-                    }),
-                ),
+                icon_button(
+                    ("copy-source-block", key),
+                    IconName::Copy,
+                    anynote_core::tr!("document_editor.copy_source"),
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(block) = this.state.editor.document().block(block) {
+                        cx.write_to_clipboard(ClipboardItem::new_string(
+                            this.source()[block.span()].to_owned(),
+                        ));
+                    }
+                })),
             );
             content = content.child(
-                icon_button(("export-source-block", key), IconName::Download, "导出原文").on_click(
+                icon_button(
+                    ("export-source-block", key),
+                    IconName::Download,
+                    anynote_core::tr!("document_editor.export_source"),
+                )
+                .on_click(
                     cx.listener(move |this, _, window, cx| this.export_block(block, window, cx)),
                 ),
             );
@@ -962,18 +1018,26 @@ impl DocumentEditor {
                     div()
                         .id(("task-progress", key))
                         .test_support()
-                        .aria_label(format!("已完成 {completed} / {total}"))
+                        .aria_label(anynote_core::tr!(
+                            "document_editor.completed",
+                            completed = completed,
+                            total = total
+                        ))
                         .flex()
                         .items_center()
                         .justify_between()
                         .gap_2()
                         .pb_2()
                         .text_xs()
-                        .child("待办清单")
+                        .child(anynote_core::tr!("document_editor.task_checklist"))
                         .child(
                             div()
                                 .text_color(cx.theme().success)
-                                .child(format!("已完成 {completed} / {total}")),
+                                .child(anynote_core::tr!(
+                                    "document_editor.completed",
+                                    completed = completed,
+                                    total = total
+                                )),
                         ),
                 );
             }
@@ -1030,8 +1094,12 @@ impl Render for DocumentEditor {
                 .flex_1()
                 .min_h_0()
                 .child(
-                    icon_button("close-image-reader", IconName::ArrowLeft, "返回正文")
-                        .on_click(cx.listener(|this, _, window, cx| this.close_image(window, cx))),
+                    icon_button(
+                        "close-image-reader",
+                        IconName::ArrowLeft,
+                        anynote_core::tr!("document_editor.return_to_note"),
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| this.close_image(window, cx))),
                 )
                 .child(image)
                 .into_any_element()
@@ -1151,7 +1219,7 @@ impl Render for DocumentEditor {
                             .flex()
                             .flex_col()
                             .role(Role::MultilineTextInput)
-                            .aria_label("文档内容")
+                            .aria_label(anynote_core::tr!("document_editor.document_content"))
                             .test_support()
                             .a11y_synthetic_children(move |builder| {
                                 if let Some(snapshot) = accessible {
@@ -1283,7 +1351,7 @@ impl Render for DocumentEditor {
                                                 .border_l_1()
                                                 .border_color(cx.theme().border),
                                         );
-                                    for &(id, label, icon) in FORMATTING {
+                                    for &(id, label, icon) in &formatting() {
                                         if id == "link" {
                                             toolbar = toolbar.child(self.link_popover(
                                                 "selection-link",

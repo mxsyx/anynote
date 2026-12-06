@@ -114,7 +114,9 @@ impl DocumentStore {
             } else {
                 let ticket = self
                     .queue
-                    .submit(|catalog| catalog.create_notebook("草稿"))
+                    .submit(|catalog| {
+                        catalog.create_notebook(anynote_core::tr!("document_store.drafts"))
+                    })
                     .map_err(storage)?;
                 let book = tokio::task::spawn_blocking(move || ticket.wait())
                     .await
@@ -173,9 +175,13 @@ impl DocumentStore {
                     }
                     Command::CreateDocument => {
                         let book = default_book.unwrap();
-                        let note = catalog
-                            .notebook(&book.to_string())?
-                            .create_node(&CreateNode::note("未命名笔记", ""), &[])?;
+                        let note = catalog.notebook(&book.to_string())?.create_node(
+                            &CreateNode::note(
+                                anynote_core::tr!("document_store.untitled_note"),
+                                "",
+                            ),
+                            &[],
+                        )?;
                         snapshot(book, note, catalog.notebook(&book.to_string())?.read())
                             .map(Reply::Document)
                     }

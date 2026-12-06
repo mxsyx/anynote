@@ -1,4 +1,5 @@
 use super::*;
+use anynote_core::i18n::Language;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     FocusableExt, Icon, IndexPath,
@@ -20,13 +21,28 @@ pub(super) enum Page {
 
 impl Page {
     const ALL: [(Self, &'static str, &'static str, IconName); 4] = [
-        (Self::General, "general", "通用", IconName::Settings2),
-        (Self::Appearance, "appearance", "外观", IconName::Sun),
-        (Self::Shortcuts, "shortcuts", "快捷键", IconName::Keyboard),
-        (Self::About, "about", "关于", IconName::Info),
+        (
+            Self::General,
+            "general",
+            "workspace.general",
+            IconName::Settings2,
+        ),
+        (
+            Self::Appearance,
+            "appearance",
+            "workspace.appearance",
+            IconName::Sun,
+        ),
+        (
+            Self::Shortcuts,
+            "shortcuts",
+            "workspace.shortcuts",
+            IconName::Keyboard,
+        ),
+        (Self::About, "about", "workspace.about", IconName::Info),
     ];
     fn title(self) -> &'static str {
-        Self::ALL.iter().find(|(page, ..)| *page == self).unwrap().2
+        anynote_core::i18n::text(Self::ALL.iter().find(|(page, ..)| *page == self).unwrap().2)
     }
 }
 
@@ -52,6 +68,7 @@ struct SettingsView {
     recording: Option<usize>,
     shortcut_error: Option<String>,
     subscriptions: Vec<Subscription>,
+    fonts: Vec<String>,
 }
 
 impl Workspace {
@@ -69,7 +86,8 @@ impl Workspace {
             return;
         }
         if !self.preferences_loaded && self.client(cx).is_some() {
-            self.status = "正在加载设置，请稍后重试".into();
+            self.status =
+                anynote_core::tr!("workspace.settings_are_loading_try_again_shortly").into();
             cx.notify();
             return;
         }
@@ -115,7 +133,7 @@ impl SettingsView {
         });
         fonts.sort();
         fonts.dedup();
-        fonts.insert(0, "默认".into());
+        fonts.insert(0, anynote_core::tr!("document_editor.default").into());
         for font in [&prefs.ui_font, &prefs.body_font] {
             if !font.is_empty() && !fonts.contains(font) {
                 fonts.push(font.clone());
@@ -123,7 +141,7 @@ impl SettingsView {
         }
         let font_label = |font: &str| {
             if font.is_empty() {
-                "默认".to_owned()
+                anynote_core::tr!("document_editor.default").to_owned()
             } else {
                 font.to_owned()
             }
@@ -143,7 +161,7 @@ impl SettingsView {
             nav_focus: std::array::from_fn(|_| cx.focus_handle()),
             zoom: Self::select(zooms, &zoom_value, window, cx),
             ui_font: Self::select(fonts.clone(), &font_label(&prefs.ui_font), window, cx),
-            body_font: Self::select(fonts, &font_label(&prefs.body_font), window, cx),
+            body_font: Self::select(fonts.clone(), &font_label(&prefs.body_font), window, cx),
             body_font_size: cx.new(|cx| {
                 InputState::new(window, cx)
                     .default_value(format!("{:.0}", prefs.body_font_size))
@@ -152,11 +170,14 @@ impl SettingsView {
                     .step(1.)
             }),
             startup: Self::select(
-                vec!["上次使用的笔记本".into(), "第一个可用笔记本".into()],
+                vec![
+                    anynote_core::tr!("workspace.last_used_notebook").into(),
+                    anynote_core::tr!("workspace.first_available_notebook").into(),
+                ],
                 if prefs.restore_last_book {
-                    "上次使用的笔记本"
+                    anynote_core::tr!("workspace.last_used_notebook")
                 } else {
-                    "第一个可用笔记本"
+                    anynote_core::tr!("workspace.first_available_notebook")
                 },
                 window,
                 cx,
@@ -165,6 +186,7 @@ impl SettingsView {
             recording: None,
             shortcut_error: None,
             subscriptions: vec![],
+            fonts,
         };
         for (state, choice) in [
             (this.zoom.clone(), Choice::Zoom),
@@ -175,10 +197,11 @@ impl SettingsView {
             this.subscriptions.push(cx.subscribe_in(
                 &state,
                 window,
-                move |this, _, event, window, cx| {
+                move |this, state, event, window, cx| {
                     let SelectEvent::Confirm(Some(value)) = event else {
                         return;
                     };
+                    let first = state.read(cx).selected_index(cx) == Some(IndexPath::new(0));
                     this.change(window, cx, |prefs| match choice {
                         Choice::Zoom => {
                             if let Ok(value) = value.trim_end_matches('%').parse::<f32>() {
@@ -186,20 +209,12 @@ impl SettingsView {
                             }
                         }
                         Choice::UiFont => {
-                            prefs.ui_font = if value == "默认" {
-                                String::new()
-                            } else {
-                                value.clone()
-                            }
+                            prefs.ui_font = if first { String::new() } else { value.clone() }
                         }
                         Choice::BodyFont => {
-                            prefs.body_font = if value == "默认" {
-                                String::new()
-                            } else {
-                                value.clone()
-                            }
+                            prefs.body_font = if first { String::new() } else { value.clone() }
                         }
-                        Choice::Startup => prefs.restore_last_book = value == "上次使用的笔记本",
+                        Choice::Startup => prefs.restore_last_book = first,
                     });
                     this.focus.focus(window, cx);
                 },
@@ -231,6 +246,12 @@ impl SettingsView {
                 _ => {}
             },
         ));
+        this.subscriptions
+            .push(
+                cx.observe_global_in::<crate::i18n::Locale>(window, |this, window, cx| {
+                    this.refresh_labels(window, cx);
+                }),
+            );
         let listener = cx.listener(Self::record_shortcut);
         this.subscriptions.push(cx.intercept_keystrokes(listener));
         if let Some(owner) = this.owner.upgrade() {
@@ -238,6 +259,45 @@ impl SettingsView {
                 .push(cx.observe(&owner, |_, _, cx| cx.notify()));
         }
         this
+    }
+
+    fn refresh_labels(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(owner) = self.owner.upgrade() else {
+            return;
+        };
+        let prefs = owner.read(cx).preferences.clone();
+        self.fonts[0] = anynote_core::tr!("document_editor.default").into();
+        for (state, font) in [
+            (&self.ui_font, &prefs.ui_font),
+            (&self.body_font, &prefs.body_font),
+        ] {
+            let index = if font.is_empty() {
+                0
+            } else {
+                self.fonts.iter().position(|item| item == font).unwrap_or(0)
+            };
+            state.update(cx, |state, cx| {
+                state.set_items(self.fonts.clone(), window, cx);
+                state.set_selected_index(Some(IndexPath::new(index)), window, cx);
+            });
+        }
+        self.startup.update(cx, |state, cx| {
+            state.set_items(
+                vec![
+                    anynote_core::tr!("workspace.last_used_notebook").into(),
+                    anynote_core::tr!("workspace.first_available_notebook").into(),
+                ],
+                window,
+                cx,
+            );
+            state.set_selected_index(
+                Some(IndexPath::new(usize::from(!prefs.restore_last_book))),
+                window,
+                cx,
+            );
+        });
+        self.shortcut_error = None;
+        cx.notify();
     }
 
     fn record_shortcut(
@@ -305,6 +365,7 @@ impl SettingsView {
     ) {
         let _ = self.owner.update(cx, |owner, cx| {
             change(&mut owner.preferences);
+            crate::i18n::apply(owner.preferences.language, cx);
             owner.apply_theme(window, cx);
             owner.persist_preferences(window, cx);
         });
@@ -345,7 +406,7 @@ impl SettingsView {
     fn row(window: &Window, label: &'static str, control: impl IntoElement) -> Form {
         let compact = window.viewport_size().width < window.rem_size() * 44.;
         Form::horizontal()
-            .label_width(window.rem_size() * if compact { 7. } else { 9. })
+            .label_width(window.rem_size() * if compact { 7. } else { 11. })
             .child(
                 Field::new()
                     .label(label)
@@ -386,8 +447,11 @@ impl SettingsView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let mut themes = div().flex().gap_3().w_full();
-        for (value, label) in [("system", "跟随系统"), ("light", "浅色"), ("dark", "深色")]
-        {
+        for (value, label) in [
+            ("system", anynote_core::tr!("workspace.system")),
+            ("light", anynote_core::tr!("workspace.light")),
+            ("dark", anynote_core::tr!("workspace.dark")),
+        ] {
             let selected = prefs.theme == value;
             let dark = value == "dark" || (value == "system" && cx.theme().mode.is_dark());
             let preview_background = if dark == cx.theme().mode.is_dark() {
@@ -452,53 +516,65 @@ impl SettingsView {
             .flex()
             .flex_col()
             .gap_3()
-            .child(Self::section("主题", cx))
+            .child(Self::section(anynote_core::tr!("workspace.theme"), cx))
             .child(themes)
             .child(Self::row(
                 window,
-                "界面缩放",
-                Self::select_control("settings-zoom", "界面缩放", &self.zoom),
+                anynote_core::tr!("workspace.interface_zoom"),
+                Self::select_control(
+                    "settings-zoom",
+                    anynote_core::tr!("workspace.interface_zoom"),
+                    &self.zoom,
+                ),
             ))
             .child(Self::row(
                 window,
-                "界面字体",
-                Self::select_control("settings-ui-font", "界面字体", &self.ui_font),
+                anynote_core::tr!("workspace.interface_font"),
+                Self::select_control(
+                    "settings-ui-font",
+                    anynote_core::tr!("workspace.interface_font"),
+                    &self.ui_font,
+                ),
             ))
             .child(Self::divider())
-            .child(Self::section("阅读", cx))
+            .child(Self::section(anynote_core::tr!("workspace.reading"), cx))
             .child(Self::row(
                 window,
-                "正文字体",
-                Self::select_control("settings-body-font", "正文字体", &self.body_font),
+                anynote_core::tr!("workspace.body_font"),
+                Self::select_control(
+                    "settings-body-font",
+                    anynote_core::tr!("workspace.body_font"),
+                    &self.body_font,
+                ),
             ))
             .child(Self::row(
                 window,
-                "正文字号",
+                anynote_core::tr!("workspace.body_font_size"),
                 div()
                     .id("settings-font-size")
                     .test_support()
                     .w(rems(11.))
                     .child(
                         NumberInput::new(&self.body_font_size)
-                            .accessibility_label("正文字号")
+                            .accessibility_label(anynote_core::tr!("workspace.body_font_size"))
                             .suffix(div().text_xs().child("px")),
                     ),
             ))
             .child(Self::row(
                 window,
-                "正文宽度",
+                anynote_core::tr!("workspace.body_width"),
                 gpui_kit::component::button::ButtonGroup::new("settings-body-width")
                     .outline()
                     .child(
                         Button::new("settings-width-standard")
                             .focus_ring(false)
-                            .label("标准")
+                            .label(anynote_core::tr!("workspace.standard"))
                             .selected(!prefs.wide_body),
                     )
                     .child(
                         Button::new("settings-width-wide")
                             .focus_ring(false)
-                            .label("宽")
+                            .label(anynote_core::tr!("workspace.wide"))
                             .selected(prefs.wide_body),
                     )
                     .on_click(cx.listener(|this, selected: &Vec<usize>, w, cx| {
@@ -508,11 +584,11 @@ impl SettingsView {
             .child(Self::divider())
             .child(Self::row(
                 window,
-                "减少动态效果",
+                anynote_core::tr!("workspace.reduce_motion"),
                 Switch::new("settings-reduce-motion")
                     .focus_ring(false)
                     .checked(prefs.reduce_motion)
-                    .accessibility_label("减少动态效果")
+                    .accessibility_label(anynote_core::tr!("workspace.reduce_motion"))
                     .on_change(cx.listener(|this, checked, w, cx| {
                         this.change(w, cx, |p| p.reduce_motion = *checked)
                     })),
@@ -527,19 +603,42 @@ impl SettingsView {
                 .flex()
                 .flex_col()
                 .gap_4()
-                .child(Self::section("启动", cx))
+                .child(Self::section(anynote_core::tr!("workspace.startup"), cx))
                 .child(Self::row(
                     window,
-                    "启动时打开",
-                    Self::select_control("settings-startup", "启动时打开", &self.startup),
+                    anynote_core::tr!("workspace.open_on_startup"),
+                    Self::select_control(
+                        "settings-startup",
+                        anynote_core::tr!("workspace.open_on_startup"),
+                        &self.startup,
+                    ),
                 ))
                 .child(Self::divider())
                 .child(Self::row(
                     window,
-                    "语言",
-                    div()
-                        .text_color(cx.theme().muted_foreground)
-                        .child("简体中文"),
+                    anynote_core::tr!("workspace.language"),
+                    gpui_kit::component::button::ButtonGroup::new("settings-language")
+                        .outline()
+                        .child(
+                            Button::new("settings-language-zh")
+                                .label(Language::Chinese.native_name())
+                                .selected(prefs.language == Language::Chinese)
+                                .toggled(prefs.language == Language::Chinese),
+                        )
+                        .child(
+                            Button::new("settings-language-en")
+                                .label(Language::English.native_name())
+                                .selected(prefs.language == Language::English)
+                                .toggled(prefs.language == Language::English),
+                        )
+                        .on_click(cx.listener(|this, selected: &Vec<usize>, window, cx| {
+                            let language = if selected.first() == Some(&1) {
+                                Language::English
+                            } else {
+                                Language::Chinese
+                            };
+                            this.change(window, cx, |prefs| prefs.language = language);
+                        })),
                 ))
                 .into_any_element(),
             Page::Shortcuts => div()
@@ -560,11 +659,11 @@ impl SettingsView {
                     .py_2()
                     .track_focus(&self.shortcut_focus[ix])
                     .selected(recording)
-                    .accessibility_label(format!(
-                        "{}：{}",
-                        shortcut.label,
+                    .accessibility_label(anynote_core::tr!(
+                        "workspace.shortcut_binding",
+                        shortcut.label(),
                         if recording {
-                            "请按快捷键，Esc 取消"
+                            anynote_core::tr!("workspace.press_shortcut_esc_to_cancel")
                         } else {
                             &key
                         }
@@ -576,7 +675,7 @@ impl SettingsView {
                             .items_center()
                             .justify_between()
                             .gap_3()
-                            .child(div().flex_1().min_w_0().child(shortcut.label))
+                            .child(div().flex_1().min_w_0().child(shortcut.label()))
                             .child(
                                 div()
                                     .text_xs()
@@ -589,7 +688,8 @@ impl SettingsView {
                                     .text_right()
                                     .text_color(cx.theme().muted_foreground)
                                     .child(if recording {
-                                        "请按快捷键，Esc 取消".to_owned()
+                                        anynote_core::tr!("workspace.press_shortcut_esc_to_cancel")
+                                            .to_owned()
                                     } else {
                                         key
                                     }),
@@ -623,8 +723,12 @@ impl SettingsView {
                         })
                 }))
                 .child(Self::divider())
-                .child(Self::section("正文导航（固定）", cx))
+                .child(Self::section(
+                    anynote_core::tr!("workspace.text_navigation_fixed"),
+                    cx,
+                ))
                 .children(shortcuts::NAVIGATION.iter().map(|(label, mac, other)| {
+                    let label = anynote_core::i18n::text(label);
                     let keys = shortcuts::navigation_keys(mac, other)
                         .split(" / ")
                         .map(|key| shortcuts::display(key.to_owned(), cx))
@@ -647,8 +751,11 @@ impl SettingsView {
                         .font_weight(FontWeight::SEMIBOLD)
                         .child("Anynote"),
                 )
-                .child(format!("版本 {}", env!("CARGO_PKG_VERSION")))
-                .child(Self::section("许可证", cx))
+                .child(anynote_core::tr!(
+                    "workspace.version",
+                    env!("CARGO_PKG_VERSION")
+                ))
+                .child(Self::section(anynote_core::tr!("workspace.license"), cx))
                 .child(div().text_sm().child(include_str!("../../../../LICENSE")))
                 .into_any_element(),
         }
@@ -684,6 +791,7 @@ impl Render for SettingsView {
             .border_r_1()
             .border_color(cx.theme().border);
         for (index, (page, id, label, icon)) in Page::ALL.into_iter().enumerate() {
+            let label = anynote_core::i18n::text(label);
             nav = nav.child(
                 Button::new(SharedString::from(format!("settings-nav-{id}")))
                     .ghost()
@@ -744,7 +852,7 @@ impl Render for SettingsView {
                         div()
                             .text_lg()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child("设置"),
+                            .child(anynote_core::tr!("workspace.settings")),
                     )
                     .child(
                         Button::new("settings-close")
@@ -752,7 +860,7 @@ impl Render for SettingsView {
                             .ghost()
                             .small()
                             .icon(IconName::Close)
-                            .accessibility_label("关闭设置")
+                            .accessibility_label(anynote_core::tr!("workspace.close_settings"))
                             .on_click(cx.listener(|this, _, w, cx| this.close(w, cx))),
                     ),
             )
@@ -807,7 +915,7 @@ impl Render for SettingsView {
                                 Button::new("settings-retry")
                                     .focus_ring(false)
                                     .small()
-                                    .label("重试保存")
+                                    .label(anynote_core::tr!("workspace.retry_save"))
                                     .disabled(saving)
                                     .on_click(cx.listener(|this, _, w, cx| {
                                         let _ = this.owner.update(cx, |owner, cx| {
@@ -820,7 +928,7 @@ impl Render for SettingsView {
                         Button::new("settings-done")
                             .focus_ring(false)
                             .primary()
-                            .label("完成")
+                            .label(anynote_core::tr!("workspace.done"))
                             .on_click(cx.listener(|this, _, w, cx| this.close(w, cx))),
                     ),
             )

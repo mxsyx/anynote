@@ -40,7 +40,7 @@ impl ManagementView {
                 | Operation::WriterTakeover { .. }
                 | Operation::WriterResume { .. },
             ) => self.page == Page::Cloud,
-            None => self.page == Page::Cloud && job.title() == "保存云连接",
+            None => self.page == Page::Cloud && job.is_connection_save(),
             Some(Operation::AttachRestored { .. }) => self.selected == Some(job.task().id()),
             _ => false,
         })
@@ -69,28 +69,32 @@ impl ManagementView {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("选择备份目录".into()),
+            prompt: Some(anynote_core::tr!("management.choose_backup_directory").into()),
         });
         self.submitting = true;
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let selected = prompt.await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                this.submitting = false;
-                match selected {
-                    Ok(Ok(Some(paths))) if !paths.is_empty() => this.start(
-                        Operation::ConfigureLocal {
-                            directory: paths[0].clone(),
-                        },
-                        false,
-                        window,
-                        cx,
-                    ),
-                    Ok(Ok(None)) => (),
-                    _ => this.error = "无法选择备份目录，请检查权限后重试。".into(),
-                }
-                cx.notify();
-            });
+            let _ =
+                this.update_in(cx, |this, window, cx| {
+                    this.submitting = false;
+                    match selected {
+                        Ok(Ok(Some(paths))) if !paths.is_empty() => this.start(
+                            Operation::ConfigureLocal {
+                                directory: paths[0].clone(),
+                            },
+                            false,
+                            window,
+                            cx,
+                        ),
+                        Ok(Ok(None)) => (),
+                        _ => this.error = anynote_core::tr!(
+                            "management.could_not_select_backup_directory_check_permissions_and_try"
+                        )
+                        .into(),
+                    }
+                    cx.notify();
+                });
         })
         .detach();
     }
@@ -106,7 +110,7 @@ impl ManagementView {
             body = body.child(self.cloud_form.view(self.busy(), cx)).child(
                 div().flex().justify_end().child(
                     Button::new("management-form-submit")
-                        .label("保存")
+                        .label(anynote_core::tr!("document_editor.save"))
                         .disabled(self.busy() || !self.cloud_form.dirty(cx))
                         .on_click(cx.listener(|this, _, window, cx| this.submit_form(window, cx))),
                 ),
@@ -116,12 +120,12 @@ impl ManagementView {
                 .as_ref()
                 .and_then(|choice| choice.target())
                 .map(|target| target.location())
-                .unwrap_or("未选择目录")
+                .unwrap_or(anynote_core::tr!("management.no_directory_selected"))
                 .to_owned();
             let label = if choice.is_some() {
-                "更改目录"
+                anynote_core::tr!("management.change_directory")
             } else {
-                "选择目录"
+                anynote_core::tr!("management.choose_directory")
             };
             body = body.child(
                 div()
@@ -133,7 +137,7 @@ impl ManagementView {
                             .flex_shrink_0()
                             .text_sm()
                             .text_color(cx.theme().muted_foreground)
-                            .child("备份目录"),
+                            .child(anynote_core::tr!("management.backup_directory")),
                     )
                     .child(
                         div()
@@ -173,7 +177,7 @@ impl ManagementView {
                         Button::new("management-reconnect")
                             .ghost()
                             .icon(IconName::RefreshCw)
-                            .accessibility_label("重试连接")
+                            .accessibility_label(anynote_core::tr!("management.retry_connection"))
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.reconnect(window, cx)),
                             ),
@@ -188,7 +192,7 @@ impl ManagementView {
             div().flex().flex_shrink_0().mt_auto().justify_end().child(
                 Button::new("management-backup-now")
                     .primary()
-                    .label("立即备份")
+                    .label(anynote_core::tr!("management.back_up_now"))
                     .disabled(
                         self.busy()
                             || self.current_target().is_none()
@@ -244,14 +248,14 @@ impl ManagementView {
         let mut header = div().flex().items_center().justify_between().gap_2().child(
             div()
                 .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                .child("备份历史"),
+                .child(anynote_core::tr!("management.backup_history")),
         );
         let selected = choice.clone();
         header = header.child(
             Button::new("management-browse-versions")
                 .ghost()
                 .icon(IconName::RefreshCw)
-                .accessibility_label("刷新列表")
+                .accessibility_label(anynote_core::tr!("management.refresh_list"))
                 .disabled(self.busy())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.browse(selected.clone(), window, cx)
@@ -269,7 +273,7 @@ impl ManagementView {
             .child(header);
         if let Some(job) = job {
             if job.task().status().is_active() {
-                return view.child("正在读取备份");
+                return view.child(anynote_core::tr!("management.loading_backups"));
             }
             if job.task().status() != TaskStatus::Completed {
                 return view.child(job.report().summary().to_owned());

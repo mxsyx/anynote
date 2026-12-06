@@ -138,7 +138,10 @@ impl Workspace {
                     self.document_region_focus.focus(window, cx);
                 }
             }
-            _ => self.outline_focus.focus(window, cx),
+            _ => {
+                self.sync_outline(window, cx);
+                self.outline_focus.focus(window, cx);
+            }
         }
     }
 
@@ -158,7 +161,7 @@ impl Workspace {
             self.focus_mode = false;
         }
     }
-    fn mount_editor(
+    pub(super) fn mount_editor(
         &mut self,
         snapshot: &DocumentSnapshot,
         window: &mut Window,
@@ -172,24 +175,26 @@ impl Workspace {
         editor.update(cx, |editor, cx| {
             editor.apply_preferences(&self.preferences, cx)
         });
-        self.editor_subscription = Some(cx.observe(&editor, |this, editor, cx| {
-            if let Some(saved) = editor.read(cx).saved_snapshot()
-                && this
-                    .snapshot
-                    .as_ref()
-                    .is_none_or(|current| current.head() != saved.head())
-            {
-                let saved = saved.clone();
-                for node in &mut this.nodes {
-                    if &node.id == saved.id() {
-                        node.revision = saved.revision();
-                        node.title = saved.content().title().to_owned();
+        self.editor_subscription =
+            Some(cx.observe_in(&editor, window, |this, editor, window, cx| {
+                if let Some(saved) = editor.read(cx).saved_snapshot()
+                    && this
+                        .snapshot
+                        .as_ref()
+                        .is_none_or(|current| current.head() != saved.head())
+                {
+                    let saved = saved.clone();
+                    for node in &mut this.nodes {
+                        if &node.id == saved.id() {
+                            node.revision = saved.revision();
+                            node.title = saved.content().title().to_owned();
+                        }
                     }
+                    this.snapshot = Some(saved);
                 }
-                this.snapshot = Some(saved);
-            }
-            cx.notify();
-        }));
+                this.sync_outline(window, cx);
+                cx.notify();
+            }));
         self.editor = Some(editor);
     }
     pub(super) fn close_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -215,13 +220,16 @@ impl Workspace {
         }
         self.note_task = None;
         self.busy = true;
-        self.status = "正在保存草稿".into();
+        self.status = anynote_core::tr!("workspace.saving_draft").into();
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             if !flush_drafts(cx).await {
                 let _ = this.update(cx, |this, cx| {
                     this.busy = false;
-                    this.status = "草稿尚未保存，请在编辑器中处理错误后重试".into();
+                    this.status = anynote_core::tr!(
+                        "workspace.draft_not_saved_resolve_the_editor_error_and_try"
+                    )
+                    .into();
                     if let Some(rename) = &mut this.rename {
                         rename.saving = false;
                     }
@@ -311,7 +319,10 @@ impl Workspace {
                 }
                 this.busy = false;
                 if !ready {
-                    this.status = "草稿尚未保存，请在编辑器中处理错误后重试".into();
+                    this.status = anynote_core::tr!(
+                        "workspace.draft_not_saved_resolve_the_editor_error_and_try"
+                    )
+                    .into();
                     cx.notify();
                     return;
                 }
@@ -339,6 +350,7 @@ impl Workspace {
                         this.restore_reading_target(cx);
                         this.mount_editor(&snapshot, window, cx);
                         this.snapshot = Some(snapshot);
+                        this.sync_outline(window, cx);
                         this.status.clear();
                         this.preferences.active_book = Some(id.notebook());
                         this.persist_preferences(window, cx);
@@ -368,8 +380,11 @@ impl Workspace {
                             this.follow_anchor(&anchor, window, cx);
                         }
                     }
-                    Err(error) => this.status = format!("无法打开笔记：{}", error_text(&error)),
-                    _ => this.status = "笔记响应无效".into(),
+                    Err(error) => {
+                        this.status =
+                            anynote_core::tr!("workspace.could_not_open_note", error_text(&error))
+                    }
+                    _ => this.status = anynote_core::tr!("workspace.invalid_note_response").into(),
                 }
                 cx.notify();
             });
@@ -386,7 +401,7 @@ impl Workspace {
         if (snapshot.primary_pdf().is_some() || snapshot.primary_image().is_some())
             && let Err(error) = crate::document_editor::open_document(snapshot, cx)
         {
-            self.status = format!("无法打开阅读器：{error}");
+            self.status = anynote_core::tr!("workspace.could_not_open_reader", error = error);
             cx.notify();
         }
     }
@@ -412,7 +427,7 @@ impl Workspace {
         self.operation =
             matches!(command, WorkspaceCommand::Transfer { .. }).then(|| command.clone());
         self.busy = true;
-        self.status = "正在处理".into();
+        self.status = anynote_core::tr!("workspace.working").into();
         let deleted_book = match &command {
             WorkspaceCommand::DeleteBook { book } => Some(*book),
             _ => None,
@@ -476,7 +491,7 @@ impl Workspace {
                                     return;
                                 } else {
                                     this.status =
-                                        "已复制；源或目标已改变，移动未完成，请检查两个笔记本"
+                                        anynote_core::tr!("workspace.copied_but_the_source_or_destination_changed_the_move")
                                             .into();
                                     cx.notify();
                                     return;
@@ -488,9 +503,9 @@ impl Workspace {
                     }
                     Err(error) => {
                         this.status = if deleted_book.is_some() {
-                            format!("删除未完成：{}", error_text(&error))
+                            anynote_core::tr!("workspace.deletion_incomplete", error_text(&error))
                         } else {
-                            format!("操作未完成，草稿已保留：{}", error_text(&error))
+                            anynote_core::tr!("workspace.operation_incomplete_draft_preserved", error_text(&error))
                         };
                     }
                 }
@@ -512,11 +527,13 @@ impl Workspace {
             return;
         };
         let id = book.id;
-        let title = format!("删除笔记本“{}”？", book.title);
+        let title = anynote_core::tr!("workspace.delete_notebook", book.title);
         let description = if book.external {
-            "将永久删除外部笔记本目录及其中的全部文件，无法撤销。若要保留文件，请使用“取消登记”。"
+            anynote_core::tr!(
+                "workspace.this_permanently_deletes_the_external_notebook_directory_and_all"
+            )
         } else {
-            "将永久删除此笔记本及其中的全部笔记和附件，无法撤销。"
+            anynote_core::tr!("workspace.this_permanently_deletes_the_notebook_all_its_notes_and")
         };
         let owner = cx.weak_entity();
         let focus = self.notebook_focus.clone();
@@ -531,12 +548,12 @@ impl Workspace {
                 .on_close(move |_, window, cx| focus.focus(window, cx))
                 .footer(
                     DialogFooter::new()
-                        .child(DialogClose::new().trigger(|button| button.label("取消")))
+                        .child(DialogClose::new().trigger(|button| button.label(anynote_core::tr!("shell.cancel"))))
                         .child(
                             DialogAction::new().child(
                                 Button::new("workspace-delete-book-submit")
                                     .danger()
-                                    .label("删除"),
+                                    .label(anynote_core::tr!("workspace.delete")),
                             ),
                         ),
                 )
@@ -548,7 +565,7 @@ impl Workspace {
                             }
                             if crate::document_editor::has_notebook_window(id, cx) {
                                 this.status =
-                                    "请先关闭此笔记本的独立编辑器或阅读器窗口，再删除笔记本".into();
+                                    anynote_core::tr!("workspace.close_this_notebook_s_separate_editor_or_reader_windows").into();
                                 cx.notify();
                                 return true;
                             }
@@ -588,9 +605,9 @@ impl Workspace {
             multiple: false,
             prompt: Some(
                 if directory {
-                    "打开笔记本目录"
+                    anynote_core::tr!("workspace.open_notebook_directory")
                 } else {
-                    "导入文件"
+                    anynote_core::tr!("workspace.import_files")
                 }
                 .into(),
             ),
@@ -622,7 +639,8 @@ impl Workspace {
                 }
                 Ok(Ok(None)) => {}
                 _ => {
-                    this.status = "无法打开文件选择器，请重试".into();
+                    this.status =
+                        anynote_core::tr!("workspace.could_not_open_file_picker_try_again").into();
                     cx.notify();
                 }
             });
@@ -688,7 +706,7 @@ impl Workspace {
             return;
         }
         let Some(client) = self.client(cx) else {
-            self.search_message = "后端不可用".into();
+            self.search_message = anynote_core::tr!("workspace.backend_unavailable").into();
             cx.notify();
             return;
         };
@@ -739,19 +757,18 @@ impl Workspace {
                             cx.notify();
                         });
                         this.search_message = if cancelled {
-                            "搜索已取消".into()
+                            anynote_core::tr!("workspace.search_cancelled").into()
                         } else if !complete {
-                            format!(
-                                "搜索未完整扫描，请缩小范围或重新连接离线笔记本。{}",
+                            anynote_core::tr!("workspace.search_incomplete_narrow_the_scope_or_reconnect_offline_notebooks",
                                 warnings.join("；")
                             )
                         } else if truncated {
-                            "此页显示 200 条结果，可继续下一页".into()
+                            anynote_core::tr!("workspace.showing_200_results_continue_to_the_next_page_for").into()
                         } else {
                             warnings.join("；")
                         };
                     }
-                    Err(error) => this.search_message = format!("搜索失败：{}", error_text(&error)),
+                    Err(error) => this.search_message = anynote_core::tr!("workspace.search_failed", error_text(&error)),
                     _ => {}
                 }
                 cx.notify();
@@ -770,7 +787,7 @@ impl Workspace {
         {
             cx.open_url(value);
         } else {
-            self.status = "无法打开此链接".into();
+            self.status = anynote_core::tr!("workspace.could_not_open_this_link").into();
             cx.notify();
         }
     }
@@ -785,12 +802,15 @@ impl Workspace {
                 editor.update(cx, |editor, cx| editor.focus_heading(key, window, cx));
                 self.status.clear();
             } else {
-                self.status = "未找到此锚点".into();
+                self.status = anynote_core::tr!("workspace.anchor_not_found").into();
             }
             cx.notify();
         } else if self.snapshot.is_some() {
             self.pending_anchor = Some(anchor.replace('-', " "));
-            self.status = "未找到此锚点；正文加载后会继续定位".into();
+            self.status = anynote_core::tr!(
+                "workspace.anchor_not_found_navigation_will_resume_after_the_note"
+            )
+            .into();
             self.restore_reading_target(cx);
             cx.notify();
         }

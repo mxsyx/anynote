@@ -45,7 +45,7 @@ impl Workspace {
             return;
         }
         let Some(book) = self.book else {
-            self.status = "请先新建或打开笔记本".into();
+            self.status = anynote_core::tr!("workspace.create_or_open_a_notebook_first").into();
             cx.notify();
             return;
         };
@@ -287,8 +287,16 @@ impl Workspace {
                             let error = result
                                 .err()
                                 .unwrap_or_else(|| ServiceError::new(ErrorCode::InvalidRequest));
-                            let action = if creating { "新建" } else { "重命名" };
-                            this.status = format!("{action}未完成：{}", error_text(&error));
+                            let action = if creating {
+                                anynote_core::tr!("workspace.new")
+                            } else {
+                                anynote_core::tr!("workspace.rename")
+                            };
+                            this.status = anynote_core::tr!(
+                                "workspace.could_not_complete",
+                                error_text(&error),
+                                action = action
+                            );
                             if let Some(rename) = &mut this.rename {
                                 rename.saving = false;
                                 rename.next = None;
