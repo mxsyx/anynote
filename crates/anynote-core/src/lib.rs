@@ -16,8 +16,6 @@ pub mod board;
 
 pub mod asset;
 
-pub mod video;
-
 pub mod workspace;
 
 pub mod management;

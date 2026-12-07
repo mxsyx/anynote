@@ -1,10 +1,8 @@
 //! Runs the shipped downloader and business services without replacing transport.
-use anynote_core::video::VideoCard;
 use anynote_services::{
     builtin,
     importer::*,
     network::{self, NetworkEvent},
-    video,
 };
 use anynote_storage::notebook::*;
 use serde::Deserialize;
@@ -44,17 +42,6 @@ async fn run(request: &Request, cancel: &CancellationToken) -> Value {
             Err(error) => {
                 json!({"ok":false,"error":error.message,"cancelled":error.cancelled,"writtenBytes":bytes.len()})
             }
-        };
-    }
-    if request.kind == "video" {
-        let Some(card) = VideoCard::parse(&request.url) else {
-            return json!({"ok":false,"error":"invalid video URL"});
-        };
-        return match video::fetch(&card, cancel).await {
-            Ok(metadata) => {
-                json!({"ok":true,"title":metadata.title(),"thumbnailBytes":metadata.thumbnail().map(|b| b.len())})
-            }
-            Err(error) => json!({"ok":false,"error":format!("{error:?}")}),
         };
     }
     let staging = std::path::Path::new("tmp/network-probe");

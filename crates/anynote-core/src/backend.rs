@@ -242,9 +242,6 @@ impl TaskRecord {
 pub enum Command {
     Management(crate::management::ManagementCommand),
     Workspace(crate::workspace::WorkspaceCommand),
-    VideoMetadata {
-        card: crate::video::VideoCard,
-    },
     Asset(crate::asset::AssetCommand),
     Image(crate::image::ImageCommand),
     GetNotebookPreferences {
@@ -339,7 +336,6 @@ impl Request {
 pub enum Reply {
     Management(crate::management::ManagementReply),
     Workspace(crate::workspace::WorkspaceReply),
-    VideoMetadata(crate::video::Metadata),
     Asset(crate::asset::AssetReply),
     Image(crate::image::ImageReply),
     NotebookPreferences {

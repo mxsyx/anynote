@@ -8,7 +8,7 @@ use gpui_kit::component::{
     tooltip::Tooltip,
 };
 
-pub(super) fn commands() -> [(&'static str, &'static str, IconName); 22] {
+pub(super) fn commands() -> [(&'static str, &'static str, IconName); 21] {
     [
         (
             "callout",
@@ -114,11 +114,6 @@ pub(super) fn commands() -> [(&'static str, &'static str, IconName); 22] {
             "board",
             anynote_core::tr!("document_editor.whiteboard"),
             IconName::Presentation,
-        ),
-        (
-            "video",
-            anynote_core::tr!("document_editor.video"),
-            IconName::Video,
         ),
     ]
 }

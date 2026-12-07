@@ -51,10 +51,8 @@ impl ImportBudget {
 pub enum MediaKind {
     #[default]
     Image,
-    Video,
     Audio,
     Attachment,
-    Embed,
     Unsupported,
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,7 +65,6 @@ pub enum MediaStatus {
     #[serde(rename = "linked")]
     Linked,
     Unsupported,
-    Embedded,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

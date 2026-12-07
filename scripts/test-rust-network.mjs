@@ -76,7 +76,7 @@ test("public configuration refuses placeholders, credentials, ports, IP literals
   }
 });
 test("matrix covers every real business entry and retains protocol failures after plugin retirement", () => {
-  for (const kind of ["download", "web", "video", "text"]) {
+  for (const kind of ["download", "web", "text"]) {
     for (const id of [
       "success",
       "redirect",
@@ -99,7 +99,7 @@ test("matrix covers every real business entry and retains protocol failures afte
     ])
       assert.ok(cases.some((s) => s.id === `${kind}.${id}`));
   }
-  assert.equal(cases.length, 75);
+  assert.equal(cases.length, 57);
 });
 test("evidence verifier rejects peer, certificate, body, DNS and transport gaps", () => {
   verifyScenario(scenario, evidence(), config);
@@ -209,7 +209,7 @@ test("real local fixture serves bounded/streaming content, redirects and credent
   }
 });
 test("actual Rust service entries reject local address without modifying notes", () => {
-  for (const kind of ["download", "web", "video", "text"]) {
+  for (const kind of ["download", "web", "text"]) {
     const child = spawnSync("target/debug/examples/network_probe", [], {
       input: JSON.stringify({
         kind,

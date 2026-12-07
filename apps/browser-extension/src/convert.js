@@ -74,7 +74,7 @@ export function draft(input) {
     )) {
       const link = document.createElement("a");
       link.textContent = item.name;
-      if (item.kind === "video" || item.kind === "audio")
+      if (item.kind === "audio")
         link.setAttribute("href", add(item.source, item.name, item.kind));
       else {
         link.textContent = `${item.name}（仅链接，未保存文件）`;

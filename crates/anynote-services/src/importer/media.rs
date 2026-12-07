@@ -203,10 +203,6 @@ pub(super) fn mime_for_name(name: &str) -> &'static str {
         "webp" => "image/webp",
         "gif" => "image/gif",
         "pdf" => "application/pdf",
-        "mp4" | "m4v" => "video/mp4",
-        "webm" => "video/webm",
-        "mov" => "video/quicktime",
-        "ogv" => "video/ogg",
         "mp3" => "audio/mpeg",
         "m4a" => "audio/mp4",
         "wav" => "audio/wav",
@@ -219,9 +215,6 @@ pub(super) fn mime_for_name(name: &str) -> &'static str {
 fn validate_mime(mime: &str, kind: &MediaKind) -> ImportResult<()> {
     let valid = match kind {
         MediaKind::Image => ["image/png", "image/jpeg", "image/webp", "image/gif"].contains(&mime),
-        MediaKind::Video => {
-            ["video/mp4", "video/webm", "video/ogg", "video/quicktime"].contains(&mime)
-        }
         MediaKind::Audio => [
             "audio/mpeg",
             "audio/mp4",
@@ -303,7 +296,7 @@ mod tests {
             };
             assert!(
                 stage
-                    .stage_reader(&mut reader, "video/mp4", "test", 100, &cancel)
+                    .stage_reader(&mut reader, "audio/mpeg", "test", 100, &cancel)
                     .is_err()
             );
             assert_eq!(stage.bytes, 0);

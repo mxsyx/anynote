@@ -10,6 +10,7 @@ mod formatting;
 mod image_groups;
 mod images;
 mod input;
+mod insertion;
 mod link;
 mod math;
 mod outline;
@@ -18,7 +19,6 @@ mod saving;
 mod session;
 mod state;
 mod toolbar;
-mod videos;
 pub use saving::{FlushState, flush_all, flush_for_navigation, open_document};
 #[cfg(all(test, feature = "ui-tests"))]
 mod lifecycle_tests;
@@ -72,6 +72,7 @@ impl RunCommand {
 
 pub fn install_actions(cx: &mut App) {
     crate::board::install_actions(cx);
+    insertion::install_actions(cx);
     cx.bind_keys([
         KeyBinding::new(
             if cfg!(target_os = "macos") {
@@ -125,6 +126,8 @@ pub struct DocumentEditor {
     replacement: Entity<InputState>,
     error: Option<String>,
     link_editor: Option<link::LinkEditor>,
+    insertion_popup: Option<insertion::InsertionPopup>,
+    insertion_anchor: Point<Pixels>,
     text_color: Entity<ColorPickerState>,
     highlight_color: Entity<ColorPickerState>,
     math: math::MathState,
@@ -138,7 +141,6 @@ pub struct DocumentEditor {
     images: images::Images,
     pdf: Option<Entity<crate::pdf::PdfView>>,
     board: Option<Entity<crate::board::BoardSession>>,
-    videos: videos::Videos,
     board_pending: Option<anynote_editor::model::BlockId>,
     board_subscription: Option<Subscription>,
     expanded_blocks: std::collections::HashSet<anynote_editor::model::BlockId>,
@@ -203,6 +205,8 @@ impl DocumentEditor {
             }),
             error: None,
             link_editor: None,
+            insertion_popup: None,
+            insertion_anchor: Point::default(),
             text_color: cx.new(|cx| ColorPickerState::new(window, cx).alpha(false)),
             highlight_color: cx.new(|cx| ColorPickerState::new(window, cx).alpha(false)),
             math: Default::default(),
@@ -216,7 +220,6 @@ impl DocumentEditor {
             images: Default::default(),
             pdf: None,
             board: None,
-            videos: Default::default(),
             board_pending: None,
             board_subscription: None,
             expanded_blocks: Default::default(),
@@ -367,9 +370,6 @@ impl DocumentEditor {
             self.state.projection.row_for(c.leaf)..self.state.projection.row_for(c.last_leaf) + 1
         });
         let previous_rows = std::mem::replace(&mut self.composition_rows, composition_rows.clone());
-        if generation != self.projected_generation {
-            self.stop_video(cx);
-        }
         if generation != self.projected_generation
             || self.keys.len() != self.state.projection.leaves.len()
         {
@@ -433,10 +433,7 @@ impl DocumentEditor {
         self.slash = Some(PopupMenu::build(window, cx, move |menu, window, _| {
             matching.iter().copied().fold(
                 menu.action_context(focus.clone())
-                    .min_w(window.rem_size() * 18.)
-                    .label(anynote_core::tr!(
-                        "document_editor.insert_content_esc_to_close"
-                    )),
+                    .min_w(window.rem_size() * 18.),
                 |menu, (id, label, icon)| {
                     let hint = match id {
                         "h1" => "#",
@@ -479,7 +476,6 @@ impl DocumentEditor {
         if self.board.is_some() {
             return;
         }
-        self.stop_video(cx);
         if matches!(action.name.as_str(), "math" | "inlineMath") {
             let source = self.math_at_selection();
             self.edit_formula(source, action.name == "math", window, cx);
@@ -493,8 +489,8 @@ impl DocumentEditor {
             self.find_match(action.name == "findPrevious", window, cx);
             return;
         }
-        if action.name == "video" {
-            self.insert_video(window, cx);
+        if action.name == "table" {
+            self.open_table_picker(window, cx);
             return;
         }
         if action.name == "board" {
@@ -884,9 +880,6 @@ impl DocumentEditor {
                 .child(self.render_leaf(first, window, cx))
                 .into_any_element();
         }
-        if let Some(video) = self.render_video(first, key, window, cx) {
-            return video;
-        }
         if let Some(board) = self.render_board_block(first, key, window, cx) {
             return board;
         }
@@ -1204,9 +1197,6 @@ impl Focusable for DocumentEditor {
 }
 impl Render for DocumentEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(video) = self.video_view(cx) {
-            return video;
-        }
         if let Some(pdf) = &self.pdf {
             return div()
                 .id("document-pdf-reader")
@@ -1478,6 +1468,7 @@ impl Render for DocumentEditor {
                             .font_family(self.body_font(cx))
                             .text_size(rems(self.appearance.body_font_size / 16.))
                             .child(content)
+                            .children(self.render_insertion_popup(cx))
                             .when_some(self.slash.clone(), |div, menu| {
                                 div.child(
                                     deferred(anchored().position(self.overlay_anchor).child(menu))
@@ -1487,6 +1478,7 @@ impl Render for DocumentEditor {
                             .when(
                                 !self.state.range().is_empty()
                                     && self.slash.is_none()
+                                    && self.insertion_popup.is_none()
                                     && !self.selection_from_search,
                                 |div| {
                                     let mut toolbar = gpui_kit::div()

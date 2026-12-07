@@ -2,16 +2,13 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct NotebookPreferences {
     pub heading: String,
     pub goal: u32,
     pub enabled: bool,
     pub whiteboard: bool,
-    pub video: bool,
     pub html: bool,
-    pub remote_embed: bool,
 }
 impl Default for NotebookPreferences {
     fn default() -> Self {
@@ -20,9 +17,7 @@ impl Default for NotebookPreferences {
             goal: 3,
             enabled: true,
             whiteboard: true,
-            video: true,
             html: true,
-            remote_embed: false,
         }
     }
 }

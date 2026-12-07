@@ -140,6 +140,13 @@ impl DocumentEditor {
             cx.notify();
             return;
         }
+        let epoch = self.state.save.as_ref().unwrap().epoch();
+        let generation = self.state.editor.document().generation();
+        let head = self.state.head;
+        let anchor = self.state.anchor;
+        let slash_start = self.slash_start.take();
+        self.slash = None;
+        self.slash_first = None;
         let prompt = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -149,12 +156,31 @@ impl DocumentEditor {
         self.images.task = Some(cx.spawn_in(window, async move |this, cx| {
             let result = prompt.await;
             let _ = this.update_in(cx, |this, window, cx| match result {
-                Ok(Ok(Some(paths))) => this.import_images(
-                    paths.into_iter().map(ImageInput::File).collect(),
-                    window,
-                    cx,
-                ),
-                Ok(Ok(None)) => {}
+                Ok(Ok(Some(paths))) => {
+                    let current = this.state.save.as_ref().is_some_and(|save| save.epoch() == epoch)
+                        && this.state.editor.document().generation() == generation
+                        && this.state.head == head
+                        && this.state.anchor == anchor;
+                    if !current {
+                        this.error = Some(anynote_core::tr!("document_editor.the_insertion_point_changed_insert_the_images_again").into());
+                        cx.notify();
+                        return;
+                    }
+                    if let Some(start) = slash_start
+                        && let Err(error) = this.state.select(start, head)
+                    {
+                        this.changed(Err(error), window, cx);
+                        return;
+                    }
+                    this.import_images(paths.into_iter().map(ImageInput::File).collect(), window, cx);
+                    this.focus.focus(window, cx);
+                }
+                Ok(Ok(None)) => {
+                    this.update_slash(window, cx);
+                    this.slash = None;
+                    this.focus.focus(window, cx);
+                    cx.notify();
+                }
                 _ => {
                     this.error = Some(
                         anynote_core::tr!("document_editor.could_not_open_image_picker").into(),

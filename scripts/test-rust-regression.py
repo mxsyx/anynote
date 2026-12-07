@@ -123,7 +123,7 @@ class Reporting(unittest.TestCase):
 
     def test_inventory_has_all_invariants_and_existing_tests(self):
         entries = json.loads(Path(__file__).with_name("rust-regression-invariants.json").read_text())
-        self.assertEqual([e["id"] for e in entries], [f"INV-{i:02}" for i in range(1, 25) if i != 23])
+        self.assertEqual([e["id"] for e in entries], [f"INV-{i:02}" for i in range(1, 25) if i not in (10, 23)])
         sources = "\n".join(p.read_text() for scope in ("apps/desktop", "crates") for p in (regression.ROOT / scope).rglob("*.rs"))
         for entry in entries:
             self.assertTrue(entry["remaining"])

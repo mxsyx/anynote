@@ -944,6 +944,70 @@ fn file_selection_external_drop_and_cancel_use_production_import(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
+fn slash_image_picker_cancel_insert_and_undo(cx: &mut TestAppContext) {
+    cx.background_executor.allow_parking();
+    let backend = Backend::new();
+    let Reply::Document(snapshot) = reply(&backend.client, Command::CreateDocument) else {
+        panic!()
+    };
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        document_editor::install_actions(cx);
+        BackendSession::install(backend.client.clone(), cx);
+    });
+    let (window, editor) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
+            cx.new(|cx| DocumentEditor::from_snapshot(snapshot.clone(), w, cx))
+        })
+        .unwrap()
+    });
+    let file = backend.root.join("drop.svg");
+    std::fs::write(&file,br#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="red"/></svg>"#).unwrap();
+    cx.update_window(window, |_, w, cx| {
+        editor.read(cx).focus_handle(cx).focus(w, cx);
+        w.input("/image", cx);
+        w.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|_| None);
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| editor.read(cx).text().to_owned()), "/image");
+    cx.update_window(window, |_, w, cx| {
+        w.dispatch_action(Box::new(document_editor::RunCommand::new("save")), cx);
+    })
+    .unwrap();
+    spin(
+        cx,
+        window,
+        |_, cx| matches!(reply(&backend.client, Command::OpenDocument { id: snapshot.id().clone() }), Reply::Document(doc) if doc.content().body() == editor.read(cx).source()),
+    );
+    cx.update_window(window, |_, w, cx| {
+        w.dispatch_action(Box::new(document_editor::RunCommand::new("image")), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.multiple);
+        Some(vec![file.clone()])
+    });
+    spin(cx, window, |w, cx| {
+        w.simulate_next_frame(cx);
+        w.try_find("image-canvas").is_some()
+    });
+    assert!(!cx.update(|cx| editor.read(cx).text().contains("/image")));
+    cx.update_window(window, |_, w, cx| {
+        w.dispatch_action(Box::new(document_editor::RunCommand::new("undo")), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| editor.read(cx).text().to_owned()), "/image");
+    cx.update_window(window, |_, w, _| w.remove_window())
+        .unwrap();
+}
+
+#[gpui_kit::test]
 fn image_grid_inline_edit_split_save_and_undo(cx: &mut TestAppContext) {
     let (window, backend, editor) = open_image_document(cx, 3, 120, 80);
     spin(cx, window, |w, cx| {

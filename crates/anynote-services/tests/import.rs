@@ -256,9 +256,15 @@ async fn media_discovery_selection_decode_and_shared_budget() {
         )
         .await
         .unwrap();
-    assert_eq!(p.report.localized, 3);
+    assert_eq!(p.report.localized, 2);
     assert_eq!(p.report.media.len(), 5);
-    assert!(p.body.contains("core.video"));
+    assert!(
+        p.report.media[2..]
+            .iter()
+            .all(|item| item.kind == MediaKind::Unsupported && item.status == MediaStatus::Skipped)
+    );
+    assert!(!p.body.contains(":::anynote"));
+    assert!(p.body.contains("https://www.youtube.com/embed/dQw4w9WgXcQ"));
     assert!(p.body.contains("未本地化"));
     let inline = format!(
         "<p>test</p><img src='data:image/png;base64,{}'>",

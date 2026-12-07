@@ -57,8 +57,7 @@ export function scenarios(config, run) {
   validateConfig(config);
   const cases = [];
   const add = (kind, id, path, expected, endpoint = "public", extra = {}) => {
-    const maxBytes =
-      kind === "video" ? 1048576 : kind === "text" ? 131072 : 16384;
+    const maxBytes = kind === "text" ? 131072 : 16384;
     const u = new URL(path, config.endpoints[endpoint]);
     u.searchParams.set("run", run);
     if (extra.size) u.searchParams.set("size", extra.size);
@@ -71,19 +70,13 @@ export function scenarios(config, run) {
       url: u.href,
       maxBytes,
       responseMs:
-        kind === "video"
-          ? 6000
-          : kind === "text"
-            ? 10000
-            : expected === "timeout"
-              ? 1500
-              : 10000,
+        kind === "text" ? 10000 : expected === "timeout" ? 1500 : 10000,
     });
   };
   add("download", "identity", "inspect", "identity");
-  for (const kind of ["download", "web", "video", "text"]) {
-    const max = kind === "video" ? 1048576 : kind === "text" ? 131072 : 16384;
-    const page = ["web", "video"].includes(kind);
+  for (const kind of ["download", "web", "text"]) {
+    const max = kind === "text" ? 131072 : 16384;
+    const page = kind === "web";
     add(kind, "success", page ? "page" : "text", "success");
     add(
       kind,
@@ -292,8 +285,7 @@ export function verifyScenario(s, result, config) {
       assert.equal(identity.credentialsAbsent, true);
     }
     if (s.expected === "success") {
-      if (s.kind === "video") assert.equal(o.title, marker);
-      else if (s.kind === "text")
+      if (s.kind === "text")
         assert.equal(
           o.after.body,
           o.before.body + `\n\n## 公开资料摘要\n\n${marker}\n`,

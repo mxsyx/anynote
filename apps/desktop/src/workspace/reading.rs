@@ -135,17 +135,7 @@ pub(super) fn extensions() -> MarkdownExtensions {
             let label = if anynote_core::board::parse(source).is_some() {
                 anynote_core::tr!("document_editor.whiteboard")
             } else {
-                let document = Document::new(source.clone());
-                if document
-                    .blocks()
-                    .first()
-                    .and_then(|b| anynote_editor::video::read(&document, b.id()))
-                    .is_some()
-                {
-                    anynote_core::tr!("document_editor.video")
-                } else {
-                    anynote_core::tr!("workspace.extension_block")
-                }
+                anynote_core::tr!("workspace.extension_block")
             };
             let unknown = label.starts_with(anynote_core::tr!("workspace.extension_block"));
             div()

@@ -36,7 +36,6 @@ struct Backend {
     resources: Resources,
     workers: HashMap<Uuid, tokio::task::JoinHandle<()>>,
     document_workers: HashMap<u64, tokio::task::JoinHandle<()>>,
-    video_requests: std::collections::HashSet<u64>,
     waits: HashMap<u64, Uuid>,
     input: async_channel::Sender<Input>,
     output: async_channel::Sender<Frame>,
@@ -80,25 +79,6 @@ impl Backend {
             Command::Management(command) => self.management_command(command.clone())?,
             Command::Workspace(command) => {
                 return self.workspace_command(request.id(), command.clone()).await;
-            }
-            Command::VideoMetadata { card } => {
-                if self.document_workers.len() >= MAX_ACTIVE_TASKS {
-                    return Err(ServiceError::new(ErrorCode::Busy));
-                }
-                self.video_requests.insert(request.id());
-                let card = card.clone();
-                let id = request.id();
-                let input = self.input.clone();
-                self.document_workers.insert(
-                    id,
-                    tokio::spawn(async move {
-                        let result = anynote_services::video::fetch(&card, &Default::default())
-                            .await
-                            .map(Reply::VideoMetadata);
-                        let _ = input.send(Input::DocumentFinished(id, result)).await;
-                    }),
-                );
-                return Ok(None);
             }
             Command::CreateDocument
             | Command::Image(_)
@@ -170,12 +150,6 @@ impl Backend {
                 if let Some((_, cancel)) = self.searches.get(request_id) {
                     cancel.store(true, std::sync::atomic::Ordering::Release);
                 }
-                if self.video_requests.remove(request_id)
-                    && let Some(worker) = self.document_workers.remove(request_id)
-                {
-                    worker.abort();
-                }
-
                 if self.waits.remove(request_id).is_some() {
                     self.respond(*request_id, Err(ServiceError::new(ErrorCode::Cancelled)))
                         .await?;
@@ -294,7 +268,6 @@ impl Backend {
                 Input::DocumentFinished(id, result) => {
                     self.document_workers.remove(&id);
                     self.searches.remove(&id);
-                    self.video_requests.remove(&id);
                     self.respond(id, result).await?;
                 }
                 Input::Frame(frame) => {
@@ -423,7 +396,6 @@ pub fn run(directory: &Path) -> ServiceResult<()> {
         resources: Resources::default(),
         workers: HashMap::new(),
         document_workers: HashMap::new(),
-        video_requests: Default::default(),
         waits: HashMap::new(),
         input,
         output,

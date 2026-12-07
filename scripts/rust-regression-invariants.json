@@ -65,15 +65,6 @@
     "remaining": "系统 WebView 白板的真实输入法、跨平台与完整工具验收"
   },
   {
-    "id": "INV-10",
-    "tests": [
-      "video_insert_save_reopen_and_consent_use_production_controls",
-      "video_thumbnail_uses_revision_resource_and_normal_save",
-      "hundred_video_card_cycles_release_entities"
-    ],
-    "remaining": "provider 播放/系统焦点"
-  },
-  {
     "id": "INV-11",
     "tests": [
       "html_readability_turndown_golden",

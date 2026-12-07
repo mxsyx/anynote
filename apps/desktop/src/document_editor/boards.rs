@@ -153,13 +153,7 @@ impl DocumentEditor {
             .aria_selected(selected)
             .relative()
             .max_w_full()
-            .when(empty, |view| {
-                view.w_80()
-                    .h_48()
-                    .bg(cx.theme().muted)
-                    .border_1()
-                    .border_color(cx.theme().border)
-            })
+            .when(empty, |view| view.w_80().h_48().bg(cx.theme().muted))
             .when_some(preview, |view, preview| view.child(preview))
             .on_mouse_down(
                 MouseButton::Left,
@@ -180,23 +174,7 @@ impl DocumentEditor {
                     }
                 }),
             )
-            .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, _, window, cx| {
-                        if selected {
-                            window.paint_quad(outline(
-                                bounds,
-                                cx.theme().primary,
-                                BorderStyle::Solid,
-                            ));
-                        }
-                    },
-                )
-                .absolute()
-                .inset_0()
-                .size_full(),
-            );
+            .when(selected, |view| view.bg(cx.theme().selection));
         Some(
             div()
                 .px_6()

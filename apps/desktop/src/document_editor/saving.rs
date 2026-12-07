@@ -229,6 +229,7 @@ impl DocumentEditor {
             .global_mut::<RuntimeSessions>()
             .take(snapshot, &mut self.images.staged);
         self.sync_color_pickers(window, cx);
+        self.insertion_popup = None;
         self.math = Default::default();
         self.refresh_math(window, cx);
         self.layout.reset(self.state.projection.rows.len());
@@ -422,7 +423,6 @@ impl DocumentEditor {
             .push(cx.on_release(|this, cx| this.park_session(cx)));
         self.lifecycle
             .push(cx.on_release_in(window, |this, window, cx| {
-                this.stop_video(cx);
                 this.reset_images(window, cx);
             }));
         if cx.try_global::<DocumentWindows>().is_none() {
@@ -488,7 +488,6 @@ impl DocumentEditor {
             pdf.update(cx, |pdf, cx| pdf.close(cx));
         }
         self.finish_pending_input(window, cx);
-        self.stop_video(cx);
         self.closing = true;
         if let Some(board) = self.board.clone() {
             board.update(cx, |b, cx| b.close(cx));
@@ -504,7 +503,7 @@ impl DocumentEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.stop_video(cx);
+        self.insertion_popup = None;
         self.switching = Some(snapshot);
         if let Some(board) = self.board.clone() {
             board.update(cx, |b, cx| b.close(cx));
@@ -522,10 +521,6 @@ impl DocumentEditor {
             return;
         }
         self.flush_requested = false;
-        if self.video_pending() {
-            self.start_video(window, cx);
-            return;
-        }
         if self.board_pending.is_some() {
             self.start_board(window, cx);
             return;

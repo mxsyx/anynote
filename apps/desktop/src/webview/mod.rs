@@ -1,6 +1,5 @@
 //! One active system media view, owned and revoked before its GPUI parent closes.
 pub mod policy;
-use anynote_core::video::VideoCard;
 use gpui_kit::*;
 use gpui_webview::WebView;
 use policy::{Binding, LOCAL_CSP, LocalSession};
@@ -19,7 +18,7 @@ impl Slot {
         ACTIVE
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
             .map(|_| Self)
-            .map_err(|_| anynote_core::tr!("webview.close_the_playing_video_first").into())
+            .map_err(|_| anynote_core::tr!("webview.close_the_active_media_view_first").into())
     }
 }
 impl Drop for Slot {
@@ -43,28 +42,6 @@ pub(crate) fn builder() -> wry::WebViewBuilder<'static> {
         .with_drag_drop_handler(|_| true)
 }
 impl MediaHost {
-    pub fn external(card: &VideoCard, window: &mut Window, cx: &mut App) -> Result<Self, String> {
-        let slot = Slot::acquire()?;
-        let embed = card.embed().ok_or(anynote_core::tr!(
-            "webview.this_link_does_not_support_embedded_playback"
-        ))?;
-        let allowed = embed.clone();
-        let html = player_html(&embed);
-        let native = WebView::build(
-            builder()
-                .with_html(html)
-                .with_navigation_handler(move |url| url == "about:blank" || url == allowed),
-            window,
-            cx,
-        )
-        .map_err(|e| anynote_core::tr!("webview.could_not_create_system_player", e = e))?;
-        // The external builder deliberately never installs IPC or a resource scheme.
-        Ok(Self {
-            view: Some(cx.new(|_| native)),
-            local: None,
-            slot: Some(slot),
-        })
-    }
     pub fn local(
         binding: Binding,
         window: &mut Window,
@@ -159,15 +136,6 @@ impl Drop for MediaHost {
         self.view = None;
     }
 }
-fn player_html(embed: &str) -> String {
-    // Only validated templates reach this function. The iframe cannot open windows,
-    // navigate its parent, submit forms, or request camera/microphone permissions.
-    let title = anynote_core::tr!("document_editor.video");
-    let embed = embed.replace('&', "&amp;");
-    format!(
-        r#"<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src {embed}; style-src 'nonce-player'; object-src 'none'; base-uri 'none'; form-action 'none'"><style nonce="player">html,body,iframe{{margin:0;width:100%;height:100%;border:0;overflow:hidden}}</style><iframe title="{title}" src="{embed}" sandbox="allow-scripts allow-same-origin allow-presentation" allow="fullscreen; encrypted-media" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>"#
-    )
-}
 fn local_response(
     session: &mut LocalSession,
     request: wry::http::Request<Vec<u8>>,
@@ -217,27 +185,5 @@ fn local_response(
         }
         Err(policy::Rejection::Range) => response.status(416).body(Cow::Borrowed(&[][..])).unwrap(),
         Err(_) => response.status(403).body(Cow::Borrowed(&[][..])).unwrap(),
-    }
-}
-#[cfg(test)]
-mod tests {
-    use super::player_html;
-    use anynote_core::video::VideoCard;
-    #[test]
-    fn external_policy_has_no_bridge_and_scopes_each_provider() {
-        for url in [
-            "https://youtu.be/abcdefghijk",
-            "https://vimeo.com/12345678",
-            "https://www.bilibili.com/video/BV1234567890",
-        ] {
-            let card = VideoCard::parse(url).unwrap();
-            let html = player_html(&card.embed().unwrap());
-            assert!(
-                html.contains("sandbox=\"allow-scripts allow-same-origin allow-presentation\"")
-            );
-            assert!(!html.contains("window.ipc"));
-            assert!(!html.contains("allow-popups"));
-            assert!(!html.contains("frame-src *"));
-        }
     }
 }

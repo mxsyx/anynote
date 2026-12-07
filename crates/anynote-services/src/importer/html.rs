@@ -139,7 +139,6 @@ pub fn convert_html(
         }
         let kind = match tag.as_ref() {
             "img" => MediaKind::Image,
-            "video" => MediaKind::Video,
             "audio" => MediaKind::Audio,
             "a" => MediaKind::Attachment,
             _ => MediaKind::Unsupported,
@@ -157,13 +156,6 @@ pub fn convert_html(
                 }
             });
         let mut item = ImportMedia::pending(raw, truncate_utf16(&name, 240), kind);
-        if ["iframe", "video", "audio"].contains(&tag.as_ref())
-            && let Some(card) = video_card(&item.source, source)
-        {
-            item.kind = MediaKind::Embed;
-            item.status = MediaStatus::Embedded;
-            item.extra.insert("video".into(), card);
-        }
         let marker = format!("anynote-media-{nonce}-{}", media.len());
         item.marker = Some(marker.clone());
         element.replace_with_html(format!("<p>({marker})</p>"));
@@ -256,12 +248,6 @@ fn attachment(raw: &str) -> bool {
             .to_ascii_lowercase()
             .as_str(),
     )
-}
-fn video_card(raw: &str, base: &str) -> Option<serde_json::Value> {
-    let url = Url::parse(base).ok()?.join(raw).ok()?;
-    let card = anynote_core::video::VideoCard::parse(url.as_str())?;
-    card.embed()?;
-    serde_json::to_value(card).ok()
 }
 fn tidy(s: &str) -> String {
     static BLANK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n{3,}").unwrap());

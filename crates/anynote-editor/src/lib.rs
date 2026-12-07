@@ -16,5 +16,3 @@ pub mod math;
 pub mod selection;
 pub mod structure;
 pub mod transaction;
-
-pub mod video;

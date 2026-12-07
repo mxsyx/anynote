@@ -85,7 +85,6 @@ export async function downloadMedia(
           "image/webp": "webp",
           "image/gif": "gif",
           "application/pdf": "pdf",
-          "video/mp4": "mp4",
           "audio/mpeg": "mp3",
         }[mime] || "bin";
     const path = `assets/${hash}.${extension}`;

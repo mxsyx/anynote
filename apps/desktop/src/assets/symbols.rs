@@ -334,10 +334,6 @@ pub(super) const SYMBOLS: &[(IconName, &[u8])] = &[
         include_bytes!("../../assets/material-symbols/undo.svg"),
     ),
     (
-        IconName::Video,
-        include_bytes!("../../assets/material-symbols/movie.svg"),
-    ),
-    (
         IconName::X,
         include_bytes!("../../assets/material-symbols/close.svg"),
     ),

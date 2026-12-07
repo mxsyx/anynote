@@ -23,6 +23,39 @@ fn fixture() -> (tempfile::TempDir, WriteQueue, String) {
         .unwrap();
     (dir, queue, id)
 }
+
+#[test]
+fn retired_preferences_do_not_block_reading_or_updating_remaining_settings() {
+    let (dir, queue, id) = fixture();
+    drop(queue);
+    let db = Connection::open(dir.path().join(&id).join("notebook.sqlite")).unwrap();
+    let preferences = json!({
+        "heading": "目标", "goal": 7, "enabled": true,
+        "whiteboard": false, "html": true,
+        "video": true, "remote_embed": false
+    });
+    db.execute(
+        "INSERT INTO extension_data(extension_id,key,value_json) VALUES('anynote.builtin','notebook.preferences',?)",
+        [preferences.to_string()],
+    )
+    .unwrap();
+    drop(db);
+    let queue = WriteQueue::open(dir.path(), 2).unwrap();
+    with(&queue, &id, |book| {
+        let (_, preferences) = book.read().builtin_preferences()?;
+        assert_eq!(preferences.heading, "目标");
+        assert_eq!(preferences.goal, 7);
+        assert!(!preferences.whiteboard);
+        book.set_core_setting("anynote.whiteboard", "enabled", true)?;
+        let (_, preferences) = book.read().builtin_preferences()?;
+        assert!(preferences.whiteboard);
+        assert_eq!(preferences.goal, 7);
+        let stored = book.read().builtin_value("notebook.preferences")?.unwrap();
+        assert_eq!(stored.value().as_object().unwrap().len(), 5);
+        Ok(())
+    })
+    .unwrap();
+}
 fn with<T: Send + 'static>(
     q: &WriteQueue,
     id: &str,
@@ -515,7 +548,7 @@ fn frozen_unknown_state_and_current_assets_are_preserved() {
                 b.save_note(&n.id, n.revision, &NotePatch::default(), &[])?;
             }
         }
-        b.set_core_setting("anynote.video", "remoteEmbed", false)?;
+        b.set_core_setting("anynote.whiteboard", "enabled", true)?;
         Ok(())
     })
     .unwrap();

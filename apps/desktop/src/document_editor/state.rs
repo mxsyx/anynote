@@ -609,6 +609,14 @@ impl DocumentSession {
         }
     }
     pub fn command(&mut self, name: &str) -> Result<()> {
+        self.command_with_table_size(name, (3, 2))
+    }
+
+    pub fn insert_table(&mut self, rows: usize, columns: usize) -> Result<()> {
+        self.command_with_table_size("table", (rows, columns))
+    }
+
+    fn command_with_table_size(&mut self, name: &str, table_size: (usize, usize)) -> Result<()> {
         if self.composition.is_some() {
             return Err(anynote_core::tr!("document_editor.finish_the_current_input_first").into());
         }
@@ -753,7 +761,7 @@ impl DocumentSession {
                 structure.set_quote(quote_path, !leaf.quote, self.millis())
             }
             "table" => {
-                structure.insert_table(path, start..end, TextUnit::Utf8, (3, 2), self.millis())
+                structure.insert_table(path, start..end, TextUnit::Utf8, table_size, self.millis())
             }
             "row" | "column" | "deleteRow" | "deleteColumn" => {
                 if leaf.kind != NodeKind::Cell {

@@ -1,17 +1,10 @@
-import {
-  videoCard,
-  videoEmbed,
-  type VideoCard,
-} from "@anynote/protocol/video.js";
-
 /**
  * Media discovery for HTML import.
  *
  * It runs on the source DOM before extraction and cleaning so that every media
  * element is classified up front: images are resolved (known lazy-load
- * attributes, `srcset` sizing, `<picture>/<source>`), provider videos become
- * safe `core.video` blocks, directly downloadable audio/video and attachments
- * are localized, and anything that cannot be localized is reported instead of
+ * attributes, `srcset` sizing, `<picture>/<source>`), directly downloadable
+ * audio and attachments are localized, and unsupported embeds are reported instead of
  * being silently dropped by the sanitizer.
  */
 
@@ -60,20 +53,17 @@ const audioExtensions = new Set([
   "wav",
   "flac",
 ]);
-const videoExtensions = new Set(["mp4", "m4v", "webm", "ogv", "mov", "mkv"]);
 
 /** Block-level media discovered before cleaning. */
 export interface BlockMedia {
   element: Element;
-  kind: "video" | "audio" | "embed" | "unsupported";
+  kind: "audio" | "unsupported";
   /** Raw source attribute, used to match a user-authorized adjacent file. */
   raw: string;
   /** Resolved absolute source URL (raw value when it cannot be resolved). */
   source: string;
   /** Display name used for captions and reports. */
   name: string;
-  /** Safe video card for provider embeds. */
-  video?: VideoCard;
   /** Why a media item cannot be localized. */
   reason?: string;
 }
@@ -275,38 +265,6 @@ function mediaName(el: Element, fallback: string): string {
 }
 
 /**
- * Classify media as a safe provider video block or report it as unsupported.
- *
- * Only providers whose embed URL is rebuilt from a validated ID are accepted;
- * any other iframe/video (arbitrary host, `blob:`, DRM or login-gated) is
- * reported so it is never dropped silently.
- *
- * @param el Source element.
- * @param raw Raw source attribute.
- * @param url Resolved absolute URL.
- * @returns The classified media, or `null` when `url` is not an embed.
- */
-function classifyEmbed(
-  el: Element,
-  raw: string,
-  url: string,
-): { media: BlockMedia } | null {
-  if (isOpaqueUrl(url)) return null;
-  const card = videoCard(url);
-  if (!card || !videoEmbed(card)) return null;
-  return {
-    media: {
-      element: el,
-      kind: "embed",
-      raw,
-      source: url,
-      name: mediaName(el, "视频"),
-      video: card,
-    },
-  };
-}
-
-/**
  * Discover block-level media that the sanitizer would otherwise drop.
  *
  * @param root Subtree to scan.
@@ -342,54 +300,43 @@ export function discoverBlockMedia(
         kind: "unsupported",
         raw: "",
         source: "",
-        name: mediaName(el, tag === "audio" ? "音频" : "视频"),
+        name: mediaName(el, tag === "audio" ? "音频" : "嵌入内容"),
         reason: "缺少媒体地址",
       });
       continue;
     }
     const url = absoluteUrl(raw, base);
-    const embed = classifyEmbed(el, raw, url);
-    if (embed) {
-      found.push(embed.media);
-      continue;
-    }
-    if (tag === "iframe" || isOpaqueUrl(url)) {
+    if (tag !== "audio" || isOpaqueUrl(url)) {
       found.push({
         element: el,
         kind: "unsupported",
         raw,
         source: url,
-        name: mediaName(el, tag === "audio" ? "音频" : "视频"),
-        reason:
-          tag === "iframe"
-            ? "非受支持的视频提供方或需登录/DRM"
-            : "无法直接本地化",
+        name: mediaName(el, tag === "audio" ? "音频" : "嵌入内容"),
+        reason: tag !== "audio" ? "不支持的嵌入内容" : "无法直接本地化",
       });
       continue;
     }
-    const kind = tag === "audio" ? "audio" : "video",
-      type =
+    const type =
         el.getAttribute("type") ||
         el.querySelector("source")?.getAttribute("type") ||
         "",
       extension = fileExtension(url),
-      direct =
-        (kind === "audio" ? audioExtensions : videoExtensions).has(extension) ||
-        type.startsWith(kind + "/");
+      direct = audioExtensions.has(extension) || type.startsWith("audio/");
     if (!direct) {
       found.push({
         element: el,
         kind: "unsupported",
         raw,
         source: url,
-        name: mediaName(el, kind === "audio" ? "音频" : "视频"),
+        name: mediaName(el, "音频"),
         reason: "无法识别的媒体地址",
       });
       continue;
     }
     found.push({
       element: el,
-      kind,
+      kind: "audio",
       raw,
       source: url,
       name: mediaName(el, "媒体"),

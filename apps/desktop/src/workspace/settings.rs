@@ -734,11 +734,24 @@ impl SettingsView {
                         .map(|key| shortcuts::display(key.to_owned(), cx))
                         .collect::<Vec<_>>()
                         .join(" / ");
-                    Self::row(
-                        window,
-                        label,
-                        div().text_color(cx.theme().muted_foreground).child(keys),
-                    )
+                    div()
+                        .flex()
+                        .w_full()
+                        .min_h_9()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .px_2p5()
+                        .py_2()
+                        .text_sm()
+                        .child(div().flex_1().min_w_0().child(label))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .text_right()
+                                .text_color(cx.theme().muted_foreground)
+                                .child(keys),
+                        )
                 }))
                 .into_any_element(),
             Page::About => div()

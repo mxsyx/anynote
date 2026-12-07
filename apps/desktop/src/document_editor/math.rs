@@ -21,6 +21,18 @@ pub(super) struct MathState {
     task: Option<Task<()>>,
 }
 
+pub(super) struct FormulaEditor {
+    pub(super) input: Entity<TextareaState>,
+    range: Range<usize>,
+    generation: u64,
+    display: bool,
+    inserting: bool,
+    table: bool,
+    prefix: String,
+    newline: String,
+    error: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::typeset;
@@ -112,6 +124,7 @@ mod ui {
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             window.click(("math-formula", 0usize), cx);
+            window.render_frame(cx);
             assert!(window.try_find_by_label("LaTeX").is_some());
         })
         .unwrap();
@@ -140,6 +153,7 @@ mod ui {
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             window.click(("math-formula", 7usize), cx);
+            window.render_frame(cx);
             let point = window.find_by_label("LaTeX").bounds().center();
             window.pointer_down(point, MouseButton::Left, cx);
             window.pointer_up(point, MouseButton::Left, cx);
@@ -163,6 +177,7 @@ mod ui {
             window.press("secondary-z", cx);
             assert_eq!(editor.read(cx).source(), original);
             window.click(("math-formula", 7usize), cx);
+            window.render_frame(cx);
             window.press("escape", cx);
         })
         .unwrap();
@@ -469,94 +484,123 @@ impl DocumentEditor {
             state.set_value(existing.as_ref().map_or("", Formula::latex), window, cx);
             state
         });
-        self.slash = None;
-        let owner = cx.weak_entity();
-        let feedback = Rc::new(RefCell::new(None::<String>));
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let input = input.clone();
-            let owner = owner.clone();
-            let feedback = feedback.clone();
-            let range = range.clone();
-            let prefix = prefix.clone();
-            let inserting = existing.is_none();
-            let error = feedback.borrow().clone();
-            dialog
-                .title(anynote_core::tr!("document_editor.math.edit"))
-                .child(Textarea::new(&input).h_32().aria_label("LaTeX"))
-                .when_some(error, |dialog, error| {
-                    dialog.child(
-                        div()
-                            .id("math-error")
-                            .role(Role::Alert)
-                            .test_support()
-                            .text_color(cx.theme().danger)
-                            .child(error),
-                    )
-                })
-                .footer(
-                    DialogFooter::new()
-                        .child(
-                            DialogClose::new()
-                                .trigger(|b| b.label(anynote_core::tr!("shell.cancel"))),
-                        )
-                        .child(
-                            DialogAction::new().child(
-                                Button::new("apply-math")
-                                    .primary()
-                                    .label(anynote_core::tr!("shell.apply")),
-                            ),
-                        ),
+        let editor = FormulaEditor {
+            input,
+            range,
+            generation,
+            display,
+            inserting: existing.is_none(),
+            table,
+            prefix,
+            newline: newline.to_owned(),
+            error: None,
+        };
+        self.show_insertion_popup(insertion::InsertionPopup::Formula(editor), cx);
+    }
+
+    pub(super) fn render_formula_editor(
+        &self,
+        editor: &FormulaEditor,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        div()
+            .id("formula-editor")
+            .test_support()
+            .w_80()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(Textarea::new(&editor.input).h_32().aria_label("LaTeX"))
+            .when_some(editor.error.clone(), |view, error| {
+                view.child(
+                    div()
+                        .id("math-error")
+                        .role(Role::Alert)
+                        .test_support()
+                        .text_sm()
+                        .text_color(cx.theme().danger)
+                        .child(error),
                 )
-                .on_ok(move |_, window, cx| {
-                    let latex = input.read(cx).value().trim().to_owned();
-                    let result = if !display && latex.contains(['\r', '\n']) {
-                        Err(anynote_core::tr!("document_editor.math.single_line").to_owned())
-                    } else {
-                        typeset(&latex, display).map_err(|_| {
-                            anynote_core::tr!("document_editor.math.invalid").to_owned()
-                        })
-                    };
-                    let result = result.and_then(|graphic| {
-                        owner
-                            .update(cx, |this, cx| {
-                                if this.state.editor.document().generation() != generation {
-                                    return Err(anynote_core::tr!("document_editor.math.changed")
-                                        .to_owned());
-                                }
-                                let mut replacement = if display {
-                                    block_source(&latex, newline)
-                                } else {
-                                    inline_source(&latex)
-                                };
-                                if table && !display {
-                                    replacement = replacement.replace('|', "\\|");
-                                }
-                                if display && !prefix.is_empty() {
-                                    replacement =
-                                        replacement.replace(newline, &format!("{newline}{prefix}"));
-                                }
-                                if display && inserting {
-                                    replacement = format!(
-                                        "{newline}{newline}{replacement}{newline}{newline}"
-                                    );
-                                }
-                                this.math
-                                    .graphics
-                                    .insert((latex.clone(), display), Ok(graphic));
-                                let result = this.state.source_edit(range.clone(), &replacement);
-                                this.changed(result.clone(), window, cx);
-                                this.focus.focus(window, cx);
-                                result
-                            })
-                            .unwrap_or_else(|_| {
-                                Err(anynote_core::tr!("document_editor.math.changed").into())
-                            })
-                    });
-                    *feedback.borrow_mut() = result.as_ref().err().cloned();
-                    cx.refresh_windows();
-                    result.is_ok()
-                })
+            })
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("cancel-math")
+                            .label(anynote_core::tr!("shell.cancel"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.close_insertion_popup(window, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("apply-math")
+                            .primary()
+                            .label(anynote_core::tr!("shell.apply"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.apply_formula(window, cx)),
+                            ),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn apply_formula(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(insertion::InsertionPopup::Formula(editor)) = &self.insertion_popup else {
+            return;
+        };
+        if editor.input.update(cx, |input, cx| {
+            input.marked_text_range(window, cx).is_some()
+        }) {
+            return;
+        }
+        let latex = editor.input.read(cx).value().trim().to_owned();
+        let result = if self.state.editor.document().generation() != editor.generation {
+            Err(anynote_core::tr!("document_editor.math.changed").to_owned())
+        } else if !editor.display && latex.contains(['\r', '\n']) {
+            Err(anynote_core::tr!("document_editor.math.single_line").to_owned())
+        } else {
+            typeset(&latex, editor.display)
+                .map_err(|_| anynote_core::tr!("document_editor.math.invalid").to_owned())
+        };
+        let result = result.and_then(|graphic| {
+            let mut replacement = if editor.display {
+                block_source(&latex, &editor.newline)
+            } else {
+                inline_source(&latex)
+            };
+            if editor.table && !editor.display {
+                replacement = replacement.replace('|', "\\|");
+            }
+            if editor.display && !editor.prefix.is_empty() {
+                replacement = replacement.replace(
+                    &editor.newline,
+                    &format!("{}{}", editor.newline, editor.prefix),
+                );
+            }
+            if editor.display && editor.inserting {
+                let newline = &editor.newline;
+                replacement = format!("{newline}{newline}{replacement}{newline}{newline}");
+            }
+            self.math
+                .graphics
+                .insert((latex, editor.display), Ok(graphic));
+            self.state.source_edit(editor.range.clone(), &replacement)
         });
-        cx.notify();
+        match result {
+            Ok(()) => {
+                self.insertion_popup = None;
+                self.changed(Ok(()), window, cx);
+                self.focus.focus(window, cx);
+            }
+            Err(error) => {
+                if let Some(insertion::InsertionPopup::Formula(editor)) = &mut self.insertion_popup
+                {
+                    editor.error = Some(error);
+                }
+                cx.notify();
+            }
+        }
     }
 }

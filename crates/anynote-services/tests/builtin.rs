@@ -12,12 +12,4 @@ async fn cancelled_public_network_businesses_keep_cancelled_error() {
             .code(),
         ErrorCode::Cancelled
     );
-    let card = anynote_core::video::VideoCard::parse("https://example.com/").unwrap();
-    assert_eq!(
-        anynote_services::video::fetch(&card, &cancel)
-            .await
-            .unwrap_err()
-            .code(),
-        ErrorCode::Cancelled
-    );
 }

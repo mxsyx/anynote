@@ -441,15 +441,6 @@ fn export_nodes(
                         escape(data["alt"].as_str().unwrap_or("")),
                         link(path, &exported[data["resourceId"].as_str().unwrap()])
                     ));
-                } else if kind == "core.video" && version == "1" && data["url"].is_string() {
-                    body.push_str(&format!(
-                        "[{}]({})\n",
-                        data["title"]
-                            .as_str()
-                            .unwrap_or(anynote_core::tr!("open_export.video_link"))
-                            .replace(['[', ']', '\\'], ""),
-                        data["url"].as_str().unwrap()
-                    ));
                 } else if kind == "core.whiteboard" && version == "1" {
                     let mut parts = Vec::new();
                     for (key, label, marker) in [

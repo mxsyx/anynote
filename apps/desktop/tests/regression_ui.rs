@@ -1,16 +1,13 @@
 #![cfg(feature = "ui-tests")]
 use anynote_core::{backend::*, document_session::*, image::*};
 use anynote_desktop::{
-    backend_session::BackendSession,
-    document_editor::{self, DocumentEditor, RunCommand},
+    document_editor::{self, DocumentEditor},
     image::ImagePreview,
 };
 use core::prelude::v1::test;
-use gpui_kit::{
-    test::{TestQueryExt, TestWindowExt},
-    *,
-};
+use gpui_kit::{test::TestWindowExt, *};
 use uuid::Uuid;
+#[allow(dead_code)]
 #[path = "support/media_ui.rs"]
 mod support;
 
@@ -129,78 +126,6 @@ fn hundred_document_image_cycles_release_entities(cx: &mut TestAppContext) {
             "image retained at cycle {cycle}"
         );
         cx.update(|cx| assert!(cx.windows().is_empty(), "window retained at cycle {cycle}"));
-    }
-    assert!(matches!(
-        support::reply(&backend.client, Command::Ping),
-        Reply::Pong
-    ));
-}
-
-#[gpui_kit::test]
-fn hundred_video_card_cycles_release_entities(cx: &mut TestAppContext) {
-    cx.background_executor.allow_parking();
-    let backend = support::Backend::new();
-    cx.update(|cx| {
-        gpui_kit::init(cx);
-        document_editor::install_actions(cx);
-        BackendSession::install(backend.client.clone(), cx);
-    });
-    for cycle in 0..100 {
-        let Reply::Document(snapshot) = support::reply(&backend.client, Command::CreateDocument)
-        else {
-            panic!()
-        };
-        let (window, editor) = cx.update(|cx| {
-            gpui_kit::open_window(window_options(), cx, |w, cx| {
-                cx.new(|cx| DocumentEditor::from_snapshot(snapshot.clone(), w, cx))
-            })
-            .unwrap()
-        });
-        cx.update_window(window, |_, w, cx| {
-            w.render_frame(cx);
-            editor.focus_handle(cx).focus(w, cx);
-            w.dispatch_action(Box::new(RunCommand::new("video")), cx);
-        })
-        .unwrap();
-        support::spin(cx, window, |w, _| w.try_find_by_label("视频地址").is_some());
-        cx.update_window(window, |_, w, cx| {
-            support::click_label(w, "视频地址", cx);
-            w.input("https://vimeo.com/12345678", cx);
-            w.click("insert-video-confirm", cx);
-        })
-        .unwrap();
-        support::spin(cx, window, |w, _| w.try_find_by_label("播放视频").is_some());
-        support::spin(cx, window, |_, cx| {
-            matches!(
-                support::reply(&backend.client, Command::OpenDocument { id: snapshot.id().clone() }),
-                Reply::Document(saved) if saved.content().body() == editor.read(cx).source()
-            )
-        });
-        cx.update_window(window, |_, w, cx| {
-            assert!(editor.read(cx).source().contains("core.video"));
-            support::click_label(w, "播放视频", cx);
-        })
-        .unwrap();
-        if cycle % 2 == 0 {
-            support::spin(cx, window, |w, _| {
-                w.try_find_by_label("播放视频")
-                    .is_some_and(|button| button.disabled() != Some(true))
-            });
-        }
-        cx.update_window(window, |_, w, cx| {
-            w.render_frame(cx);
-            assert!(w.try_find("video-player").is_none());
-            w.remove_window();
-        })
-        .unwrap();
-        let weak = editor.downgrade();
-        drop(editor);
-        cx.run_until_parked();
-        assert!(
-            weak.upgrade().is_none(),
-            "video card retained at cycle {cycle}"
-        );
-        cx.update(|cx| assert!(cx.windows().is_empty()));
     }
     assert!(matches!(
         support::reply(&backend.client, Command::Ping),

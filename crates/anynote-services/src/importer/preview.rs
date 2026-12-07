@@ -309,13 +309,7 @@ impl ImportService {
                     .selected_sources
                     .as_ref()
                     .is_none_or(|s| s.contains(&item.source));
-                let replacement = if item.kind == MediaKind::Embed {
-                    format!(
-                        ":::anynote{{type=\"core.video\" version=\"1\" id=\"{}\"}}\n{}\n:::",
-                        uuid::Uuid::new_v4(),
-                        serde_json::to_string_pretty(&item.extra.remove("video").unwrap())?
-                    )
-                } else if item.kind == MediaKind::Unsupported
+                let replacement = if item.kind == MediaKind::Unsupported
                     || !selected
                     || (item.kind == MediaKind::Attachment
                         && directory.is_none()

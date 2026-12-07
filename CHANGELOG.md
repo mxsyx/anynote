@@ -10,7 +10,7 @@ Initial preview release with local-first desktop notes, browser capture, and sel
 - Manage multiple notebooks and folders, move and copy notes, restore items from the trash, and search Markdown notes.
 - Edit Markdown with headings, lists, task lists, blockquotes, code blocks, tables, images, collapsible blocks, and callouts, with a formatting toolbar and find and replace.
 - Write inline and block LaTeX formulas with local rendering, source editing, undo, and redo. Expressions that cannot be rendered retain their source.
-- Use built-in whiteboard and video features, and preview PDFs.
+- Use the built-in whiteboard and preview PDFs.
 - Store notebooks and attachments locally, preserving content revisions, trash, and annotations.
 
 ### Import, Export, and Capture

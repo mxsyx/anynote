@@ -957,7 +957,7 @@ fn formatting_breaks_typing_history() {
 mod ui {
     use super::*;
     use core::prelude::v1::test;
-    use gpui_kit::test::TestWindowExt;
+    use gpui_kit::test::{TestEventExt, TestWindowExt};
     fn primary(mac: &'static str) -> &'static str {
         if cfg!(target_os = "macos") {
             return mac;
@@ -989,6 +989,80 @@ mod ui {
             .unwrap()
         })
     }
+    #[gpui_kit::test]
+    fn insert_table_picker_replaces_slash_and_undo_restores_it(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "");
+        cx.update_window(handle, |_, window, cx| {
+            window.input("/table", cx);
+            window.press("enter", cx);
+            window.render_frame(cx);
+            assert!(window.try_find("table-picker").is_some());
+            let target = window.find("table-cell-4-5").bounds().center();
+            window.pointer_move(target, None, cx);
+            assert_eq!(window.find("table-picker").label(), Some("表格 5 × 4"));
+            window.click("table-cell-4-5", cx);
+            let view = editor.read(cx);
+            assert_eq!(
+                view.state
+                    .projection
+                    .leaves
+                    .iter()
+                    .filter(|leaf| leaf.kind == NodeKind::Cell)
+                    .count(),
+                20
+            );
+            assert_eq!(
+                view.state
+                    .projection
+                    .rows
+                    .iter()
+                    .filter(|row| row.table.is_some())
+                    .count(),
+                4
+            );
+            assert!(!view.source().contains("/table"));
+            assert!(view.focus.is_focused(window));
+            window.press(primary("cmd-z"), cx);
+            assert_eq!(editor.read(cx).text(), "/table");
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn insert_table_picker_keyboard_and_cancel_preserve_source(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "");
+        cx.update_window(handle, |_, window, cx| {
+            window.input("/table", cx);
+            window.press("enter", cx);
+            window.render_frame(cx);
+            window.press("escape", cx);
+            assert_eq!(editor.read(cx).text(), "/table");
+            assert!(editor.read(cx).focus.is_focused(window));
+            window.dispatch_action(Box::new(RunCommand::new("table")), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("table-picker").is_some());
+            window.press("left", cx);
+            window.press("up", cx);
+            window.press("enter", cx);
+            assert_eq!(
+                editor
+                    .read(cx)
+                    .state
+                    .projection
+                    .leaves
+                    .iter()
+                    .filter(|leaf| leaf.kind == NodeKind::Cell)
+                    .count(),
+                4
+            );
+        })
+        .unwrap();
+    }
+
     #[gpui_kit::test]
     fn whiteboard_click_selects_and_backspace_below_deletes(cx: &mut TestAppContext) {
         let board = anynote_core::board::empty(uuid::Uuid::new_v4());
@@ -2944,6 +3018,8 @@ mod ui {
             window.press("enter", cx);
             window.input("/table", cx);
             window.press("enter", cx);
+            window.render_frame(cx);
+            window.click("table-cell-3-2", cx);
             window.click("row", cx);
             assert!(editor.read(cx).source().contains("[x]"));
             assert_eq!(

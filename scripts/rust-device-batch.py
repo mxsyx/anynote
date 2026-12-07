@@ -102,7 +102,7 @@ def main():
             ("platform", ["-p", "anynote-desktop", "--test", "platform"]),
             ("sqlite", ["-p", "anynote-storage", "--test", "sqlite_build", "--test", "writes"]),
             ("backup", ["-p", "anynote-services", "--test", "local_backup"]),
-            ("prototypes", ["-p", "anynote-desktop", "--features", "ui-tests", "--test", "ui", "--test", "pdf_webview", "--test", "video_ui"]),
+            ("prototypes", ["-p", "anynote-desktop", "--features", "ui-tests", "--test", "ui", "--test", "pdf_webview"]),
         ]
         for name, options in stages:
             run(name, cargo + options + ["--", "--test-threads=1"], tests=True)

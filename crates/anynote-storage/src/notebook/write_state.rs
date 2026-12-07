@@ -76,9 +76,7 @@ impl WritableNotebook {
         let (revision, mut preferences) = self.view.builtin_preferences()?;
         match (namespace, key) {
             ("anynote.whiteboard", "enabled") => preferences.whiteboard = enabled,
-            ("anynote.video", "enabled") => preferences.video = enabled,
             ("anynote.html-import", "enabled") => preferences.html = enabled,
-            ("anynote.video", "remoteEmbed") => preferences.remote_embed = enabled,
             _ => return Err(ReadError::invalid_input("未知内置配置")),
         }
         self.set_builtin_preferences(revision, &preferences)?;
