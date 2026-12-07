@@ -317,6 +317,7 @@ impl Workspace {
                 if this.generation != generation {
                     return;
                 }
+                this.note_task = None;
                 this.busy = false;
                 if !ready {
                     this.status = anynote_core::tr!(

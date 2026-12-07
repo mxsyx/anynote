@@ -215,6 +215,22 @@ impl Backend {
             job.sync_task(task.clone());
         }
         self.persist_management()?;
+        // A failed or cancelled multi-notebook sync can still have committed local changes.
+        if self.management_jobs.iter().any(|job| {
+            job.task().id() == id
+                && matches!(
+                    job.operation(),
+                    Some(
+                        Operation::SyncCloudAll { .. }
+                            | Operation::ResolveSync { .. }
+                            | Operation::ConsumeCaptures { .. }
+                            | Operation::AttachRestored { .. }
+                    )
+                )
+        }) {
+            self.send(ServerMessage::WorkspaceChanged { epoch: self.epoch })
+                .await?;
+        }
         self.publish(task).await
     }
     pub(super) fn cancel_management(&mut self, id: Uuid) -> ServiceResult<Option<TaskRecord>> {

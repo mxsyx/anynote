@@ -9,6 +9,7 @@ mod render;
 mod search;
 mod settings;
 pub(crate) mod shortcuts;
+mod sync;
 mod theme;
 mod trash;
 mod tree_edit;
@@ -163,6 +164,8 @@ pub struct Workspace {
     editor: Option<Entity<DocumentEditor>>,
     editor_subscription: Option<Subscription>,
     note_task: Option<Task<()>>,
+    backend_epoch: Option<Uuid>,
+    workspace_changes: Option<Task<()>>,
     reader: Entity<TextViewState>,
     pending_anchor: Option<String>,
     pending_position: Option<ReadingPosition>,
@@ -249,6 +252,8 @@ impl Workspace {
             editor: None,
             editor_subscription: None,
             note_task: None,
+            backend_epoch: None,
+            workspace_changes: None,
             reading_extensions: reading::extensions(),
             reader: cx.new(|cx| TextViewState::markdown("", cx)),
             pending_anchor: None,
@@ -338,6 +343,12 @@ impl Workspace {
                     this.refresh(window, cx);
                 }
             }));
+        this.subscriptions.push(
+            cx.observe_global_in::<BackendSession>(window, |this, window, cx| {
+                this.watch_workspace_changes(window, cx)
+            }),
+        );
+        this.watch_workspace_changes(window, cx);
         let weak = cx.weak_entity();
         window.on_window_should_close(cx, move |window, cx| {
             weak.update(cx, |this, cx| this.close_window(window, cx))

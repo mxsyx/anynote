@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub const PROTOCOL_VERSION: u32 = 6;
+pub const PROTOCOL_VERSION: u32 = 7;
 // A storage body allows two million UTF-16 units; JSON escapes can use six bytes each.
 pub const MAX_CONTROL_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_CHUNK_BYTES: usize = 256 * 1024;
@@ -372,6 +372,9 @@ pub enum ServerMessage {
     TaskEvent {
         epoch: Uuid,
         task: TaskRecord,
+    },
+    WorkspaceChanged {
+        epoch: Uuid,
     },
     ProtocolError {
         error: ServiceError,

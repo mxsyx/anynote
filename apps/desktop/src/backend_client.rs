@@ -32,6 +32,7 @@ struct Shared {
     epoch: Uuid,
     requests: Mutex<Requests>,
     outgoing: async_channel::Sender<Frame>,
+    workspace_changes: (async_channel::Sender<()>, async_channel::Receiver<()>),
     disconnected: AtomicBool,
     exited: AtomicBool,
 }
@@ -96,6 +97,7 @@ fn cancel_wait(shared: &Shared, requests: &mut Requests, id: u64) {
 fn disconnect(shared: &Shared) {
     shared.disconnected.store(true, Ordering::Release);
     shared.outgoing.close();
+    shared.workspace_changes.0.close();
     for (_, request) in shared.requests.lock().unwrap().pending.drain() {
         let _ = request
             .reply
@@ -172,6 +174,11 @@ fn accept(shared: &Shared, frame: Frame) -> ServiceResult<()> {
                         })
                     };
                     let _ = pending.reply.try_send(response);
+                }
+            }
+            ServerMessage::WorkspaceChanged { epoch } => {
+                if epoch == shared.epoch {
+                    let _ = shared.workspace_changes.0.try_send(());
                 }
             }
             ServerMessage::TaskEvent { epoch, task } => {
@@ -289,6 +296,7 @@ impl BackendClient {
                 tasks: HashMap::new(),
             }),
             outgoing,
+            workspace_changes: async_channel::bounded(1),
             disconnected: AtomicBool::new(false),
             exited: AtomicBool::new(false),
         });
@@ -370,6 +378,9 @@ impl BackendClient {
             .values()
             .cloned()
             .collect()
+    }
+    pub(crate) fn workspace_changes(&self) -> async_channel::Receiver<()> {
+        self.owner.shared.workspace_changes.1.clone()
     }
     pub fn submit(&self, command: Command, timeout: Duration) -> ServiceResult<RequestHandle> {
         let shared = &self.owner.shared;
@@ -457,6 +468,7 @@ mod tests {
                 tasks: HashMap::new(),
             }),
             outgoing,
+            workspace_changes: async_channel::bounded(1),
             disconnected: AtomicBool::new(false),
             exited: AtomicBool::new(false),
         };
@@ -512,5 +524,28 @@ mod tests {
             receiver.try_recv().unwrap().unwrap(),
             Response::Reply(Reply::Pong)
         ));
+        accept(
+            &shared,
+            Frame::control(&ServerMessage::WorkspaceChanged {
+                epoch: Uuid::new_v4(),
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(shared.workspace_changes.1.try_recv().is_err());
+        for _ in 0..3 {
+            accept(
+                &shared,
+                Frame::control(&ServerMessage::WorkspaceChanged {
+                    epoch: shared.epoch,
+                })
+                .unwrap(),
+            )
+            .unwrap();
+        }
+        assert_eq!(shared.workspace_changes.1.try_recv(), Ok(()));
+        assert!(shared.workspace_changes.1.try_recv().is_err());
+        disconnect(&shared);
+        assert!(shared.workspace_changes.1.is_closed());
     }
 }
