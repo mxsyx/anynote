@@ -2,18 +2,18 @@ use interprocess::local_socket::GenericFilePath;
 use interprocess::local_socket::{ListenerOptions, Name, Stream, prelude::*};
 use std::{
     fs::{self, File, OpenOptions},
-    io,
-    path::Path,
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 pub enum Instance {
-    Primary(InstanceGuard, async_channel::Receiver<()>),
+    Primary(InstanceGuard, async_channel::Receiver<Vec<PathBuf>>),
     Activated,
 }
 
@@ -32,6 +32,43 @@ fn socket_name(directory: &Path) -> io::Result<Name<'static>> {
 }
 
 pub fn acquire(directory: &Path) -> io::Result<Instance> {
+    acquire_with_files(directory, &[])
+}
+
+const MAX_OPEN_BYTES: usize = 64 * 1024;
+
+fn read_activation(stream: &mut Stream, bytes: &mut [u8], stopping: &AtomicBool) -> io::Result<()> {
+    stream.set_nonblocking(true)?;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut offset = 0;
+    while offset < bytes.len() {
+        if stopping.load(Ordering::Acquire) || Instant::now() >= deadline {
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "activation timed out",
+            ));
+        }
+        match stream.read(&mut bytes[offset..]) {
+            Ok(0) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
+            Ok(count) => offset += count,
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(10))
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+pub fn acquire_with_files(directory: &Path, files: &[PathBuf]) -> io::Result<Instance> {
+    let message = serde_json::to_vec(files)?;
+    if message.len() > MAX_OPEN_BYTES || files.len() > 128 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "too many files to open",
+        ));
+    }
     fs::create_dir_all(directory)?;
     #[cfg(unix)]
     {
@@ -51,7 +88,17 @@ pub fn acquire(directory: &Path) -> io::Result<Instance> {
         Err(std::fs::TryLockError::WouldBlock) => {
             // The owner may still be between acquiring its lock and binding its socket.
             for _ in 0..50 {
-                if Stream::connect(name.clone()).is_ok() {
+                if let Ok(mut stream) = Stream::connect(name.clone()) {
+                    stream.write_all(&(message.len() as u32).to_be_bytes())?;
+                    stream.write_all(&message)?;
+                    let mut acknowledgement = [0];
+                    read_activation(&mut stream, &mut acknowledgement, &AtomicBool::new(false))?;
+                    if acknowledgement != [1] {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            "activation rejected",
+                        ));
+                    }
                     return Ok(Instance::Activated);
                 }
                 thread::sleep(Duration::from_millis(20));
@@ -71,7 +118,7 @@ pub fn acquire(directory: &Path) -> io::Result<Instance> {
         Err(error) => return Err(error),
     }
     let listener = ListenerOptions::new().name(name.clone()).create_sync()?;
-    let (sender, receiver) = async_channel::bounded(1);
+    let (sender, receiver) = async_channel::bounded(32);
     let stopping = Arc::new(AtomicBool::new(false));
     let worker_stopping = stopping.clone();
     let worker = thread::Builder::new()
@@ -81,8 +128,32 @@ pub fn acquire(directory: &Path) -> io::Result<Instance> {
                 if worker_stopping.load(Ordering::Acquire) || connection.is_err() {
                     break;
                 }
-                // Connection alone means activate: no peer-controlled allocation or blocking read.
-                let _ = sender.try_send(());
+                let mut stream = connection.unwrap();
+                let mut header = [0; 4];
+                if read_activation(&mut stream, &mut header, &worker_stopping).is_err() {
+                    continue;
+                }
+                let length = u32::from_be_bytes(header) as usize;
+                if length > MAX_OPEN_BYTES {
+                    continue;
+                }
+                let mut bytes = vec![0; length];
+                if read_activation(&mut stream, &mut bytes, &worker_stopping).is_err() {
+                    continue;
+                }
+                let Ok(files) = serde_json::from_slice::<Vec<PathBuf>>(&bytes) else {
+                    continue;
+                };
+                if files.len() > 128
+                    || files.iter().any(|path| {
+                        !path.is_absolute() || crate::file_open::capture_path(path).is_err()
+                    })
+                {
+                    continue;
+                }
+                if sender.try_send(files).is_ok() {
+                    let _ = stream.write_all(&[1]);
+                }
             }
         })?;
     Ok(Instance::Primary(

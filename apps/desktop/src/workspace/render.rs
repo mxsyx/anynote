@@ -553,6 +553,24 @@ impl Workspace {
                             ),
                     )
                     .child(
+                        Button::new("workspace-import")
+                            .small()
+                            .size_8()
+                            .p_0()
+                            .ghost()
+                            .child(Icon::new(IconName::Import).size(rems(14. / 16.)))
+                            .accessibility_label(anynote_core::tr!("workspace.import.menu"))
+                            .tooltip_with_action(
+                                anynote_core::tr!("workspace.import.menu"),
+                                &ImportFiles,
+                                None,
+                            )
+                            .disabled(self.busy || self.book.is_none())
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.pick(false, window, cx)),
+                            ),
+                    )
+                    .child(
                         Button::new("workspace-new-note")
                             .focus_ring(false)
                             .small()
@@ -794,18 +812,24 @@ impl Workspace {
                                         return view.into_any_element();
                                     }
                                     view.context_menu(move |menu, _, cx| {
-                                        let _ = owner_menu.update(cx, |this, cx| {
-                                            if let Some(ix) = this.tree.read(cx).index_of(&menu_key)
-                                            {
-                                                this.tree.update(cx, |tree, cx| {
-                                                    tree.set_selected_index(Some(ix), cx)
-                                                });
-                                            }
-                                        });
+                                        let (busy, exporting) = owner_menu
+                                            .update(cx, |this, cx| {
+                                                if let Some(ix) =
+                                                    this.tree.read(cx).index_of(&menu_key)
+                                                {
+                                                    this.tree.update(cx, |tree, cx| {
+                                                        tree.set_selected_index(Some(ix), cx)
+                                                    });
+                                                }
+                                                (this.busy, this.exporting)
+                                            })
+                                            .unwrap_or((true, true));
                                         Self::node_menu(
                                             menu,
                                             Some(menu_node.clone()),
                                             owner_menu.clone(),
+                                            busy,
+                                            exporting,
                                         )
                                     })
                                     .into_any_element()
@@ -822,6 +846,8 @@ impl Workspace {
         mut menu: PopupMenu,
         selected: Option<Entry>,
         owner: WeakEntity<Self>,
+        busy: bool,
+        exporting: bool,
     ) -> PopupMenu {
         if let Some(node) = &selected {
             if node.folder && !node.deleted {
@@ -833,6 +859,31 @@ impl Workspace {
                         .on_click(move |_, window, cx| {
                             let _ = owner_create.update(cx, |this, cx| {
                                 this.begin_create(Some(parent), false, window, cx)
+                            });
+                        }),
+                );
+                let owner_import = owner.clone();
+                let folder = node.id.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(anynote_core::tr!("workspace.import.menu"))
+                        .disabled(busy)
+                        .action(Box::new(ImportFiles))
+                        .on_click(move |_, window, cx| {
+                            let _ = owner_import.update(cx, |this, cx| {
+                                this.import_into(folder.clone(), window, cx);
+                            });
+                        }),
+                );
+            }
+            if !node.folder && !node.deleted && node.kind == "markdown" {
+                let owner_export = owner.clone();
+                let node = node.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(anynote_core::tr!("workspace.export.menu"))
+                        .disabled(busy || exporting)
+                        .on_click(move |_, window, cx| {
+                            let _ = owner_export.update(cx, |this, cx| {
+                                this.export_note(node.clone(), window, cx);
                             });
                         }),
                 );

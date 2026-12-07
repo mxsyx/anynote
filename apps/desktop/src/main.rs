@@ -28,6 +28,7 @@ fn state_directory() -> Result<PathBuf, Box<dyn std::error::Error>> {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
     let mut probe = Probe::default();
+    let mut files = Vec::new();
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--release-check") => {
@@ -133,11 +134,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .ok_or("--probe-window requires an output path")?,
                 ))?;
             }
+            Some("--") => {
+                for path in args.by_ref() {
+                    files.push(anynote_desktop::file_open::capture_path(
+                        std::path::Path::new(&path),
+                    )?);
+                }
+            }
+            _ if !arg.to_string_lossy().starts_with('-') => {
+                files.push(anynote_desktop::file_open::capture_path(
+                    std::path::Path::new(&arg),
+                )?);
+            }
             _ => return Err(format!("unknown argument: {}", arg.to_string_lossy()).into()),
         }
     }
     let directory = state_directory()?;
-    let Instance::Primary(_instance, activations) = instance::acquire(&directory)? else {
+    let Instance::Primary(_instance, activations) =
+        instance::acquire_with_files(&directory, &files)?
+    else {
         return Ok(());
     };
     let backend =
@@ -154,6 +169,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     application.on_reopen(move |cx| {
         if let Err(error) = shell::open_or_activate(cx, reopen_probe.clone()) {
             eprintln!("reopen window: {error}");
+        }
+    });
+    let (open_sender, open_requests) = async_channel::unbounded();
+    application.on_open_urls(move |urls| {
+        let files = urls
+            .iter()
+            .filter_map(|url| anynote_desktop::file_open::capture_url(url))
+            .collect::<Vec<_>>();
+        if !files.is_empty() {
+            let _ = open_sender.try_send(files);
         }
     });
     application.run(move |cx| {
@@ -175,13 +200,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             cx.quit();
             return;
         }
+        anynote_desktop::workspace::import_files(files, cx);
         cx.spawn(async move |cx| {
-            while activations.recv().await.is_ok() {
+            while let Ok(files) = open_requests.recv().await {
+                cx.update(|cx| {
+                    if let Err(error) = anynote_desktop::file_open::open(files, cx) {
+                        eprintln!("open capture: {error}");
+                    }
+                });
+            }
+        })
+        .detach();
+        cx.spawn(async move |cx| {
+            while let Ok(files) = activations.recv().await {
                 let probe = probe.clone();
                 cx.update(|cx| {
                     if let Err(error) = shell::open_or_activate(cx, probe) {
                         eprintln!("activate window: {error}");
                     }
+                    anynote_desktop::workspace::import_files(files, cx);
                 });
             }
         })

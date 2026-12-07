@@ -91,3 +91,53 @@ fn binary_process_probe_does_not_initialize_window_system() {
     assert_eq!(report["child_process"], "passed");
     assert_eq!(report["window"], "not_tested");
 }
+
+#[test]
+fn file_arguments_reach_running_instance_without_starting_another_window() {
+    let directory = directory();
+    let Instance::Primary(guard, activations) = instance::acquire(&directory).unwrap() else {
+        panic!("expected owner");
+    };
+    let files = [
+        directory.join("网页 100% #1.anyclip"),
+        directory.join("第二篇.ANYCLIP"),
+    ];
+    let result = Command::new(env!("CARGO_BIN_EXE_anynote-desktop"))
+        .arg("--")
+        .args(&files)
+        .env("ANYNOTE_RUST_STATE_DIR", &directory)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(activations.recv_blocking().unwrap(), files);
+    let rejected = Command::new(env!("CARGO_BIN_EXE_anynote-desktop"))
+        .arg(directory.join("wrong.txt"))
+        .env("ANYNOTE_RUST_STATE_DIR", &directory)
+        .output()
+        .unwrap();
+    assert!(!rejected.status.success());
+    assert!(activations.try_recv().is_err());
+    drop(guard);
+    std::fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn incomplete_file_activation_does_not_block_shutdown() {
+    use interprocess::local_socket::{GenericFilePath, Stream, prelude::*};
+    let directory = directory();
+    let Instance::Primary(guard, _) = instance::acquire(&directory).unwrap() else {
+        panic!()
+    };
+    let socket = directory.join("desktop.instance.sock");
+    let stream = Stream::connect(socket.to_fs_name::<GenericFilePath>().unwrap()).unwrap();
+    std::thread::sleep(Duration::from_millis(30));
+    let start = Instant::now();
+    drop(guard);
+    assert!(start.elapsed() < Duration::from_secs(1));
+    drop(stream);
+    std::fs::remove_dir_all(directory).unwrap();
+}

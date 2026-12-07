@@ -113,6 +113,28 @@ def prepare_output(output):
     return out
 
 
+def mac_info(version, executable):
+    return {'CFBundleIdentifier': n.CONFIG['app_id'], 'CFBundleName': 'Anynote',
+            'CFBundleDisplayName': 'Anynote', 'CFBundleExecutable': executable,
+            'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'anynote.icns',
+            'CFBundleShortVersionString': version,
+            'CFBundleVersion': version.split('-')[0], 'NSHighResolutionCapable': True,
+            'LSMinimumSystemVersion': '12.0', 'NSPrincipalClass': 'NSApplication',
+            'CFBundleDocumentTypes': [{
+                'CFBundleTypeName': 'Anynote capture', 'CFBundleTypeRole': 'Viewer',
+                'LSHandlerRank': 'Owner', 'LSItemContentTypes': ['app.anynote.anyclip'],
+                'CFBundleTypeIconFile': 'anynote.icns',
+            }],
+            'UTExportedTypeDeclarations': [{
+                'UTTypeIdentifier': 'app.anynote.anyclip', 'UTTypeDescription': 'Anynote capture',
+                'UTTypeConformsTo': ['public.data', 'public.content'],
+                'UTTypeTagSpecification': {
+                    'public.filename-extension': ['anyclip'],
+                    'public.mime-type': 'application/vnd.anynote.anyclip',
+                },
+            }]}
+
+
 def build(args):
     source_identity = n.source_identity()
     notarizations = []
@@ -148,12 +170,7 @@ def build(args):
     shutil.copyfile(n.ROOT / 'apps/desktop/native/release.json', resources / 'release-policy.json')
     if host == 'macos':
         shutil.copyfile(n.ROOT / 'apps/desktop/assets/branding/anynote.icns', resources / 'anynote.icns')
-        info = {'CFBundleIdentifier': n.CONFIG['app_id'], 'CFBundleName': 'Anynote',
-                'CFBundleDisplayName': 'Anynote', 'CFBundleExecutable': binary.name,
-                'CFBundlePackageType': 'APPL', 'CFBundleIconFile': 'anynote.icns',
-                'CFBundleShortVersionString': version,
-                'CFBundleVersion': version.split('-')[0], 'NSHighResolutionCapable': True,
-                'LSMinimumSystemVersion': '12.0', 'NSPrincipalClass': 'NSApplication'}
+        info = mac_info(version, binary.name)
         (payload / 'Contents/Info.plist').write_bytes(plistlib.dumps(info))
         if args.sign:
             n.sign(payload, target)

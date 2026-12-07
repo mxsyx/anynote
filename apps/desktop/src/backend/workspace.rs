@@ -145,21 +145,27 @@ impl Backend {
                                     })
                                 }
                                 C::ExportMarkdown { id, path } => {
-                                    let ticket = queue.submit(move |catalog| {
-                                        let reader = catalog.notebook(&id.notebook().to_string())?.read();
-                                        Ok(anynote_services::open_export::export_note_markdown(
-                                            &reader,
-                                            &id.note().to_string(),
-                                            &path,
-                                            &Default::default(),
-                                        ))
-                                    }).map_err(storage)?;
+                                    let ticket = queue
+                                        .submit(move |catalog| {
+                                            let reader = catalog
+                                                .notebook(&id.notebook().to_string())?
+                                                .read();
+                                            Ok(anynote_services::open_export::export_note_markdown(
+                                                reader,
+                                                &id.note().to_string(),
+                                                &path,
+                                                &Default::default(),
+                                            ))
+                                        })
+                                        .map_err(storage)?;
                                     tokio::task::spawn_blocking(move || ticket.wait())
                                         .await
                                         .map_err(|_| ServiceError::new(ErrorCode::Storage))?
                                         .map_err(storage)?
                                         .map_err(|error| match error {
-                                            anynote_services::archive::ArchiveError::Storage(error) => storage(error),
+                                            anynote_services::archive::ArchiveError::Storage(
+                                                error,
+                                            ) => storage(error),
                                             _ => ServiceError::new(ErrorCode::Storage),
                                         })?;
                                     Ok(R::Done)
@@ -200,10 +206,13 @@ impl Backend {
                                                 )
                                                 .await
                                                 .map_err(fail)?;
-                                            importer
+                                            let node = importer
                                                 .commit(&queue, &target, &preview.id, &cancel)
                                                 .map_err(fail)?;
-                                            Ok(R::Done)
+                                            Ok(R::Node(
+                                                anynote_services::workspace::entry(book, node.node)
+                                                    .map_err(storage)?,
+                                            ))
                                         })
                                     })
                                     .await

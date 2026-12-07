@@ -1,5 +1,6 @@
 //! Native workspace. The view owns navigation; services own all notebook changes.
 mod commands;
+mod import;
 mod inspector;
 mod navigation;
 mod notebook_dialog;
@@ -134,6 +135,13 @@ pub fn install_actions(cx: &mut App) {
     ]);
 }
 
+pub fn import_files(paths: Vec<std::path::PathBuf>, cx: &mut App) {
+    in_workspace(cx, move |this, window, cx| {
+        this.pending_imports.extend(paths);
+        this.import_pending(window, cx);
+    });
+}
+
 pub struct Workspace {
     focus: FocusHandle,
     notebook_focus: FocusHandle,
@@ -174,6 +182,8 @@ pub struct Workspace {
     search_task: Option<Task<()>>,
     generation: u64,
     busy: bool,
+    exporting: bool,
+    pending_imports: Vec<std::path::PathBuf>,
     status: String,
     preferences: Preferences,
     preferences_loaded: bool,
@@ -258,6 +268,8 @@ impl Workspace {
             search_task: None,
             generation: 0,
             busy: false,
+            exporting: false,
+            pending_imports: Vec::new(),
             status: String::new(),
             preferences: Default::default(),
             preferences_loaded: false,
@@ -457,6 +469,7 @@ impl Workspace {
                             this.preferences.active_book = selected;
                             this.persist_preferences(window, cx);
                         }
+                        this.import_pending(window, cx);
                     }
                     Err(error) => {
                         this.status = anynote_core::tr!(

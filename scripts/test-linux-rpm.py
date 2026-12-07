@@ -38,6 +38,7 @@ class RpmTests(unittest.TestCase):
                 files = n.run(['rpm', '-qpl', package], capture_output=True, text=True).stdout.splitlines()
                 for path in ('/usr/bin/anynote-desktop', '/usr/lib/anynote/anynote-desktop',
                              '/usr/lib/anynote/licenses/LICENSE', '/usr/share/applications/app.anynote.desktop.desktop',
+                             '/usr/share/mime/packages/app.anynote.desktop.xml',
                              '/usr/share/icons/hicolor/128x128/apps/anynote.png'):
                     self.assertIn(path, files)
                 self.assertTrue(all(path.startswith('/usr/') for path in files))

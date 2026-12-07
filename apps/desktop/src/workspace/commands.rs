@@ -361,6 +361,9 @@ impl Workspace {
                             this.book = Some(id.notebook());
                         }
                         if needs_directory {
+                            this.tree.update(cx, |tree, cx| {
+                                tree.set_selected_index(None, cx);
+                            });
                             this.refresh(window, cx);
                         } else {
                             if let Some(node) = this.nodes.iter_mut().find(|node| node.id == id) {
@@ -438,7 +441,9 @@ impl Workspace {
         };
         let refresh_note = matches!(
             command,
-            WorkspaceCommand::Patch { .. } | WorkspaceCommand::CreateNode { folder: false, .. }
+            WorkspaceCommand::Patch { .. }
+                | WorkspaceCommand::CreateNode { folder: false, .. }
+                | WorkspaceCommand::Import { .. }
         );
         cx.spawn_in(window, async move |this, cx| {
             let result = call(&client, command).await;
@@ -596,7 +601,40 @@ impl Workspace {
     }
 
     pub(super) fn pick(&mut self, directory: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.busy || (!directory && self.book.is_none()) {
+        let parent = self.selected(cx).and_then(|node| {
+            if node.folder {
+                Some(node.id.note())
+            } else {
+                node.parent
+            }
+        });
+        self.pick_path(directory, self.book, parent, window, cx);
+    }
+
+    pub(super) fn import_into(
+        &mut self,
+        folder: DocumentId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.pick_path(
+            false,
+            Some(folder.notebook()),
+            Some(folder.note()),
+            window,
+            cx,
+        );
+    }
+
+    fn pick_path(
+        &mut self,
+        directory: bool,
+        book: Option<Uuid>,
+        parent: Option<Uuid>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy || (!directory && book.is_none()) {
             return;
         }
         let selection = cx.prompt_for_paths(PathPromptOptions {
@@ -611,14 +649,6 @@ impl Workspace {
                 }
                 .into(),
             ),
-        });
-        let book = self.book;
-        let parent = self.selected(cx).and_then(|n| {
-            if n.folder {
-                Some(n.id.note())
-            } else {
-                n.parent
-            }
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = selection.await;
@@ -643,6 +673,70 @@ impl Workspace {
                         anynote_core::tr!("workspace.could_not_open_file_picker_try_again").into();
                     cx.notify();
                 }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn export_note(&mut self, node: Entry, window: &mut Window, cx: &mut Context<Self>) {
+        if self.exporting || self.busy || node.folder || node.deleted || node.kind != "markdown" {
+            return;
+        }
+        let Some(client) = self.client(cx) else {
+            return;
+        };
+        let name = format!(
+            "{}.zip",
+            node.title
+                .chars()
+                .take(60)
+                .map(|ch| {
+                    if ch.is_control() || "<>:\"/\\|?*".contains(ch) {
+                        '_'
+                    } else {
+                        ch
+                    }
+                })
+                .collect::<String>()
+        );
+        let prompt = cx.prompt_for_new_path(std::path::Path::new("."), Some(&name));
+        self.exporting = true;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = async {
+                let path = prompt
+                    .await
+                    .map_err(|_| anynote_core::tr!("pdf.could_not_open_export_dialog"))?
+                    .map_err(|_| anynote_core::tr!("pdf.could_not_select_export_location"))?;
+                let Some(path) = path else {
+                    return Ok(false);
+                };
+                if !flush_drafts(cx).await {
+                    return Err(anynote_core::tr!(
+                        "workspace.draft_not_saved_resolve_the_editor_error_and_try"
+                    ));
+                }
+                let _ = this.update(cx, |this, cx| {
+                    this.status = anynote_core::tr!("workspace.export.working").into();
+                    cx.notify();
+                });
+                call(
+                    &client,
+                    WorkspaceCommand::ExportMarkdown { id: node.id, path },
+                )
+                .await
+                .map_err(|_| anynote_core::tr!("workspace.export.failed"))?;
+                Ok(true)
+            }
+            .await;
+            let _ = this.update(cx, |this, cx| {
+                this.exporting = false;
+                match result {
+                    Ok(true) => this.status = anynote_core::tr!("workspace.export.done").into(),
+                    Ok(false) => {}
+                    Err(message) => this.status = message.into(),
+                }
+                cx.notify();
             });
         })
         .detach();

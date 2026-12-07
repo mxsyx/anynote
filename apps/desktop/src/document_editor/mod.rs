@@ -1206,17 +1206,26 @@ impl Render for DocumentEditor {
             .child(self.render_save_recovery(cx))
             .child(self.render_image_status(cx))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
-                this.import_images(
-                    paths
-                        .0
-                        .iter()
-                        .cloned()
-                        .map(images::ImageInput::File)
-                        .collect(),
-                    None,
-                    window,
-                    cx,
-                )
+                let (captures, images): (Vec<_>, Vec<_>) = paths
+                    .paths()
+                    .iter()
+                    .cloned()
+                    .partition(|path| crate::file_open::capture_path(path).is_ok());
+                if !captures.is_empty() {
+                    cx.defer(move |cx| {
+                        if let Err(error) = crate::file_open::open(captures, cx) {
+                            eprintln!("open dropped capture: {error}");
+                        }
+                    });
+                }
+                if !images.is_empty() {
+                    this.import_images(
+                        images.into_iter().map(images::ImageInput::File).collect(),
+                        None,
+                        window,
+                        cx,
+                    );
+                }
             }))
             .on_action(
                 cx.listener(|this, _: &crate::shell::CloseWindow, window, cx| {

@@ -379,15 +379,7 @@ fn export_nodes(
             for (id, hash) in pinned {
                 let asset = &assets[hash];
                 let dest = if asset.mime == SCENE {
-                    portable_scene(
-                        &mut stage,
-                        book,
-                        hash,
-                        head,
-                        pinned,
-                        &assets,
-                        &mut exported,
-                    )?
+                    portable_scene(&mut stage, book, hash, head, pinned, &assets, &mut exported)?
                 } else {
                     let dest = format!("_assets/{hash}.{}", suffix(&asset.mime));
                     stage.copy(&dest, book, hash)?;

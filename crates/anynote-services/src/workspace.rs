@@ -9,7 +9,7 @@ fn uuid(value: &str) -> ReadResult<Uuid> {
         ReadError::invalid_input(anynote_core::tr!("workspace.invalid_record_identity"))
     })
 }
-fn entry(book: Uuid, node: Node) -> ReadResult<Entry> {
+pub fn entry(book: Uuid, node: Node) -> ReadResult<Entry> {
     let mut result = Entry::new(DocumentId::new(book, uuid(&node.id)?), node.title);
     result.parent = node.parent_id.as_deref().map(uuid).transpose()?;
     result.folder = node.kind == NodeKind::Folder;

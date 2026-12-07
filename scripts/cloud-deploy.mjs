@@ -26,7 +26,12 @@ if (options.help) {
   );
   console.log("请安全备份部署目录：" + directory);
   try {
-    await verifyCloudflare(deployment);
+    await verifyCloudflare(deployment, undefined, {
+      onRetry: ({ path, status, delayMs }) =>
+        console.log(
+          `服务检查 ${path} 暂未通过（${status ? `HTTP ${status}` : "网络请求失败"}），${delayMs / 1000} 秒后重试。`,
+        ),
+    });
     console.log("服务检查通过：访问鉴权、协议能力和备份列表。");
   } catch (error) {
     console.error(

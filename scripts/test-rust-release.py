@@ -4,6 +4,8 @@ import copy
 import importlib.util
 import json
 import os
+import plistlib
+import xml.etree.ElementTree as ET
 from pathlib import Path
 import shutil
 import struct
@@ -12,6 +14,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from release import native as n
+from release import rpm
 
 
 spec = importlib.util.spec_from_file_location('rust_release', Path(__file__).with_name('rust-release.py'))
@@ -26,6 +29,24 @@ class BuildOutputTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory(dir=root)
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+
+    def test_capture_file_associations(self):
+        info = plistlib.loads(plistlib.dumps(release.mac_info('0.1.0', 'anynote-desktop')))
+        document = info['CFBundleDocumentTypes'][0]
+        declaration = info['UTExportedTypeDeclarations'][0]
+        self.assertEqual(document['LSItemContentTypes'], [declaration['UTTypeIdentifier']])
+        self.assertEqual(document['CFBundleTypeRole'], 'Viewer')
+        self.assertEqual(declaration['UTTypeTagSpecification']['public.filename-extension'], ['anyclip'])
+        mime_type = declaration['UTTypeTagSpecification']['public.mime-type']
+        rpm.prepare_layout(self.root)
+        desktop = (self.root / 'usr/share/applications/app.anynote.desktop.desktop').read_text()
+        self.assertIn('Exec=anynote-desktop -- %F\n', desktop)
+        self.assertIn(f'MimeType={mime_type};\n', desktop)
+        mime = ET.parse(self.root / 'usr/share/mime/packages/app.anynote.desktop.xml')
+        namespace = {'m': 'http://www.freedesktop.org/standards/shared-mime-info'}
+        declaration = mime.find('m:mime-type', namespace)
+        self.assertEqual(declaration.attrib['type'], mime_type)
+        self.assertEqual(declaration.find('m:glob', namespace).attrib['pattern'], '*.anyclip')
 
     def test_default_output_replaces_previous_artifacts(self):
         with patch.object(n, 'ROOT', self.root), patch.object(release, 'build') as build:

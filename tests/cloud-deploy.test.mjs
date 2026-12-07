@@ -525,6 +525,7 @@ test.for([
   ["database failure", /HTTP 500/],
   ["invalid listing", /响应格式错误/],
 ])("service verification rejects %s", async ([scenario, error]) => {
+  const waits = [];
   await assert.rejects(
     verifyCloudflare(
       { endpoint: "https://backup.test", token: "secret" },
@@ -553,10 +554,84 @@ test.for([
           scenario === "invalid listing" ? {} : { notebooks: [] },
         );
       },
+      { wait: async (delay) => waits.push(delay) },
     ),
     error,
   );
+  assert.deepEqual(
+    waits,
+    scenario === "database failure" ? [2000, 4000, 8000, 16000] : [],
+  );
 });
+
+test("service verification retries temporary failures at each read-only check", async () => {
+  const attempts = new Map();
+  const retries = [];
+  const waits = [];
+  await verifyCloudflare(
+    { endpoint: "https://backup.test", token: "secret" },
+    async (url, options) => {
+      const authenticated = !!options.headers.Authorization;
+      const key = `${url.pathname}:${authenticated}`;
+      const attempt = (attempts.get(key) ?? 0) + 1;
+      attempts.set(key, attempt);
+      assert.equal(options.method, undefined);
+      assert.equal(options.redirect, "error");
+      if (!authenticated)
+        return new Response("", { status: attempt === 1 ? 404 : 401 });
+      assert.equal(options.headers.Authorization, "Bearer secret");
+      if (url.pathname === "/v1/capabilities") {
+        if (attempt === 1) throw new TypeError("fetch failed");
+        return Response.json({
+          capabilities: [
+            "d1-records-v1",
+            "record-sync-v1",
+            "transfer-resume-v1",
+            "browse-sync-v1",
+          ],
+        });
+      }
+      return attempt === 1
+        ? new Response("", { status: 503 })
+        : Response.json({ notebooks: [] });
+    },
+    {
+      wait: async (delay) => waits.push(delay),
+      onRetry: (retry) => retries.push(retry),
+    },
+  );
+  assert.deepEqual([...attempts.values()], [2, 2, 2]);
+  assert.deepEqual(waits, [2000, 2000, 2000]);
+  assert.deepEqual(retries, [
+    { path: "/v1/capabilities", status: 404, delayMs: 2000 },
+    { path: "/v1/capabilities", status: undefined, delayMs: 2000 },
+    { path: "/v1/notebooks", status: 503, delayMs: 2000 },
+  ]);
+});
+
+test.for([404, 429, 500, 502, 503, 504, "network"])(
+  "service verification bounds retries for persistent %s failures",
+  async (status) => {
+    let calls = 0;
+    const waits = [];
+    await assert.rejects(
+      verifyCloudflare(
+        { endpoint: "https://backup.test", token: "secret" },
+        async () => {
+          calls++;
+          if (status === "network") throw new TypeError("fetch failed");
+          return new Response("", { status });
+        },
+        { wait: async (delay) => waits.push(delay) },
+      ),
+      status === "network"
+        ? /fetch failed/
+        : new RegExp(`预期 401，收到 ${status}`),
+    );
+    assert.equal(calls, 5);
+    assert.deepEqual(waits, [2000, 4000, 8000, 16000]);
+  },
+);
 test("Wrangler JSON output handles preamble and ANSI without accepting missing data", () => {
   assert.deepEqual(
     parseJsonOutput('warning\n\u001b[32m[{"uuid":"id"}]\u001b[0m'),

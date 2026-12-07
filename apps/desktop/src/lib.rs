@@ -5,6 +5,7 @@ pub mod backend_session;
 pub mod board;
 pub mod document_editor;
 pub mod instance;
+pub mod file_open;
 pub mod probe;
 pub mod release;
 pub mod shell;

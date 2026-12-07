@@ -27,4 +27,5 @@ cp -a . "%{buildroot}/"
 /usr/bin/anynote-desktop
 /usr/lib/anynote
 /usr/share/applications/app.anynote.desktop.desktop
+/usr/share/mime/packages/app.anynote.desktop.xml
 /usr/share/icons/hicolor/128x128/apps/anynote.png

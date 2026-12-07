@@ -14,8 +14,17 @@ def prepare_layout(payload):
     launcher.chmod(0o755)
     desktop = payload / 'usr/share/applications/app.anynote.desktop.desktop'
     desktop.parent.mkdir(parents=True)
-    desktop.write_text('[Desktop Entry]\nType=Application\nName=Anynote\nExec=anynote-desktop\n'
-                       'Icon=anynote\nCategories=Office;\nStartupWMClass=app.anynote.desktop\n')
+    desktop.write_text('[Desktop Entry]\nType=Application\nName=Anynote\nExec=anynote-desktop -- %F\n'
+                       'Icon=anynote\nCategories=Office;\nStartupWMClass=app.anynote.desktop\n'
+                       'MimeType=application/vnd.anynote.anyclip;\n')
+    mime = payload / 'usr/share/mime/packages/app.anynote.desktop.xml'
+    mime.parent.mkdir(parents=True)
+    mime.write_text('<?xml version="1.0" encoding="UTF-8"?>\n'
+                    '<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">\n'
+                    '  <mime-type type="application/vnd.anynote.anyclip">\n'
+                    '    <comment>Anynote capture</comment>\n'
+                    '    <glob pattern="*.anyclip"/>\n'
+                    '  </mime-type>\n</mime-info>\n')
     icon = payload / 'usr/share/icons/hicolor/128x128/apps/anynote.png'
     icon.parent.mkdir(parents=True)
     shutil.copyfile(n.ROOT / 'apps/desktop/assets/branding/icon128.png', icon)

@@ -21,6 +21,7 @@ gpui-webview = "=0.9.0"
 wry = { package = "lb-wry", version = "=0.53.3" }
 serde.workspace = true
 serde_json.workspace = true
+url = "=2.5.8"
 interprocess.workspace = true
 async-channel.workspace = true
 directories.workspace = true

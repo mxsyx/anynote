@@ -10,6 +10,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { parseArgs } from "node:util";
+import { setTimeout } from "node:timers/promises";
 import { redact } from "./config.mjs";
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 export const managedDirectory = resolve(repo, ".cloudflare-acceptance");
@@ -322,13 +323,36 @@ export async function deployCloudflare({
   }
 }
 
-export async function verifyCloudflare({ endpoint, token }, request = fetch) {
-  const get = (path, authenticated) =>
-    request(new URL(path, endpoint), {
-      headers: authenticated ? { Authorization: `Bearer ${token}` } : {},
-      signal: AbortSignal.timeout(15000),
-      redirect: "error",
-    });
+export async function verifyCloudflare(
+  { endpoint, token },
+  request = fetch,
+  { wait = setTimeout, onRetry = () => {} } = {},
+) {
+  const get = async (path, authenticated) => {
+    for (let attempt = 0; ; attempt++) {
+      let response;
+      try {
+        response = await request(new URL(path, endpoint), {
+          headers: authenticated ? { Authorization: `Bearer ${token}` } : {},
+          signal: AbortSignal.timeout(15000),
+          redirect: "error",
+        });
+      } catch (error) {
+        if (attempt === 4) throw error;
+      }
+      if (
+        response &&
+        (attempt === 4 ||
+          ![404, 429, 500, 502, 503, 504].includes(response.status))
+      )
+        return response;
+      // A successful deploy can precede availability at the workers.dev edge.
+      await response?.body?.cancel();
+      const delayMs = 2000 * 2 ** attempt;
+      onRetry({ path, status: response?.status, delayMs });
+      await wait(delayMs);
+    }
+  };
   const unauthorized = await get("/v1/capabilities", false);
   if (unauthorized.status !== 401)
     throw Error(`Worker 鉴权检查失败：预期 401，收到 ${unauthorized.status}`);

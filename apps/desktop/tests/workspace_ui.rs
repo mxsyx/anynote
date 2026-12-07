@@ -1869,6 +1869,212 @@ fn note_tree_fixture(
 }
 
 #[gpui_kit::test]
+fn context_menus_import_into_folder_and_export_note(cx: &mut TestAppContext) {
+    let (backend, book, notes, window) =
+        note_tree_fixture(cx, &[("导入目标", true), ("其他笔记", false)]);
+    let folder_row = format!("open-{}", notes[0].id.note());
+    let other_row = format!("open-{}", notes[1].id.note());
+    let source = backend.root.join("导入测试.md");
+    std::fs::write(&source, "# 导入内容\n\n保留正文").unwrap();
+    cx.update_window(window, |_, w, cx| {
+        let folder = w.find("workspace-new-folder").bounds();
+        let import = w.find("workspace-import").bounds();
+        let note = w.find("workspace-new-note").bounds();
+        assert!(folder.right() <= import.left() && import.right() <= note.left());
+        assert_eq!(folder.center().y, import.center().y);
+        assert_eq!(w.find("workspace-import").label(), Some("导入笔记…"));
+        w.click("workspace-import", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(cx.did_prompt_for_paths());
+    cx.simulate_path_prompt_response(|_| None);
+    cx.run_until_parked();
+    let open_import = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, w, cx| {
+            w.right_click(folder_row.clone(), cx);
+        })
+        .unwrap();
+        spin(cx, window, |w, _| {
+            w.within("popup-menu")
+                .try_find_by_label("导入笔记…")
+                .is_some()
+        });
+        cx.update_window(window, |_, w, cx| {
+            assert!(w.try_find_by_label("导出 Markdown（ZIP）…").is_none());
+            let point = w
+                .within("popup-menu")
+                .find_by_label("导入笔记…")
+                .bounds()
+                .center();
+            w.pointer_move(point, None, cx);
+            w.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+            w.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert!(cx.did_prompt_for_paths());
+    };
+    open_import(cx);
+    cx.simulate_path_prompt_response(|_| None);
+    cx.run_until_parked();
+    open_import(cx);
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.files && !options.directories && !options.multiple);
+        Some(vec![source.clone()])
+    });
+    spin(cx, window, |w, _| {
+        w.find("workspace-new-note").disabled() != Some(true)
+            && matches!(workspace_reply(&backend, WorkspaceCommand::Nodes {
+                book: book.id, trash: false, offset: 0,
+            }), WorkspaceReply::Nodes { entries, .. } if entries.len() == 3)
+    });
+    let WorkspaceReply::Nodes { entries, .. } = workspace_reply(
+        &backend,
+        WorkspaceCommand::Nodes {
+            book: book.id,
+            trash: false,
+            offset: 0,
+        },
+    ) else {
+        panic!()
+    };
+    assert_eq!(entries.len(), 3);
+    let imported = entries
+        .iter()
+        .find(|node| node.title == "导入测试.md")
+        .unwrap();
+    assert_eq!(imported.parent, Some(notes[0].id.note()));
+    cx.update_window(window, |_, w, cx| w.click(other_row.clone(), cx))
+        .unwrap();
+    spin(cx, window, |w, _| {
+        w.try_find("document-title-input")
+            .is_some_and(|title| title.value() == Some("其他笔记"))
+    });
+    cx.update_window(window, |_, w, cx| {
+        w.click("document-title-input", cx);
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-a"
+            } else {
+                "ctrl-a"
+            },
+            cx,
+        );
+        w.input("未保存的新标题", cx);
+        w.right_click(other_row.clone(), cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| {
+        w.try_find_by_label("导出 Markdown（ZIP）…").is_some()
+    });
+    cx.update_window(window, |_, w, cx| {
+        assert!(
+            w.within("popup-menu")
+                .try_find_by_label("导入笔记…")
+                .is_none()
+        );
+        click_label(w, "导出 Markdown（ZIP）…", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(cx.did_prompt_for_new_path());
+    cx.simulate_new_path_selection(|_| None);
+    cx.run_until_parked();
+    cx.update_window(window, |_, w, cx| w.right_click(other_row.clone(), cx))
+        .unwrap();
+    spin(cx, window, |w, _| {
+        w.try_find_by_label("导出 Markdown（ZIP）…").is_some()
+    });
+    cx.update_window(window, |_, w, cx| {
+        click_label(w, "导出 Markdown（ZIP）…", cx)
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let output = backend.root.join("note.zip");
+    cx.simulate_new_path_selection(|_| Some(output.clone()));
+    spin(cx, window, |w, _| {
+        output.exists() && w.try_find_by_label("笔记已导出").is_some()
+    });
+    assert!(std::fs::read(&output).unwrap().starts_with(b"PK"));
+    let Reply::Document(saved) = reply(
+        &backend.client,
+        Command::OpenDocument {
+            id: notes[1].id.clone(),
+        },
+    ) else {
+        panic!()
+    };
+    assert_eq!(saved.content().title(), "未保存的新标题");
+    cx.update_window(window, |_, w, _| w.remove_window())
+        .unwrap();
+}
+
+#[gpui_kit::test]
+fn system_capture_open_waits_for_notebook_and_imports_after_startup(cx: &mut TestAppContext) {
+    cx.background_executor.allow_parking();
+    let backend = Backend::new();
+    let capture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/rust-migration/corpus/capture.anyclip")
+        .canonicalize()
+        .unwrap();
+    let window = cx.update(|cx| {
+        gpui_kit::init(cx);
+        anynote_desktop::shell::install_actions(cx);
+        BackendSession::install(backend.client.clone(), cx);
+        anynote_desktop::file_open::open(vec![backend.root.join("missing.anyclip"), capture], cx)
+            .unwrap();
+        cx.windows()[0]
+    });
+    spin(cx, window, |w, _| {
+        w.try_find_by_label("请先新建或打开笔记本，随后将继续导入。")
+            .is_some()
+    });
+    let WorkspaceReply::Book(book) = workspace_reply(
+        &backend,
+        WorkspaceCommand::CreateBook {
+            title: "系统导入".into(),
+            icon: String::new(),
+            color: String::new(),
+        },
+    ) else {
+        panic!()
+    };
+    cx.update_window(window, |_, w, cx| {
+        w.dispatch_action(Box::new(anynote_desktop::workspace::Refresh), cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| {
+        w.try_find("workspace-import")
+            .is_some_and(|button| button.disabled() != Some(true))
+            && matches!(workspace_reply(&backend, WorkspaceCommand::Nodes {
+                book: book.id, trash: false, offset: 0,
+            }), WorkspaceReply::Nodes { entries, .. } if entries.len() == 1)
+    });
+    let WorkspaceReply::Nodes { entries, .. } = workspace_reply(
+        &backend,
+        WorkspaceCommand::Nodes {
+            book: book.id,
+            trash: false,
+            offset: 0,
+        },
+    ) else {
+        panic!()
+    };
+    let Reply::Document(note) = reply(
+        &backend.client,
+        Command::OpenDocument {
+            id: entries[0].id.clone(),
+        },
+    ) else {
+        panic!()
+    };
+    assert!(!note.content().body().is_empty());
+    cx.update_window(window, |_, w, _| w.remove_window())
+        .unwrap();
+}
+
+#[gpui_kit::test]
 fn note_inline_rename_commits_cancels_and_keeps_row_geometry(cx: &mut TestAppContext) {
     let (backend, book, notes, window) =
         note_tree_fixture(cx, &[("测试笔记", false), ("另一篇", false)]);
@@ -2537,4 +2743,128 @@ fn document_title_edits_save_and_follow_body_scroll(cx: &mut TestAppContext) {
     assert!(markdown::to_html(saved().content().body()).contains("正文内容"));
     cx.update_window(window, |_, w, _| w.remove_window())
         .unwrap();
+}
+
+fn capture_import_opens_result(cx: &mut TestAppContext, drop_target: Option<&'static str>) {
+    use gpui_kit::{ExternalPaths, FileDropEvent, PlatformInput};
+    let (backend, book, notes, window) =
+        note_tree_fixture(cx, &[("收集目录", true), ("当前笔记", false)]);
+    let source = std::env::var_os("ANYNOTE_TEST_CAPTURE")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests/fixtures/rust-migration/corpus/capture.anyclip")
+        });
+    cx.update_window(window, |_, w, cx| {
+        w.click(format!("open-{}", notes[1].id.note()), cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| w.try_find("document-content").is_some());
+    let import = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, w, cx| {
+            if let Some(target) = drop_target {
+                let position = w.find(target).bounds().center();
+                w.dispatch_event(
+                    PlatformInput::FileDrop(FileDropEvent::Entered {
+                        position,
+                        paths: ExternalPaths(vec![source.clone()].into()),
+                    }),
+                    cx,
+                );
+                w.render_frame(cx);
+                w.dispatch_event(
+                    PlatformInput::FileDrop(FileDropEvent::Submit { position }),
+                    cx,
+                );
+            } else {
+                w.click(format!("open-{}", notes[0].id.note()), cx);
+                w.render_frame(cx);
+                w.click("workspace-import", cx);
+            }
+        })
+        .unwrap();
+        if drop_target.is_none() {
+            cx.run_until_parked();
+            assert!(cx.did_prompt_for_paths());
+            cx.simulate_path_prompt_response(|_| Some(vec![source.clone()]));
+        }
+    };
+    import(cx);
+    spin(cx, window, |_, _| {
+        matches!(workspace_reply(&backend, WorkspaceCommand::Nodes {
+            book: book.id, trash: false, offset: 0,
+        }), WorkspaceReply::Nodes { entries, .. } if entries.len() == 3)
+    });
+    let WorkspaceReply::Nodes { entries, .. } = workspace_reply(
+        &backend,
+        WorkspaceCommand::Nodes {
+            book: book.id,
+            trash: false,
+            offset: 0,
+        },
+    ) else {
+        panic!()
+    };
+    let imported = entries
+        .iter()
+        .find(|entry| !notes.iter().any(|n| n.id == entry.id))
+        .unwrap();
+    assert_eq!(
+        imported.parent,
+        if drop_target.is_some() {
+            None
+        } else {
+            Some(notes[0].id.note())
+        }
+    );
+    for repeat in [false, true] {
+        if repeat {
+            cx.update_window(window, |_, w, cx| {
+                w.click(format!("open-{}", notes[1].id.note()), cx);
+            })
+            .unwrap();
+            spin(cx, window, |w, _| {
+                w.find("document-title-input").value() == Some("当前笔记")
+            });
+            import(cx);
+        }
+        spin(cx, window, |w, _| {
+            w.try_find("document-title-input")
+                .is_some_and(|e| e.value() == Some(imported.title.as_str()))
+                && w.try_find(format!("open-{}", imported.id.note())).is_some()
+                && w.find("workspace-new-note").disabled() != Some(true)
+        });
+    }
+    let WorkspaceReply::Nodes { entries, .. } = workspace_reply(
+        &backend,
+        WorkspaceCommand::Nodes {
+            book: book.id,
+            trash: false,
+            offset: 0,
+        },
+    ) else {
+        panic!()
+    };
+    assert_eq!(
+        entries.len(),
+        3,
+        "a repeated capture opens the existing note"
+    );
+    cx.update_window(window, |_, w, _| w.remove_window())
+        .unwrap();
+}
+
+#[gpui_kit::test]
+fn capture_picker_reveals_and_opens_imported_note(cx: &mut TestAppContext) {
+    capture_import_opens_result(cx, None);
+}
+
+#[gpui_kit::test]
+fn capture_drop_on_editor_imports_note_instead_of_image(cx: &mut TestAppContext) {
+    capture_import_opens_result(cx, Some("document-content"));
+}
+
+#[gpui_kit::test]
+fn capture_drop_on_sidebar_reveals_and_opens_note(cx: &mut TestAppContext) {
+    capture_import_opens_result(cx, Some("workspace-note-tree"));
 }

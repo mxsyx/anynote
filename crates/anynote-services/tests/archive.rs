@@ -466,6 +466,96 @@ fn markdown_directory_zip_map_unknown_blocks_links_and_empty_folders() {
         }
     }
 }
+
+#[test]
+fn single_note_markdown_keeps_pinned_images_and_excludes_other_notes() {
+    let (dir, q, book, other) = fixture();
+    let book_id = book.clone();
+    let (note, folder) = q.submit(move |catalog| {
+        let book = catalog.notebook(&book_id)?;
+        let mut folder = CreateNode::note("目录", "");
+        folder.kind = NodeKind::Folder;
+        folder.note_type = None;
+        let folder = book.create_node(&folder, &[])?.node.id;
+        let resource = uuid::Uuid::new_v4().to_string();
+        let mut request = CreateNode::note("测试/笔记", format!(
+            "# 最新内容\n\n![图片](anynote-resource:{resource})\n\n[另一篇](anynote://notebook/{book_id}/note/{other})\n"
+        ));
+        request.parent_id = Some(folder.clone());
+        let note = book.create_node(&request, &[ResourceWrite::bytes(
+            resource.clone(), "image.png".into(), "image/png".into(), b"pinned-image".to_vec()
+        )?])?;
+        book.create_node(&CreateNode::note("不导出", format!("![图片](anynote-resource:{resource})")), &[
+            ResourceWrite::bytes(resource, "image.png".into(), "image/png".into(), b"unrelated-image".to_vec())?
+        ])?;
+        Ok((note.node.id, folder))
+    }).unwrap().wait().unwrap();
+    let export = |id: &str, output: &Path, cancelled: bool| {
+        let book = book.clone();
+        let id = id.to_owned();
+        let output = output.to_owned();
+        q.submit(move |catalog| {
+            let cancel = Cancellation::default();
+            if cancelled {
+                cancel.cancel();
+            }
+            Ok(export_note_markdown(
+                catalog.notebook(&book)?.read(),
+                &id,
+                &output,
+                &cancel,
+            ))
+        })
+        .unwrap()
+        .wait()
+        .unwrap()
+    };
+    let output = dir.path().join("note.zip");
+    export(&note, &output, false).unwrap();
+    let files = unzip(&output);
+    let markdown = files
+        .iter()
+        .filter(|(path, _)| path.ends_with(".md"))
+        .collect::<Vec<_>>();
+    assert_eq!(markdown.len(), 1);
+    assert!(!markdown[0].0.contains('/'));
+    let body = String::from_utf8(markdown[0].1.clone()).unwrap();
+    assert!(body.contains("最新内容"));
+    assert!(body.contains("anynote://notebook/"));
+    assert!(!body.contains("anynote-resource:"));
+    let image = files
+        .iter()
+        .find(|(path, _)| path.starts_with("_assets/"))
+        .unwrap();
+    assert_eq!(image.1, b"pinned-image");
+    assert!(body.contains(&image.0));
+    assert!(!files.iter().any(|(_, bytes)| bytes == b"unrelated-image"));
+    let map: Value = serde_json::from_slice(
+        &files
+            .iter()
+            .find(|(path, _)| path == "EXPORT-MAP.json")
+            .unwrap()
+            .1,
+    )
+    .unwrap();
+    assert_eq!(map["nodes"].as_array().unwrap().len(), 1);
+    assert_eq!(map["nodes"][0]["id"], note);
+    let original = fs::read(&output).unwrap();
+    assert!(export(&note, &output, false).is_err());
+    assert_eq!(fs::read(&output).unwrap(), original);
+    let cancelled = dir.path().join("cancelled.zip");
+    assert!(export(&note, &cancelled, true).is_err());
+    assert!(!cancelled.exists());
+    assert!(export(&folder, &cancelled, false).is_err());
+    let book_id = book.clone();
+    let note_id = note.clone();
+    q.submit(move |catalog| catalog.notebook(&book_id)?.trash_node(&note_id))
+        .unwrap()
+        .wait()
+        .unwrap();
+    assert!(export(&note, &cancelled, false).is_err());
+    assert!(!cancelled.exists());
+}
 #[test]
 fn integrity_evidence_keeps_unpruned_corruption_and_rejects_pruned_cut() {
     let (dir, q, id, _) = fixture();
