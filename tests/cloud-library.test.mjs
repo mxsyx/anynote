@@ -1,7 +1,7 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import worker from "../apps/cloudflare-backup/dist/src/index.js";
+import worker from "../apps/cloudflare-sync/dist/src/index.js";
 import { D1, R2 } from "./helpers/cloud-adapters.mjs";
 import { libraryNoteSchema } from "../packages/protocol/dist/cloud-capture.js";
 

@@ -1,6 +1,6 @@
 packages:
   - apps/browser-extension
-  - apps/cloudflare-backup
+  - apps/cloudflare-sync
   - packages/capture
   - packages/importer
   - packages/protocol

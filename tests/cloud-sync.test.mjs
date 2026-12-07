@@ -1,7 +1,7 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import worker from "../apps/cloudflare-backup/dist/src/index.js";
+import worker from "../apps/cloudflare-sync/dist/src/index.js";
 import { D1, R2 } from "./helpers/cloud-adapters.mjs";
 
 function service() {
@@ -209,7 +209,7 @@ test("sync record scope and validation reject SQL names, forged identities and u
 test("single migration creates only the final sync schema", async () => {
   const { readFile, readdir } = await import("node:fs/promises");
   const directory = new URL(
-    "../apps/cloudflare-backup/migrations/",
+    "../apps/cloudflare-sync/migrations/",
     import.meta.url,
   );
   assert.deepEqual(

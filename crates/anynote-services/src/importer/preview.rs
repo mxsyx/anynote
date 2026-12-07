@@ -38,6 +38,8 @@ pub struct ImportOptions {
     pub keep_original: bool,
     pub directory_grant: Option<String>,
     pub selected_sources: Option<HashSet<String>>,
+    /// Explicit imports can replace a deleted capture; background delivery must keep its receipt.
+    pub reimport_deleted: bool,
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,6 +57,7 @@ struct Preview {
     resources: Vec<StagedResource>,
     report: ImportReport,
     receipt: Option<CaptureReceipt>,
+    reimport_deleted: bool,
     _stage: Staging,
 }
 struct Grant {
@@ -394,6 +397,7 @@ impl ImportService {
                 resources,
                 report,
                 receipt,
+                reimport_deleted: options.reimport_deleted,
                 _stage: stage,
             },
         );
@@ -464,6 +468,7 @@ impl ImportService {
                         &resources,
                         &p.report,
                         p.receipt.as_ref(),
+                        p.reimport_deleted,
                     )?)
                 })())
             })?

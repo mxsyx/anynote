@@ -9,10 +9,10 @@ execFileSync(
     join(root, "node_modules/wrangler/bin/wrangler.js"),
     "deploy",
     "--config",
-    join(root, "apps/cloudflare-backup/wrangler.jsonc"),
+    join(root, "apps/cloudflare-sync/wrangler.jsonc"),
     "--dry-run",
     "--outdir",
-    join(root, "apps/cloudflare-backup/dist/bundle"),
+    join(root, "apps/cloudflare-sync/dist/bundle"),
   ],
   {
     cwd: root,

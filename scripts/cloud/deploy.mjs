@@ -211,7 +211,7 @@ export async function deployCloudflare({
     const config = {
       name: state.name,
       account_id: accountId,
-      main: resolve(repo, "apps/cloudflare-backup/dist/src/index.js"),
+      main: resolve(repo, "apps/cloudflare-sync/dist/src/index.js"),
       compatibility_date: "2026-10-02",
       migrations: [
         {
@@ -274,7 +274,7 @@ export async function deployCloudflare({
         binding: "DB",
         database_name: state.name,
         database_id: db.uuid,
-        migrations_dir: resolve(repo, "apps/cloudflare-backup/migrations"),
+        migrations_dir: resolve(repo, "apps/cloudflare-sync/migrations"),
       },
     ];
     config.r2_buckets = [{ binding: "BUCKET", bucket_name: state.name }];

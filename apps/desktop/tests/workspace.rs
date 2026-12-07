@@ -407,3 +407,50 @@ fn external_offline_state_recovers() {
     assert!(books.iter().any(|book| book.id == id && !book.unavailable));
     b.call(WorkspaceCommand::Detach { book: id });
 }
+
+#[test]
+fn reimport_trashed_capture_returns_a_live_note_in_the_selected_folder() {
+    let backend = Backend::new();
+    let book = backend.book("重新导入");
+    let folder = backend.note(book, "新目录", true);
+    let path = std::env::var_os("ANYNOTE_TEST_CAPTURE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../../tests/fixtures/rust-migration/corpus/capture.anyclip")
+        });
+    let import = |parent| {
+        let WorkspaceReply::Node(note) = backend.call(WorkspaceCommand::Import {
+            book,
+            parent,
+            path: path.clone(),
+        }) else {
+            panic!()
+        };
+        note
+    };
+    let original = import(None);
+    backend.call(WorkspaceCommand::Trash {
+        id: original.id.clone(),
+        restore: false,
+    });
+    let imported = import(Some(folder.id.note()));
+    assert!(
+        !imported.deleted,
+        "explicit import must not return a trashed note"
+    );
+    assert_ne!(imported.id, original.id);
+    assert_eq!(imported.parent, Some(folder.id.note()));
+    let snapshot = backend.open(&imported.id);
+    assert!(!snapshot.content().body().is_empty());
+    assert!(!snapshot.resources().is_empty());
+    assert_eq!(import(Some(folder.id.note())).id, imported.id);
+    let WorkspaceReply::Nodes { entries, .. } = backend.call(WorkspaceCommand::Nodes {
+        book,
+        trash: true,
+        offset: 0,
+    }) else {
+        panic!()
+    };
+    assert!(entries.iter().any(|n| n.id == original.id && n.deleted));
+}

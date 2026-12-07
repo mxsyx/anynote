@@ -17,8 +17,8 @@ export const retainedTargets = {
     packages: ["capture", "importer", "protocol", "types"],
   },
   worker: {
-    app: "apps/cloudflare-backup",
-    include: ["apps/cloudflare-backup/src/**/*.ts"],
+    app: "apps/cloudflare-sync",
+    include: ["apps/cloudflare-sync/src/**/*.ts"],
     packages: ["capture", "protocol", "types"],
   },
 };

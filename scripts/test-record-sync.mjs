@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { resolve, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import worker from "../apps/cloudflare-backup/dist/src/index.js";
+import worker from "../apps/cloudflare-sync/dist/src/index.js";
 import { D1, R2 } from "../tests/helpers/cloud-adapters.mjs";
 
 mkdirSync("tmp/tests/record-sync", { recursive: true });

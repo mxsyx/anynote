@@ -383,7 +383,7 @@ test.for(["production", "acceptance"])(
     );
     assert.equal(
       config.main,
-      resolve("apps/cloudflare-backup/dist/src/index.js"),
+      resolve("apps/cloudflare-sync/dist/src/index.js"),
     );
     assert.equal(config.d1_databases[0].database_id, "database1");
     assert.equal(config.r2_buckets[0].bucket_name, config.name);

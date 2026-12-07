@@ -27,7 +27,7 @@ export class D1 {
   constructor() {
     this.db = new DatabaseSync(":memory:");
     const migrations = new URL(
-      "../../apps/cloudflare-backup/migrations/",
+      "../../apps/cloudflare-sync/migrations/",
       import.meta.url,
     );
     for (const name of readdirSync(migrations)

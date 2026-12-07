@@ -33,6 +33,7 @@ impl WritableNotebook {
         resources: &[ResourceWrite],
         report: &ImportReport,
         receipt: Option<&CaptureReceipt>,
+        reimport_deleted: bool,
     ) -> ReadResult<Note> {
         self.validate_create(request, resources)?;
         input(
@@ -60,7 +61,14 @@ impl WritableNotebook {
                 .optional()?;
             if let Some((digest, id)) = prior {
                 conflict(digest == receipt.digest)?;
-                return self.view.note(&id);
+                match self.view.note(&id) {
+                    Ok(note) if !reimport_deleted || note.node.deleted_at.is_none() => {
+                        return Ok(note);
+                    }
+                    Ok(_) => {}
+                    Err(error) if reimport_deleted && error.kind() == ReadErrorKind::NotFound => {}
+                    Err(error) => return Err(error),
+                }
             }
         }
         let id = write::new_id();
@@ -73,7 +81,7 @@ impl WritableNotebook {
             book.pin_original(&note, report)?;
             if let Some(r) = receipt {
                 book.view.db.execute(
-                    "INSERT INTO capture_receipts SELECT ?,?,?,content_seq+1 FROM notebook_meta",
+                    "INSERT INTO capture_receipts SELECT ?,?,?,content_seq+1 FROM notebook_meta WHERE true ON CONFLICT(capture_id) DO UPDATE SET note_id=excluded.note_id,applied_seq=excluded.applied_seq",
                     params![r.capture_id, r.digest, id],
                 )?;
             }

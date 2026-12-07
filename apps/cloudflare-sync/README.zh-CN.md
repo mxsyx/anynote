@@ -1,5 +1,7 @@
 # Anynote 自托管云端服务
 
+[English](README.md) | 简体中文 | [项目概览](../../README.zh-CN.md)
+
 为 Anynote 提供双向记录同步和浏览器采集。每份部署供个人使用：D1 保存笔记、正文、修订、目录、资源元数据、同步游标对应的变更日志；私有 R2 bucket 仅保存图片、PDF、白板等附件字节。本地继续使用 SQLite，云端不再保存 SQLite 文件或数据库分块。
 
 ## 首次部署
@@ -114,13 +116,13 @@ pnpm run cloud:deploy:acceptance
 
 ## 手动部署
 
-需要自行管理配置时，先在 Cloudflare 创建独立 D1 数据库与私有 R2 bucket，填入 `apps/cloudflare-backup/wrangler.jsonc` 的账号、Worker 名称、数据库 UUID 和 bucket 名称，保留 `DB`、`BUCKET` 绑定和配置中的迁移记录。从仓库根目录运行：
+需要自行管理配置时，先在 Cloudflare 创建独立 D1 数据库与私有 R2 bucket，填入 `apps/cloudflare-sync/wrangler.jsonc` 的账号、Worker 名称、数据库 UUID 和 bucket 名称，保留 `DB`、`BUCKET` 绑定和配置中的迁移记录。从仓库根目录运行：
 
 ```sh
 pnpm run build:worker
-pnpm exec wrangler d1 migrations apply DB --remote --config apps/cloudflare-backup/wrangler.jsonc
-pnpm exec wrangler secret put APP_TOKEN --config apps/cloudflare-backup/wrangler.jsonc
-pnpm exec wrangler deploy --config apps/cloudflare-backup/wrangler.jsonc
+pnpm exec wrangler d1 migrations apply DB --remote --config apps/cloudflare-sync/wrangler.jsonc
+pnpm exec wrangler secret put APP_TOKEN --config apps/cloudflare-sync/wrangler.jsonc
+pnpm exec wrangler deploy --config apps/cloudflare-sync/wrangler.jsonc
 ```
 
 后续可以继续使用同一份手动配置升级。若要改用自动部署，确保 Worker、D1、R2 共用同一个名称，然后运行 `pnpm run cloud:deploy --name <名称>`；脚本会复用同名资源，使用本地生成的配置和 Token 更新 Worker。自定义域名、jurisdiction 等手动配置不由此脚本管理。

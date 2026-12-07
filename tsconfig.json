@@ -3,6 +3,6 @@
   "compilerOptions": {
     "noEmit": true
   },
-  "include": ["packages/*/src/**/*.ts", "apps/cloudflare-backup/src/**/*.ts"],
+  "include": ["packages/*/src/**/*.ts", "apps/cloudflare-sync/src/**/*.ts"],
   "exclude": ["**/node_modules", "**/dist"]
 }

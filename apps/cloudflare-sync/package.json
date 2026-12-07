@@ -1,5 +1,5 @@
 {
-  "name": "@anynote/cloudflare-backup",
+  "name": "@anynote/cloudflare-sync",
   "version": "0.1.0",
   "private": true,
   "type": "module",

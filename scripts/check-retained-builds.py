@@ -83,7 +83,7 @@ try:
             run(target, ["python3", "scripts/check-rust-workspace.py"], destination, env)
             assert not (destination / "node_modules").exists()
         else:
-            app = "apps/browser-extension" if target == "browser" else "apps/cloudflare-backup"
+            app = "apps/browser-extension" if target == "browser" else "apps/cloudflare-sync"
             packages = ["capture", "protocol", "types"] + (["importer"] if target == "browser" else [])
             owners = [app] + [f"packages/{p}" for p in packages]
             script = "build-browser-extension.mjs" if target == "browser" else "build-worker.mjs"

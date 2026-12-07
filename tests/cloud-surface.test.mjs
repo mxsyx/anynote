@@ -1,7 +1,7 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import worker from "../apps/cloudflare-backup/dist/src/index.js";
+import worker from "../apps/cloudflare-sync/dist/src/index.js";
 import { D1, R2 } from "./helpers/cloud-adapters.mjs";
 test("cloud exposes sync without independent backup or writer operations", async () => {
   const env = { DB: new D1(), BUCKET: new R2(), APP_TOKEN: "test" };

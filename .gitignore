@@ -11,8 +11,8 @@ scripts/release/__pycache__/
 
 public/excalidraw/
 
-apps/cloudflare-backup/.wrangler/
-apps/cloudflare-backup/.dev.vars*
+apps/cloudflare-sync/.wrangler/
+apps/cloudflare-sync/.dev.vars*
 
 .cloudflare-acceptance/
 .cloudflare-production/
@@ -23,7 +23,7 @@ artifacts/
 
 .husky/_/
 .eslintcache
-apps/cloudflare-backup/wrangler.ci.json
+apps/cloudflare-sync/wrangler.ci.json
 
 **/node_modules/
 **/dist/

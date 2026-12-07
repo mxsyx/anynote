@@ -666,14 +666,45 @@ async fn failed_import_transaction_rolls_back_note_report_receipt_and_revision()
             digest: "a".repeat(64),
         };
         let req = CreateNode::note("atomic", "body");
-        assert!(b.commit_import(&req, &[], &bad, Some(&receipt)).is_err());
+        assert!(
+            b.commit_import(&req, &[], &bad, Some(&receipt), false)
+                .is_err()
+        );
         assert!(b.read().nodes()?.is_empty());
         assert_eq!(b.read().metadata().content_seq, before);
-        let n = b.commit_import(&req, &[], &p.report, Some(&receipt))?;
+        let n = b.commit_import(&req, &[], &p.report, Some(&receipt), false)?;
         assert_eq!(b.read().nodes()?.len(), 1);
-        let again = b.commit_import(&req, &[], &p.report, Some(&receipt))?;
+        let again = b.commit_import(&req, &[], &p.report, Some(&receipt), false)?;
         assert_eq!(again.node.id, n.node.id);
         assert_eq!(b.read().metadata().content_seq, before + 1);
+        b.trash_node(&n.node.id)?;
+        let trashed_seq = b.read().metadata().content_seq;
+        let delivered = b.commit_import(&req, &[], &p.report, Some(&receipt), false)?;
+        assert_eq!(delivered.node.id, n.node.id);
+        assert!(delivered.node.deleted_at.is_some());
+        assert_eq!(b.read().metadata().content_seq, trashed_seq);
+        assert!(
+            b.commit_import(&req, &[], &bad, Some(&receipt), true)
+                .is_err()
+        );
+        assert_eq!(
+            b.read()
+                .capture_receipt(&receipt.capture_id)?
+                .unwrap()
+                .note_id,
+            n.node.id
+        );
+        assert_eq!(b.read().metadata().content_seq, trashed_seq);
+        let replaced = b.commit_import(&req, &[], &p.report, Some(&receipt), true)?;
+        assert_ne!(replaced.node.id, n.node.id);
+        assert!(replaced.node.deleted_at.is_none());
+        assert!(b.read().note(&n.node.id)?.node.deleted_at.is_some());
+        let applied = b.read().capture_receipt(&receipt.capture_id)?.unwrap();
+        assert_eq!(applied.note_id, replaced.node.id);
+        assert_eq!(applied.applied_seq, u64::try_from(trashed_seq + 1).unwrap());
+        let repeated = b.commit_import(&req, &[], &p.report, Some(&receipt), true)?;
+        assert_eq!(repeated.node.id, replaced.node.id);
+        assert_eq!(b.read().metadata().content_seq, trashed_seq + 1);
         Ok(())
     })
     .unwrap()

@@ -201,7 +201,10 @@ impl Backend {
                                                             .to_string_lossy()
                                                             .into_owned(),
                                                     },
-                                                    Default::default(),
+                                                    ImportOptions {
+                                                        reimport_deleted: true,
+                                                        ..Default::default()
+                                                    },
                                                     &cancel,
                                                 )
                                                 .await
