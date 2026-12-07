@@ -37,7 +37,7 @@ pub fn open(cx: &mut App) -> gpui_kit::Result<()> {
     Ok(())
 }
 pub fn open_dialog(window: &mut Window, cx: &mut App) {
-    open_page(Page::Local, window, cx);
+    open_page(Page::Cloud, window, cx);
 }
 pub(crate) fn open_page(page: Page, window: &mut Window, cx: &mut App) {
     if window.has_active_dialog(cx) {

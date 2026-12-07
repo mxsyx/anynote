@@ -1,7 +1,8 @@
 use super::*;
 use gpui_kit::{
-    component::{ActiveTheme, Disableable},
+    component::{ActiveTheme, Disableable, IconName},
     div,
+    prelude::FluentBuilder,
 };
 
 pub(super) struct CaptureDevices {
@@ -61,13 +62,19 @@ impl ManagementView {
             )
             .child(
                 Button::new("management-refresh-devices")
-                    .label(anynote_core::tr!("management.capture.refresh"))
+                    .ghost()
+                    .icon(IconName::RefreshCw)
+                    .accessibility_label(anynote_core::tr!("management.capture.refresh"))
                     .disabled(
                         self.busy() || self.current_target().is_none() || self.cloud_form.dirty(cx),
                     )
                     .on_click(cx.listener(|this, _, window, cx| this.refresh_devices(window, cx))),
             );
-        let mut body = div().flex().flex_col().gap_4().child(controls);
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .when(self.current_target().is_some(), |body| body.child(controls));
         if self.current_target().is_none() || self.cloud_form.dirty(cx) {
             body = body.child(
                 div()

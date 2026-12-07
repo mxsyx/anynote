@@ -77,14 +77,6 @@ fn inline_connection_form_masks_token_and_preserves_draft_across_tabs(cx: &mut T
     cx.update_window(window, |_, w, cx| open_dialog(w, cx))
         .unwrap();
     spin(cx, window, |w, _| {
-        w.try_find("management-configure-local")
-            .is_some_and(|b| b.disabled() != Some(true))
-    });
-    cx.update_window(window, |_, w, cx| {
-        media_ui::click_label(w, anynote_core::tr!("management.cloud_backup"), cx);
-    })
-    .unwrap();
-    spin(cx, window, |w, _| {
         w.try_find("management-field-1").is_some()
     });
     cx.update_window(window, |_, w, cx| {
@@ -195,6 +187,14 @@ fn local_restore_stays_in_one_dialog_and_finishes_after_closing(cx: &mut TestApp
     });
     cx.update_window(window, |_, w, cx| open_dialog(w, cx))
         .unwrap();
+    spin(cx, window, |w, _| {
+        !w.find_all_by_label(anynote_core::tr!("management.local_backup"))
+            .is_empty()
+    });
+    cx.update_window(window, |_, w, cx| {
+        media_ui::click_label(w, anynote_core::tr!("management.local_backup"), cx);
+    })
+    .unwrap();
     spin(cx, window, |w, _| !w.find_all_by_label("恢复").is_empty());
     cx.update_window(window, |_, w, cx| {
         assert_eq!(cx.windows().len(), 1);
@@ -249,6 +249,14 @@ fn local_restore_stays_in_one_dialog_and_finishes_after_closing(cx: &mut TestApp
     assert!(backend.root.join("workspace").join(&book).exists());
     cx.update_window(window, |_, w, cx| open_dialog(w, cx))
         .unwrap();
+    spin(cx, window, |w, _| {
+        !w.find_all_by_label(anynote_core::tr!("management.local_backup"))
+            .is_empty()
+    });
+    cx.update_window(window, |_, w, cx| {
+        media_ui::click_label(w, anynote_core::tr!("management.local_backup"), cx);
+    })
+    .unwrap();
     spin(cx, window, |w, _| !w.find_all_by_label("恢复").is_empty());
 }
 
@@ -279,8 +287,12 @@ fn workspace_opens_management_in_the_current_window(cx: &mut TestAppContext) {
     cx.update_window(window, |_, w, cx| w.click("workspace-backup", cx))
         .unwrap();
     spin(cx, window, |w, _| w.try_find("management-close").is_some());
+    spin(cx, window, |w, _| {
+        w.try_find("management-field-1").is_some()
+    });
     cx.update_window(window, |_, w, cx| {
         assert_eq!(cx.windows().len(), 1);
+        assert!(w.try_find("management-configure-local").is_none());
         w.press("escape", cx);
     })
     .unwrap();
@@ -330,6 +342,14 @@ fn choose_directory_and_run_manual_backup_in_place(cx: &mut TestAppContext) {
         });
         cx.update_window(window, |_, w, cx| open_dialog(w, cx))
             .unwrap();
+        spin(cx, window, |w, _| {
+            !w.find_all_by_label(anynote_core::tr!("management.local_backup"))
+                .is_empty()
+        });
+        cx.update_window(window, |_, w, cx| {
+            media_ui::click_label(w, anynote_core::tr!("management.local_backup"), cx);
+        })
+        .unwrap();
         spin(cx, window, |w, _| {
             w.try_find("management-configure-local")
                 .is_some_and(|b| b.disabled() != Some(true))

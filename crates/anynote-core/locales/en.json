@@ -658,7 +658,7 @@
   "workspace.backend_disconnected_reconnect_to_continue": "Backend disconnected. Reconnect to continue.",
   "workspace.backend_disconnected_settings_have_not_been_saved": "Backend disconnected. Settings have not been saved.",
   "workspace.backend_unavailable": "Backend unavailable",
-  "workspace.backup_and_restore": "Backup and restore",
+  "workspace.backup_and_restore": "Sync and backup",
   "workspace.body_font": "Body font",
   "workspace.body_font_size": "Body font size",
   "workspace.body_paragraph": "Body paragraph",

@@ -36,7 +36,7 @@ Captures are temporary: a new capture replaces the previous one, and refreshing 
 Use matching versions of the extension, desktop app, and [Cloudflare service](../cloudflare-sync/README.md).
 
 1. Configure the desktop app's cloud sync connection.
-2. Click the cloud button in the desktop sidebar, then open **Backup and restore → Capture devices**. Generate and copy a one-time pairing code.
+2. Click the cloud button in the desktop sidebar, then open **Sync and backup → Capture devices**. Generate and copy a one-time pairing code.
 3. Open the extension settings, enter the HTTPS Worker root URL and pairing code, and allow access to the service origin.
 4. Sync notebooks from the desktop app, click refresh in extension settings to update the available import notebooks.
 5. Return to the capture panel and choose **导入云端**. Select a notebook and directory for each import, then confirm. The capture enters the cloud inbox and is imported into the selected directory on the next desktop sync.
