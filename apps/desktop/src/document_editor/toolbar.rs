@@ -1,6 +1,12 @@
 use super::*;
 use anynote_editor::inline::Mark;
-use gpui_kit::component::{FocusableExt, separator::Separator, toolbar::Toolbar};
+use gpui_kit::component::{
+    FocusableExt,
+    color_picker::{ColorPicker, ColorPickerEvent},
+    separator::Separator,
+    toolbar::Toolbar,
+    tooltip::Tooltip,
+};
 
 pub(super) fn commands() -> [(&'static str, &'static str, IconName); 22] {
     [
@@ -174,6 +180,103 @@ fn action_button(id: impl Into<ElementId>, icon: Icon, label: impl Into<SharedSt
 }
 
 impl DocumentEditor {
+    pub(super) fn install_color_pickers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for (picker, property) in [
+            (&self.text_color, "color"),
+            (&self.highlight_color, "background-color"),
+        ] {
+            self.lifecycle.push(cx.subscribe_in(
+                picker,
+                window,
+                move |this, picker, _: &ColorPickerEvent, window, cx| {
+                    if this.is_composing() || !this.can_style_text() {
+                        this.sync_color_pickers(window, cx);
+                        return;
+                    }
+                    let value = picker
+                        .read(cx)
+                        .value_hex()
+                        .unwrap_or_else(|| "default".into());
+                    let result = this.state.command(&format!("style:{property}:{value}"));
+                    this.changed(result, window, cx);
+                    if !picker.read(cx).is_open() {
+                        this.focus.focus(window, cx);
+                    }
+                },
+            ));
+        }
+        self.sync_color_pickers(window, cx);
+    }
+
+    pub(super) fn sync_color_pickers(&self, window: &mut Window, cx: &mut Context<Self>) {
+        for (picker, property) in [
+            (&self.text_color, "color"),
+            (&self.highlight_color, "background-color"),
+        ] {
+            let color = match self.state.marks.style().get(property) {
+                Some(StyleProperty::Color(color) | StyleProperty::Highlight(color)) => Some(*color),
+                _ => None,
+            };
+            let current = picker
+                .read(cx)
+                .value_hex()
+                .and_then(|hex| u32::from_str_radix(hex.trim_start_matches('#'), 16).ok());
+            if current != color {
+                picker.update(cx, |picker, cx| match color {
+                    Some(color) => picker.set_value(rgb(color), window, cx),
+                    None => picker.clear_value(window, cx),
+                });
+            }
+        }
+    }
+
+    fn can_style_text(&self) -> bool {
+        matches!(
+            self.state.projection.leaves[self.state.projection.at(self.state.head).0].kind,
+            NodeKind::Paragraph | NodeKind::Heading(_) | NodeKind::Cell
+        )
+    }
+
+    fn color_picker(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        clear_label: &'static str,
+        icon: IconName,
+        picker: &Entity<ColorPickerState>,
+        cx: &App,
+    ) -> AnyElement {
+        if self.is_composing() || !self.can_style_text() {
+            return icon_button(id, icon, label)
+                .w_9()
+                .disabled(true)
+                .into_any_element();
+        }
+        div()
+            .id(id)
+            .test_support()
+            .rounded(cx.theme().radius)
+            .hover(|view| view.bg(cx.theme().accent))
+            .tooltip(move |window, cx| Tooltip::new(label).build(window, cx))
+            .child(
+                ColorPicker::new(picker)
+                    .small()
+                    .accessibility_label(label)
+                    .clearable(clear_label)
+                    .icon(crate::assets::toolbar_icon(icon))
+                    .w_9()
+                    .h_7()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(cx.theme().radius)
+                    .border_b_2()
+                    .border_color(picker.read(cx).value().unwrap_or(cx.theme().transparent))
+                    .when(picker.read(cx).is_open(), |view| view.bg(cx.theme().accent)),
+            )
+            .into_any_element()
+    }
+
     pub(super) fn format_button(
         &self,
         id: impl Into<ElementId>,
@@ -254,10 +357,7 @@ impl DocumentEditor {
         let focus = self.focus.clone();
         let current = self.state.marks.style().get(property).cloned();
         let choices = choices.to_vec();
-        let editable = matches!(
-            self.state.projection.leaves[self.state.projection.at(self.state.head).0].kind,
-            NodeKind::Paragraph | NodeKind::Heading(_) | NodeKind::Cell
-        );
+        let editable = self.can_style_text();
         let button = if let Some(icon) = icon {
             icon_button(id, icon, label.to_owned())
                 .w_9()
@@ -353,7 +453,7 @@ impl DocumentEditor {
         };
         let size = match self.state.marks.style().get("font-size") {
             Some(StyleProperty::Size(size)) => size.to_string(),
-            _ => format!("{:.0}", self.appearance.body_font_size * 0.75),
+            _ => format!("{:.0}", self.appearance.body_font_size),
         };
         toolbar = toolbar
             .content(self.style_menu(
@@ -377,16 +477,17 @@ impl DocumentEditor {
                 "font-size",
                 &[
                     (anynote_core::tr!("document_editor.default"), "default"),
-                    ("8", "8pt"),
-                    ("10", "10pt"),
-                    ("12", "12pt"),
-                    ("14", "14pt"),
-                    ("16", "16pt"),
-                    ("18", "18pt"),
-                    ("24", "24pt"),
-                    ("32", "32pt"),
-                    ("48", "48pt"),
-                    ("72", "72pt"),
+                    ("8", "8px"),
+                    ("10", "10px"),
+                    ("12", "12px"),
+                    ("14", "14px"),
+                    ("16", "16px"),
+                    ("18", "18px"),
+                    ("24", "24px"),
+                    ("32", "32px"),
+                    ("48", "48px"),
+                    ("72", "72px"),
+                    ("96", "96px"),
                 ],
             ))
             .content(separator());
@@ -399,34 +500,21 @@ impl DocumentEditor {
             );
         }
         toolbar = toolbar
-            .content(self.style_menu(
+            .content(self.color_picker(
                 "text-color",
                 anynote_core::tr!("document_editor.text_color"),
-                Some(IconName::Baseline),
-                "color",
-                &[
-                    (anynote_core::tr!("document_editor.default"), "default"),
-                    (anynote_core::tr!("document_editor.red"), "#dc2626"),
-                    (anynote_core::tr!("document_editor.orange"), "#ea580c"),
-                    (anynote_core::tr!("document_editor.green"), "#16a34a"),
-                    (anynote_core::tr!("document_editor.blue"), "#2563eb"),
-                    (anynote_core::tr!("document_editor.purple"), "#9333ea"),
-                    (anynote_core::tr!("document_editor.gray"), "#64748b"),
-                ],
+                anynote_core::tr!("document_editor.default"),
+                IconName::Baseline,
+                &self.text_color,
+                cx,
             ))
-            .content(self.style_menu(
+            .content(self.color_picker(
                 "text-highlight",
                 anynote_core::tr!("document_editor.highlight"),
-                Some(IconName::Highlighter),
-                "background-color",
-                &[
-                    (anynote_core::tr!("document_editor.none"), "default"),
-                    (anynote_core::tr!("document_editor.yellow"), "#fef08a"),
-                    (anynote_core::tr!("document_editor.green"), "#bbf7d0"),
-                    (anynote_core::tr!("document_editor.blue"), "#bfdbfe"),
-                    (anynote_core::tr!("document_editor.purple"), "#e9d5ff"),
-                    (anynote_core::tr!("document_editor.pink"), "#fbcfe8"),
-                ],
+                anynote_core::tr!("document_editor.none"),
+                IconName::Highlighter,
+                &self.highlight_color,
+                cx,
             ))
             .content(separator());
         let leaf = &self.state.projection.leaves[self.state.projection.at(self.state.head).0];

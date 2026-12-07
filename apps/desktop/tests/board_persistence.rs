@@ -229,12 +229,11 @@ fn real_backend_atomic_board_retry_transfer_archive_and_export() {
         first
     );
     let other = f.doc(Command::CreateDocument);
-    let changed_png = anynote_desktop::image::codec::rotate(
-        &original,
-        1,
-        &std::sync::atomic::AtomicBool::new(false),
-    )
-    .unwrap();
+    let mut changed = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(3, 2)
+        .write_to(&mut changed, image::ImageFormat::Png)
+        .unwrap();
+    let changed_png = changed.into_inner();
     f.call(Command::Image(ImageCommand::Release {
         document: base.id().clone(),
         resources: vec![image_id],

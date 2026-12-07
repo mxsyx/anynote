@@ -176,6 +176,7 @@ impl HslaSliders {
 /// application owns the palette, popup, layout, and every visual decision.
 pub struct ColorPickerState {
     focus_handle: FocusHandle,
+    alpha_enabled: bool,
     value: Option<Hsla>,
     preview: Option<Hsla>,
     open: bool,
@@ -232,6 +233,7 @@ impl ColorPickerState {
 
         Self {
             focus_handle: cx.focus_handle(),
+            alpha_enabled: true,
             value: None,
             preview: None,
             open: false,
@@ -245,11 +247,32 @@ impl ColorPickerState {
 
     /// Sets the initial committed and previewed color.
     pub fn default_value(mut self, value: impl Into<Hsla>) -> Self {
-        let value = value.into();
+        let value = self.normalize_color(value.into());
         self.value = Some(value);
         self.preview = Some(value);
         self.needs_slider_sync = true;
         self
+    }
+
+    /// Restricts this picker to opaque colors when disabled. Enabled by default.
+    pub fn alpha(mut self, enabled: bool) -> Self {
+        self.alpha_enabled = enabled;
+        self.value = self.value.map(|value| self.normalize_color(value));
+        self.preview = self.preview.map(|value| self.normalize_color(value));
+        self.needs_slider_sync = true;
+        self
+    }
+
+    /// Returns whether translucent colors are supported.
+    pub fn is_alpha_enabled(&self) -> bool {
+        self.alpha_enabled
+    }
+
+    fn normalize_color(&self, mut value: Hsla) -> Hsla {
+        if !self.alpha_enabled {
+            value.a = 1.;
+        }
+        value
     }
 
     /// Returns the committed color.
@@ -307,6 +330,7 @@ impl ColorPickerState {
 
     /// Updates the transient preview color and the hex field that shows it.
     pub fn preview_color(&mut self, value: Hsla, window: &mut Window, cx: &mut Context<Self>) {
+        let value = self.normalize_color(value);
         self.preview = Some(value);
         self.write_hex_input(Some(value), window, cx);
         cx.notify();
@@ -330,6 +354,9 @@ impl ColorPickerState {
         let Some(value) = parse_hex(value) else {
             return false;
         };
+        if !self.alpha_enabled && value.a < 1. {
+            return false;
+        }
         self.preview = Some(value);
         cx.notify();
         true
@@ -343,6 +370,9 @@ impl ColorPickerState {
         cx: &mut Context<Self>,
     ) -> Option<Hsla> {
         let value = parse_hex(value)?;
+        if !self.alpha_enabled && value.a < 1. {
+            return None;
+        }
         self.select_color(value, window, cx);
         Some(value)
     }
@@ -351,6 +381,12 @@ impl ColorPickerState {
     pub fn select_color(&mut self, value: Hsla, window: &mut Window, cx: &mut Context<Self>) {
         self.open = false;
         self.update_value(Some(value), true, window, cx);
+    }
+
+    /// Clears the color as a user action and closes the picker.
+    pub fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open = false;
+        self.update_value(None, true, window, cx);
     }
 
     /// Commits a color without changing the open state, as a slider drag does.
@@ -400,6 +436,7 @@ impl ColorPickerState {
         cx: &mut Context<Self>,
     ) {
         self.needs_slider_sync = false;
+        let value = value.map(|value| self.normalize_color(value));
         self.value = value;
         self.preview = value;
         self.write_hex_input(value, window, cx);
@@ -420,6 +457,7 @@ impl ColorPickerState {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let value = self.normalize_color(value);
         self.needs_slider_sync = false;
         self.value = Some(value);
         self.preview = Some(value);

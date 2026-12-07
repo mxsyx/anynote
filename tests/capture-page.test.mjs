@@ -126,7 +126,7 @@ test.each(["both", "response", "selection"])(
   },
 );
 
-test("new message attributes select the displayed branch instead of the API default branch", async () => {
+test("exports only assistant replies from the displayed branch while traversing user nodes", async () => {
   document.body.innerHTML = `<div data-response-body="answer"><div data-chatgpt-selection-message-id="answer">${webImages}</div></div>`;
   vi.stubGlobal("fetch", async (path) =>
     Response.json(
@@ -136,15 +136,24 @@ test("new message attributes select the displayed branch instead of the API defa
             title: "向量",
             current_node: "other",
             mapping: {
-              answer: {
+              question: {
                 parent: null,
+                message: {
+                  author: { role: "user" },
+                  content: {
+                    parts: ["User question", { type: "image_asset_pointer" }],
+                  },
+                },
+              },
+              answer: {
+                parent: "question",
                 message: {
                   author: { role: "assistant" },
                   content: { parts: [imageGroupToken] },
                 },
               },
               other: {
-                parent: null,
+                parent: "question",
                 message: {
                   author: { role: "assistant" },
                   content: { parts: ["Other branch"] },
@@ -156,9 +165,14 @@ test("new message attributes select the displayed branch instead of the API defa
   );
   const data = await readChatGPT();
   assert.equal(data.currentNode, "answer");
+  assert.equal(data.nodes.find((node) => node.id === "question").message, null);
+  assert.equal(
+    data.nodes.find((node) => node.id === "answer").parent,
+    "question",
+  );
   const converted = conversationMarkdown(data);
   assert.deepEqual(converted.messageIds, ["answer"]);
-  assert.doesNotMatch(converted.body, /Other branch/);
+  assert.doesNotMatch(converted.body, /Other branch|User question|## 用户/);
   assert.deepEqual(converted.missing, []);
 });
 

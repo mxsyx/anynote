@@ -8,6 +8,7 @@ pub struct TextStyle {
 pub enum StyleProperty {
     Underline,
     Font(String),
+    /// Font size in CSS pixels, before interface zoom.
     Size(u8),
     Color(u32),
     Highlight(u32),
@@ -38,7 +39,7 @@ impl StyleProperty {
         match self {
             Self::Underline => "underline".into(),
             Self::Font(value) | Self::Align(value) => value.clone(),
-            Self::Size(value) => format!("{value}pt"),
+            Self::Size(value) => format!("{value}px"),
             Self::Color(value) | Self::Highlight(value) => format!("#{value:06x}"),
             Self::LineHeight(value) => format!("{}.{:02}", value / 100, value % 100),
             Self::Indent(value) => format!("{}em", u16::from(*value) * 2),
@@ -58,10 +59,10 @@ impl StyleProperty {
             }
             "font-size" => Self::Size(
                 value
-                    .strip_suffix("pt")?
+                    .strip_suffix("px")?
                     .parse::<u8>()
                     .ok()
-                    .filter(|size| (8..=72).contains(size))?,
+                    .filter(|size| (8..=96).contains(size))?,
             ),
             "color" | "background-color" => {
                 let hex = value.strip_prefix('#')?;

@@ -1,11 +1,10 @@
-use anynote_desktop::image::codec;
 use anynote_services::{open_export::*, transfer::*};
 use anynote_storage::notebook::*;
-use std::{fs, io::Cursor, path::PathBuf, sync::atomic::AtomicBool};
+use std::{fs, io::Cursor, path::PathBuf};
 use uuid::Uuid;
 
 #[test]
-fn copy_and_export_keep_current_image_and_annotation_hashes() {
+fn copy_and_export_keep_current_image_bytes() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../tmp/tests/desktop/image-storage")
         .join(Uuid::new_v4().to_string());
@@ -19,26 +18,24 @@ fn copy_and_export_keep_current_image_and_annotation_hashes() {
     .write_to(&mut out, image::ImageFormat::Png)
     .unwrap();
     let original = out.into_inner();
-    let rotated = codec::rotate(&original, 1, &AtomicBool::new(false)).unwrap();
-    let (a, b) = (original.clone(), rotated.clone());
-    let (request,old_hash,new_hash) = q.submit(move |s| {
+    let mut replacement = Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(8, 12)
+        .write_to(&mut replacement, image::ImageFormat::Png)
+        .unwrap();
+    let updated = replacement.into_inner();
+    let (a, b) = (original.clone(), updated.clone());
+    let (request,new_hash) = q.submit(move |s| {
         let source=s.create_notebook("source")?.id;
         let target=s.create_notebook("target")?.id;
         let book=s.notebook(&source)?;
         let resource=Uuid::new_v4().to_string();
         let note=book.create_node(&CreateNode::note("image",format!(":::anynote{{type=\"core.image\" version=\"1\"}}\n{{\"resourceId\":\"{resource}\",\"width\":320,\"future\":12345678901234567890}}\n:::")),
             &[ResourceWrite::bytes(resource.clone(),"original.png".into(),"image/png".into(),a)?])?;
-        let head=note.head_revision_id.as_ref().unwrap();
-        let old_hash=book.read().resources_at_revision(&note.node.id,head)?[0].asset_hash.clone();
-        book.add_image_annotation(&note.node.id,head,&resource,&AnnotationInput {
-            asset_hash:old_hash.clone(),page:1,selector:vec![Rectangle{x:0.1,y:0.2,width:0.3,height:0.4}],
-            quote:String::new(),body:"old region".into(),color:"#ff0000".into(),
-        })?;
         let updated=book.save_note(&note.node.id,1,&NotePatch::default(),&[
-            ResourceWrite::bytes(resource,"rotated.png".into(),"image/png".into(),b)?])?;
+            ResourceWrite::bytes(resource,"updated.png".into(),"image/png".into(),b)?])?;
         let new_hash=book.read().resources_at_revision(&note.node.id,updated.head_revision_id.as_ref().unwrap())?[0].asset_hash.clone();
         Ok((TransferRequest{notebook_id:source,target_notebook_id:target,id:note.node.id,
-            target_parent_id:None,mode:TransferMode::Copy,operation_id:Uuid::new_v4().to_string(),expected_revision:2},old_hash,new_hash))
+            target_parent_id:None,mode:TransferMode::Copy,operation_id:Uuid::new_v4().to_string(),expected_revision:2},new_hash))
     }).unwrap().wait().unwrap();
     let copied = transfer_node(&q, request.clone()).unwrap().wait().unwrap();
     let cut = |mode| {
@@ -60,7 +57,7 @@ fn copy_and_export_keep_current_image_and_annotation_hashes() {
     let pins = book.revision_resources().unwrap();
     assert_eq!(pins.len(), 1);
     {
-        let (hash, expected) = (&new_hash, &rotated);
+        let (hash, expected) = (&new_hash, &updated);
         let pin = pins.iter().find(|r| &r.asset_hash == hash).unwrap();
         let mut asset = book
             .resource(
@@ -73,20 +70,9 @@ fn copy_and_export_keep_current_image_and_annotation_hashes() {
             *expected
         );
     }
-    let annotations = book.annotations(&copied.id, false).unwrap();
-    assert_eq!(annotations.len(), 1);
-    assert_eq!(annotations[0].target_asset_hash, old_hash);
-    assert_eq!(
-        annotations[0].selector,
-        serde_json::json!([{"x":0.1,"y":0.2,"width":0.3,"height":0.4}])
-    );
     let full = cut(SnapshotMode::Full);
     let frozen = ReadonlyNotebook::open(full.path(), Some(&request.target_notebook_id)).unwrap();
     assert_eq!(frozen.revision_resources().unwrap().len(), 1);
-    assert_eq!(
-        frozen.annotations(&copied.id, false).unwrap()[0].target_asset_hash,
-        old_hash
-    );
     drop(frozen);
     drop(full);
     let output = root.join("markdown");
@@ -105,7 +91,7 @@ fn copy_and_export_keep_current_image_and_annotation_hashes() {
     assert_eq!(paths.len(), 1);
     assert_eq!(
         fs::read(output.join(paths.values().next().unwrap().as_str().unwrap())).unwrap(),
-        rotated
+        updated
     );
     drop(book);
     drop(source_cut);

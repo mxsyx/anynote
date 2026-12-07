@@ -11,7 +11,9 @@ pub use gpui_base::{ColorPickerEvent, ColorPickerState};
 
 use crate::{
     ActiveTheme as _, Colorize as _, Icon, Selectable, Sizable, Size, StyleSized, StyledExt as _,
-    ThemeStyled as _, h_flex,
+    ThemeStyled as _,
+    button::{Button, ButtonVariants},
+    h_flex,
     input::{Input, input_style},
     popover::Popover,
     select::Caret,
@@ -66,6 +68,7 @@ pub struct ColorPicker {
     /// Draws the trigger as a framed field, see [`ColorSelect`].
     field: bool,
     placeholder: Option<SharedString>,
+    clear_label: Option<SharedString>,
 }
 
 impl ColorPicker {
@@ -83,6 +86,7 @@ impl ColorPicker {
             anchor: Anchor::TopLeft,
             field: false,
             placeholder: None,
+            clear_label: None,
         }
     }
 
@@ -120,6 +124,12 @@ impl ColorPicker {
     /// label.
     pub fn accessibility_label(mut self, label: impl Into<SharedString>) -> Self {
         self.accessibility_label = Some(label.into());
+        self
+    }
+
+    /// Adds a command that clears the color and emits a change with `None`.
+    pub fn clearable(mut self, label: impl Into<SharedString>) -> Self {
+        self.clear_label = Some(label.into());
         self
     }
 
@@ -203,6 +213,19 @@ impl ColorPicker {
                                 .rounded(cx.theme().radius),
                         )
                         .child(Input::new(self.state.read(cx).hex_input()).small().px_2p5()),
+                )
+            })
+            .when_some(self.clear_label.clone(), |this, label| {
+                let state = self.state.clone();
+                this.child(Separator::horizontal()).child(
+                    Button::new("clear-color")
+                        .small()
+                        .ghost()
+                        .w_full()
+                        .label(label)
+                        .on_click(move |_, window, cx| {
+                            state.update(cx, |state, cx| state.clear(window, cx));
+                        }),
                 )
             })
     }
@@ -382,40 +405,46 @@ impl ColorPicker {
                             .child(format!("{:.0}", slider_color.l * 100.)),
                     ),
             )
-            .child(
-                h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        div()
-                            .min_w_16()
-                            .text_xs()
-                            .text_color(label_color)
-                            .child(t!("ColorPicker.Alpha")),
-                    )
-                    .child(
-                        div()
-                            .relative()
-                            .flex()
-                            .items_center()
-                            .flex_1()
-                            .h_8()
-                            .child(self.render_slider_track_gradient(alpha_start, alpha_end, cx))
-                            .child(
-                                Slider::new(sliders.alpha())
-                                    .flex_1()
-                                    .bg(cx.theme().transparent),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .w_10()
-                            .text_xs()
-                            .text_color(label_color)
-                            .text_align(TextAlign::Right)
-                            .child(format!("{:.0}", slider_color.a * 100.)),
-                    ),
-            )
+            .when(self.state.read(cx).is_alpha_enabled(), |this| {
+                this.child(
+                    h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            div()
+                                .min_w_16()
+                                .text_xs()
+                                .text_color(label_color)
+                                .child(t!("ColorPicker.Alpha")),
+                        )
+                        .child(
+                            div()
+                                .relative()
+                                .flex()
+                                .items_center()
+                                .flex_1()
+                                .h_8()
+                                .child(self.render_slider_track_gradient(
+                                    alpha_start,
+                                    alpha_end,
+                                    cx,
+                                ))
+                                .child(
+                                    Slider::new(sliders.alpha())
+                                        .flex_1()
+                                        .bg(cx.theme().transparent),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .w_10()
+                                .text_xs()
+                                .text_color(label_color)
+                                .text_align(TextAlign::Right)
+                                .child(format!("{:.0}", slider_color.a * 100.)),
+                        ),
+                )
+            })
     }
 
     fn render_slider_track(&self, colors: Vec<Hsla>, _: &App) -> impl IntoElement {
@@ -486,6 +515,9 @@ impl RenderOnce for ColorPicker {
         BaseColorPicker::new(self.id.clone())
             .when(self.field, |this| this.w_full())
             .refine_style(&self.style)
+            .when(focused && !self.field, |this| {
+                this.focus_ring_style(window, cx)
+            })
             .open(open)
             .track_focus(&focus_handle)
             .when_some(
@@ -506,6 +538,15 @@ impl RenderOnce for ColorPicker {
                     })
                     .when(self.field, |this| {
                         this.trigger_style(StyleRefinement::default().w_full())
+                    })
+                    .when(!self.field && self.icon.is_some(), |this| {
+                        this.trigger_style(
+                            StyleRefinement::default()
+                                .size_full()
+                                .flex()
+                                .items_center()
+                                .justify_center(),
+                        )
                     })
                     .trigger(ColorPickerButton {
                         id: "trigger".into(),

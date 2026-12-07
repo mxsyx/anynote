@@ -1,4 +1,4 @@
-//! Byte sniffing, bounded static previews and lossless PNG versions. No UI or file I/O.
+//! Byte sniffing and bounded static previews. No UI or file I/O.
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbaImage};
 use std::{
     io::Cursor,
@@ -11,7 +11,6 @@ use std::{
 pub const MAX_BYTES: usize = 50 * 1024 * 1024;
 pub const MAX_PIXELS: u64 = 40_000_000;
 pub const MAX_EDGE: u32 = 16_384;
-pub const EDIT_PIXELS: u64 = 24_000_000;
 // Serial decoding keeps several visible image blocks from multiplying the peak raster budget.
 static DECODER: Mutex<()> = Mutex::new(());
 static SVG_FONTS: LazyLock<Arc<resvg::usvg::fontdb::Database>> = LazyLock::new(|| {
@@ -37,7 +36,6 @@ pub struct Metadata {
     pub width: u32,
     pub height: u32,
     pub mime: String,
-    pub exif: Vec<(String, String)>,
 }
 pub struct Preview {
     pub pixels: RgbaImage,
@@ -145,17 +143,10 @@ pub fn inspect(bytes: &[u8]) -> Result<Metadata> {
             ) {
                 std::mem::swap(&mut width, &mut height);
             }
-            let exif = decoder
-                .exif_metadata()
-                .ok()
-                .flatten()
-                .map(|b| exif(&b))
-                .unwrap_or_default();
             Ok(Metadata {
                 width,
                 height,
                 mime: format.to_mime_type().into(),
-                exif,
             })
         }
         None => {
@@ -166,7 +157,6 @@ pub fn inspect(bytes: &[u8]) -> Result<Metadata> {
                 width: s.width(),
                 height: s.height(),
                 mime: "image/svg+xml".into(),
-                exif: vec![],
             })
         }
     }
@@ -237,133 +227,4 @@ pub fn preview(bytes: &[u8], requested: u32, cancel: &AtomicBool) -> Result<Prev
         preview_edge(metadata.width, metadata.height, requested),
         cancel,
     )
-}
-pub fn rotate(bytes: &[u8], turns: u8, cancel: &AtomicBool) -> Result<Vec<u8>> {
-    let _guard = DECODER
-        .lock()
-        .map_err(|_| anynote_core::tr!("image.image_decoder_unavailable"))?;
-    check(cancel)?;
-    let metadata = inspect(bytes)?;
-    if u64::from(metadata.width) * u64::from(metadata.height) > EDIT_PIXELS {
-        return Err(
-            anynote_core::tr!("image.images_over_24_mp_cannot_be_rotated_and_saved").into(),
-        );
-    }
-    let decoded = decode(bytes, MAX_EDGE, cancel)?;
-    let pixels = match turns % 4 {
-        1 => image::imageops::rotate90(&decoded.pixels),
-        2 => image::imageops::rotate180(&decoded.pixels),
-        3 => image::imageops::rotate270(&decoded.pixels),
-        _ => decoded.pixels,
-    };
-    check(cancel)?;
-    let mut output = Cursor::new(Vec::new());
-    DynamicImage::ImageRgba8(pixels)
-        .write_to(&mut output, ImageFormat::Png)
-        .map_err(|_| anynote_core::tr!("image.could_not_encode_image"))?;
-    let bytes = output.into_inner();
-    if bytes.len() > MAX_BYTES {
-        return Err(anynote_core::tr!("image.rotated_image_exceeds_50_mib").into());
-    }
-    check(cancel)?;
-    Ok(bytes)
-}
-
-/// Read only the bounded IFD0/Exif facts used by the reader, never GPS or MakerNote.
-fn exif(bytes: &[u8]) -> Vec<(String, String)> {
-    let bytes = bytes.strip_prefix(b"Exif\0\0").unwrap_or(bytes);
-    let little = bytes.starts_with(b"II");
-    if !little && !bytes.starts_with(b"MM") {
-        return vec![];
-    }
-    let u16_at = |at: usize| -> Option<u16> {
-        let b: [u8; 2] = bytes.get(at..at.checked_add(2)?)?.try_into().ok()?;
-        Some(if little {
-            u16::from_le_bytes(b)
-        } else {
-            u16::from_be_bytes(b)
-        })
-    };
-    let u32_at = |at: usize| -> Option<u32> {
-        let b: [u8; 4] = bytes.get(at..at.checked_add(4)?)?.try_into().ok()?;
-        Some(if little {
-            u32::from_le_bytes(b)
-        } else {
-            u32::from_be_bytes(b)
-        })
-    };
-    if u16_at(2) != Some(42) {
-        return vec![];
-    }
-    let mut dirs = vec![u32_at(4).unwrap_or(0) as usize];
-    let mut output = vec![];
-    for depth in 0..2 {
-        let Some(&offset) = dirs.get(depth) else {
-            break;
-        };
-        for ix in 0..u16_at(offset).unwrap_or(0).min(256) as usize {
-            let at = offset + 2 + ix * 12;
-            let Some(tag) = u16_at(at) else {
-                break;
-            };
-            if tag == 0x8769 {
-                dirs.push(u32_at(at + 8).unwrap_or(0) as usize);
-                continue;
-            }
-            let name = match tag {
-                0x010e => "ImageDescription",
-                0x010f => "Make",
-                0x0110 => "Model",
-                0x0112 => "Orientation",
-                0x0131 => "Software",
-                0x0132 => "DateTime",
-                0x829a => "ExposureTime",
-                0x829d => "FNumber",
-                0x8827 => "ISOSpeedRatings",
-                0x9003 => "DateTimeOriginal",
-                0x9004 => "DateTimeDigitized",
-                0x920a => "FocalLength",
-                0xa002 => "PixelXDimension",
-                0xa003 => "PixelYDimension",
-                0xa405 => "FocalLengthIn35mmFilm",
-                _ => continue,
-            };
-            let kind = u16_at(at + 2).unwrap_or(0);
-            let count = u32_at(at + 4).unwrap_or(0).min(512) as usize;
-            let unit = match kind {
-                1 | 2 => 1,
-                3 => 2,
-                4 => 4,
-                5 => 8,
-                _ => continue,
-            };
-            let start = if count * unit <= 4 {
-                at + 8
-            } else {
-                u32_at(at + 8).unwrap_or(0) as usize
-            };
-            if bytes
-                .get(start..start.saturating_add(count * unit))
-                .is_none()
-                || count == 0
-            {
-                continue;
-            }
-            let value = match kind {
-                2 => String::from_utf8_lossy(&bytes[start..start + count])
-                    .trim_end_matches('\0')
-                    .to_string(),
-                3 => u16_at(start).unwrap_or(0).to_string(),
-                4 => u32_at(start).unwrap_or(0).to_string(),
-                5 => format!(
-                    "{}/{}",
-                    u32_at(start).unwrap_or(0),
-                    u32_at(start + 4).unwrap_or(0)
-                ),
-                _ => bytes[start].to_string(),
-            };
-            output.push((name.into(), value));
-        }
-    }
-    output
 }

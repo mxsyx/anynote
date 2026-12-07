@@ -193,10 +193,7 @@ impl Uploads {
         let ticket = queue
             .submit(move |catalog| {
                 let scope = match &command {
-                    ImageCommand::Info { scope }
-                    | ImageCommand::Annotations { scope }
-                    | ImageCommand::Annotate { scope, .. }
-                    | ImageCommand::DeleteAnnotation { scope, .. } => scope,
+                    ImageCommand::Info { scope } => scope,
                     _ => unreachable!(),
                 };
                 let book = catalog.notebook(&scope.document.notebook().to_string())?;
@@ -214,56 +211,6 @@ impl Uploads {
                         length: info.size,
                         mime: info.mime,
                     },
-                    ImageCommand::Annotations { .. } => ImageReply::Annotations {
-                        annotations: book
-                            .read()
-                            .annotations(&note, false)?
-                            .into_iter()
-                            .map(|a| {
-                                Ok(ImageAnnotation {
-                                    id: Uuid::parse_str(&a.id)
-                                        .expect("storage validates annotation IDs"),
-                                    hash: a.target_asset_hash,
-                                    rectangles: serde_json::from_value(a.selector)?,
-                                    body: a.body,
-                                })
-                            })
-                            .collect::<ReadResult<_>>()?,
-                    },
-                    ImageCommand::Annotate {
-                        hash,
-                        rectangle: r,
-                        body,
-                        ..
-                    } => {
-                        book.add_image_annotation(
-                            &note,
-                            &revision,
-                            &resource,
-                            &AnnotationInput {
-                                asset_hash: hash,
-                                page: 1,
-                                selector: vec![Rectangle {
-                                    x: r.x,
-                                    y: r.y,
-                                    width: r.width,
-                                    height: r.height,
-                                }],
-                                quote: String::new(),
-                                body,
-                                color: "yellow".into(),
-                            },
-                        )?;
-                        ImageReply::Ack
-                    }
-                    ImageCommand::DeleteAnnotation { annotation, .. } => {
-                        if book.read().annotations(&note, false)?.iter().any(|a| {
-                            a.id == annotation.to_string() && a.target_asset_hash == info.hash
-                        }) {
-                            book.delete_annotation(&annotation.to_string())?;
-                        }
-                        ImageReply::Ack
-                    }
                     _ => unreachable!(),
                 })
             })

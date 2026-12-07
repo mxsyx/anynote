@@ -401,7 +401,7 @@ impl Workspace {
         if self.busy {
             return;
         }
-        if (snapshot.primary_pdf().is_some() || snapshot.primary_image().is_some())
+        if snapshot.primary_pdf().is_some()
             && let Err(error) = crate::document_editor::open_document(snapshot, cx)
         {
             self.status = anynote_core::tr!("workspace.could_not_open_reader", error = error);

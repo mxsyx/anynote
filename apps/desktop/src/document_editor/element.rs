@@ -142,7 +142,10 @@ impl Element for EditorElement {
                 // Caret thickness is one physical device pixel, independent of UI zoom.
                 let (ix, _) = view.state.display_at(view.state.display_head());
                 let clip = view.leaf_viewport(ix, bounds);
-                if caret.intersects(&clip) {
+                if caret.intersects(&clip)
+                    && (view.state.projection.leaves[ix].kind != NodeKind::Rule
+                        || view.state.composing_leaf(ix))
+                {
                     window.paint_quad(fill(caret.intersect(&clip), cx.theme().foreground));
                 }
             }
@@ -248,7 +251,10 @@ impl DocumentEditor {
             .leaves
             .iter()
             .enumerate()
-            .filter_map(|(ix, _)| {
+            .filter_map(|(ix, leaf)| {
+                if leaf.kind == NodeKind::Rule && !self.state.composing_leaf(ix) {
+                    return None;
+                }
                 let logical_start = self.state.display_leaf_start(ix);
                 let logical_end = logical_start + self.state.display_leaf_text(ix).len();
                 let mut decorations = Vec::new();

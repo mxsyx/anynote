@@ -17,7 +17,7 @@ impl DocumentEditor {
                 StyleProperty::Underline => mark.underline(),
                 StyleProperty::Font(font) => mark.with_font_family(font.clone()),
                 StyleProperty::Size(size) => mark.with_font_size_scale(
-                    f32::from(*size) * 4. / 3. / self.appearance.body_font_size / heading_scale,
+                    f32::from(*size) / self.appearance.body_font_size / heading_scale,
                 ),
                 StyleProperty::Color(color) => mark.with_foreground(rgb(*color).into()),
                 StyleProperty::Highlight(color) => mark.highlight(rgb(*color).into()),

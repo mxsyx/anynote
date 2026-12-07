@@ -1,14 +1,14 @@
 use super::*;
 use crate::{
     backend_session::BackendSession,
-    image::{ImageVersion, ImageView, codec},
+    image::{ImagePreview, codec},
 };
 use anynote_core::{
     backend::Command,
     image::{ImageCommand, ImageScope},
 };
 use gpui_kit::component::{
-    FocusableExt,
+    menu::{ContextMenuExt, PopupMenuItem},
     resizable::{HandleEdge, resize_handle},
 };
 use sha2::{Digest, Sha256};
@@ -43,16 +43,20 @@ struct ImageResize {
 pub(super) struct Images {
     pub selected: Option<anynote_editor::model::BlockId>,
     resize: Option<ImageResize>,
-    cache: HashMap<Uuid, Entity<ImageView>>,
+    cache: HashMap<Uuid, Entity<ImagePreview>>,
     observations: HashMap<Uuid, Subscription>,
     queued: HashSet<Uuid>,
     pub previews: HashSet<Uuid>,
-    pub active: Option<Entity<ImageView>>,
-    subscription: Option<Subscription>,
+    operation: Option<Task<()>>,
+    transferring: bool,
+    copying: bool,
+    paste_after_copy: bool,
+    primary_width: Option<u32>,
     task: Option<Task<()>>,
     pub importing: bool,
     pub staged: StagedImages,
     cancel: Arc<AtomicBool>,
+    transfer_cancel: Arc<AtomicBool>,
 }
 impl DocumentEditor {
     pub(super) fn reset_images(&mut self, window: &mut Window, cx: &mut App) {
@@ -60,9 +64,7 @@ impl DocumentEditor {
             pdf.update(cx, |v, cx| v.close(cx));
         }
         self.images.cancel.store(true, Ordering::Relaxed);
-        if let Some(image) = self.images.active.take() {
-            image.update(cx, |v, cx| v.close(window, cx));
-        }
+        self.images.transfer_cancel.store(true, Ordering::Relaxed);
         self.images.observations.clear();
         for (_, image) in self.images.cache.drain() {
             image.update(cx, |v, cx| v.close(window, cx));
@@ -99,7 +101,6 @@ impl DocumentEditor {
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(Ok(Some(paths))) => this.import_images(
                     paths.into_iter().map(ImageInput::File).collect(),
-                    None,
                     window,
                     cx,
                 ),
@@ -136,14 +137,13 @@ impl DocumentEditor {
         if inputs.is_empty() {
             false
         } else {
-            self.import_images(inputs, None, window, cx);
+            self.import_images(inputs, window, cx);
             true
         }
     }
     pub(super) fn import_images(
         &mut self,
         inputs: Vec<ImageInput>,
-        replace: Option<ImageScope>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -168,25 +168,8 @@ impl DocumentEditor {
             cx.notify();
             return;
         }
-        let (epoch, document, generation) = (
-            save.epoch(),
-            save.base().id().clone(),
-            self.state.editor.document().generation(),
-        );
-        if replace
-            .as_ref()
-            .is_some_and(|scope| scope.document != document || scope.revision != save.base().head())
-        {
-            self.error = Some(
-                anynote_core::tr!("document_editor.the_image_version_changed_open_it_again").into(),
-            );
-            cx.notify();
-            return;
-        }
-        let replacing = replace
-            .as_ref()
-            .and_then(|scope| self.images.staged.get(&scope.resource));
-        let staged_count = self.images.staged.len() - usize::from(replacing.is_some());
+        let (epoch, generation) = (save.epoch(), self.state.editor.document().generation());
+        let staged_count = self.images.staged.len();
         if staged_count + inputs.len() > 32 {
             self.error = Some(
                 anynote_core::tr!("document_editor.up_to_32_images_can_be_pending_or_retained")
@@ -200,8 +183,7 @@ impl DocumentEditor {
             .staged
             .values()
             .map(|(_, bytes)| bytes.len())
-            .sum::<usize>()
-            - replacing.map_or(0, |(_, bytes)| bytes.len());
+            .sum::<usize>();
         let head = self.state.head;
         let anchor = self.state.anchor;
         self.images.importing = true;
@@ -253,14 +235,7 @@ impl DocumentEditor {
             let result = result.map(|prepared| {
                 prepared
                     .into_iter()
-                    .map(|(name, bytes, hash)| {
-                        (
-                            replace.as_ref().map_or_else(Uuid::new_v4, |s| s.resource),
-                            name,
-                            bytes,
-                            hash,
-                        )
-                    })
+                    .map(|(name, bytes, hash)| (Uuid::new_v4(), name, bytes, hash))
                     .collect::<Vec<_>>()
             });
             let _ = this
@@ -273,20 +248,18 @@ impl DocumentEditor {
                         && !this.is_composing();
                     match result {
                         Ok(uploaded) if current => {
-                            if replace.is_none() {
-                                let body = uploaded
-                                    .iter()
-                                    .map(|(id, name, _, _)| {
-                                        anynote_editor::image::markdown(&id.to_string(), name)
-                                            .unwrap()
-                                    })
-                                    .collect::<Vec<_>>()
-                                    .join("\n\n");
-                                if let Err(error) = this.state.paste(&body, true) {
-                                    this.error = Some(error);
-                                    cx.notify();
-                                    return false;
-                                }
+                            let body = uploaded
+                                .iter()
+                                .map(|(id, name, _, _)| {
+                                    anynote_editor::image::markdown(&id.to_string(), name)
+                                        .unwrap()
+                                })
+                                .collect::<Vec<_>>()
+                                .join("\n\n");
+                            if let Err(error) = this.state.paste(&body, true) {
+                                this.error = Some(error);
+                                cx.notify();
+                                return false;
                             }
                             for (resource, name, bytes, hash) in uploaded {
                                 this.state
@@ -375,7 +348,7 @@ impl DocumentEditor {
             .get(&resource)
             .and_then(|view| view.read(cx).dimensions())
             .map_or(320, |(width, _)| width);
-        let (image, saved) =
+        let (image, _) =
             self.render_resource_preview(resource, parsed.alt.clone(), width, window, cx)?;
         let image_bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let available_bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
@@ -418,6 +391,7 @@ impl DocumentEditor {
                     },
                 )
                 .absolute()
+                .inset_0()
                 .size_full(),
             )
             .when(selected, |image| {
@@ -460,6 +434,21 @@ impl DocumentEditor {
                             }),
                         ),
                 )
+            })
+            .context_menu({
+                let owner = cx.weak_entity();
+                let available = available_bounds.clone();
+                move |menu, window, cx| {
+                    Self::image_menu(
+                        menu,
+                        owner.clone(),
+                        Some(block),
+                        resource,
+                        available.get().size.width,
+                        window,
+                        cx,
+                    )
+                }
             });
         Some(
             div()
@@ -479,55 +468,124 @@ impl DocumentEditor {
                                 |_, _, _, _| {},
                             )
                             .absolute()
+                            .inset_0()
                             .size_full(),
                         )
                         .child(image),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap_2()
-                        .child(
-                            icon_button(
-                                ("open-image", key),
-                                IconName::Expand,
-                                anynote_core::tr!("document_editor.view_image"),
-                            )
-                            .disabled(!saved)
-                            .on_click(
-                                cx.listener(move |this, _, w, cx| this.open_image(resource, w, cx)),
-                            ),
-                        )
-                        .child(
-                            icon_button(
-                                ("resize-image", key),
-                                IconName::Scaling,
-                                anynote_core::tr!("document_editor.display_width"),
-                            )
-                            .on_click(
-                                cx.listener(move |this, _, w, cx| this.resize_image(block, w, cx)),
-                            ),
-                        )
-                        .child(
-                            icon_button(
-                                ("copy-image-source", key),
-                                IconName::Copy,
-                                anynote_core::tr!("document_editor.copy_image_source"),
-                            )
-                            .on_click(cx.listener(
-                                move |this, _, _, cx| {
-                                    if let Some(block) = this.state.editor.document().block(block) {
-                                        cx.write_to_clipboard(ClipboardItem::new_string(
-                                            this.source()[block.span()].into(),
-                                        ));
-                                    }
-                                },
-                            )),
-                        ),
-                )
                 .into_any_element(),
         )
+    }
+
+    fn image_menu(
+        menu: PopupMenu,
+        owner: WeakEntity<Self>,
+        block: Option<anynote_editor::model::BlockId>,
+        resource: Uuid,
+        available_width: Pixels,
+        window: &mut Window,
+        cx: &mut Context<PopupMenu>,
+    ) -> PopupMenu {
+        let busy = owner
+            .update(cx, |this, cx| {
+                if let Some(block) = block {
+                    this.select_image(block, window, cx);
+                }
+                this.images.transferring
+            })
+            .unwrap_or(true);
+        let fit_owner = owner.clone();
+        let width = available_width.as_f32().floor().clamp(32., 4096.) as u32;
+        menu.item(
+            PopupMenuItem::new(anynote_core::tr!("document_editor.fit_image_width")).on_click(
+                move |_, window, cx| {
+                    let _ = fit_owner.update(cx, |this, cx| {
+                        if let Some(block) = block {
+                            this.apply_image_width(block, Some(width), window, cx);
+                        } else {
+                            this.images.primary_width = Some(width);
+                            cx.notify();
+                        }
+                        this.focus.focus(window, cx);
+                    });
+                },
+            ),
+        )
+        .item(
+            PopupMenuItem::new(anynote_core::tr!("document_editor.download_image"))
+                .disabled(busy)
+                .on_click(move |_, window, cx| {
+                    let _ = owner.update(cx, |this, cx| {
+                        this.transfer_image(resource, true, window, cx)
+                    });
+                }),
+        )
+    }
+
+    pub(super) fn render_primary_image(
+        &mut self,
+        resource: Uuid,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let title = self
+            .state
+            .save
+            .as_ref()
+            .unwrap()
+            .base()
+            .content()
+            .title()
+            .to_owned();
+        let available = Rc::new(Cell::new(Pixels::ZERO));
+        let measured = available.clone();
+        let owner = cx.weak_entity();
+        div()
+            .p_6()
+            .child(
+                div()
+                    .id("primary-image")
+                    .relative()
+                    .w_full()
+                    .children(
+                        self.render_resource_preview(
+                            resource,
+                            title,
+                            self.images.primary_width,
+                            window,
+                            cx,
+                        )
+                        .map(|(image, _)| image),
+                    )
+                    .child(
+                        canvas(
+                            move |bounds, _, _| measured.set(bounds.size.width),
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .inset_0()
+                        .size_full(),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            this.focus.focus(window, cx);
+                            cx.stop_propagation();
+                        }),
+                    )
+                    .context_menu(move |menu, window, cx| {
+                        Self::image_menu(
+                            menu,
+                            owner.clone(),
+                            None,
+                            resource,
+                            available.get(),
+                            window,
+                            cx,
+                        )
+                    }),
+            )
+            .into_any_element()
     }
 
     fn select_image(
@@ -556,6 +614,143 @@ impl DocumentEditor {
         self.reveal_selection = false;
         self.images.selected = Some(block);
         self.focus.focus(window, cx);
+    }
+
+    pub(super) fn copy_selected_image(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(resource) = self
+            .images
+            .selected
+            .and_then(|id| self.state.editor.document().block(id))
+            .and_then(|block| anynote_editor::image::parse(&self.source()[block.span()]))
+            .and_then(|image| Uuid::parse_str(&image.resource).ok())
+            .or_else(|| {
+                self.state
+                    .save
+                    .as_ref()
+                    .and_then(|save| save.base().primary_image())
+            })
+        else {
+            return false;
+        };
+        self.transfer_image(resource, false, window, cx);
+        true
+    }
+
+    pub(super) fn defer_image_paste(&mut self) -> bool {
+        if self.images.copying {
+            self.images.paste_after_copy = true;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn transfer_image(
+        &mut self,
+        resource: Uuid,
+        download: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.images.transferring || self.is_composing() {
+            return;
+        }
+        let Some(scope) = self.scope(resource) else {
+            return;
+        };
+        let Some(client) = cx
+            .try_global::<BackendSession>()
+            .map(|session| session.client().clone())
+        else {
+            return;
+        };
+        let staged = self
+            .images
+            .staged
+            .get(&resource)
+            .map(|(_, bytes)| bytes.clone());
+        self.images.transfer_cancel = Arc::new(AtomicBool::new(false));
+        let cancel = self.images.transfer_cancel.clone();
+        self.images.transferring = true;
+        self.images.copying = !download;
+        self.images.operation = Some(cx.spawn_in(window, async move |this, cx| {
+            let result = async {
+                let bytes = if let Some(bytes) = staged {
+                    bytes
+                } else {
+                    Arc::new(
+                        crate::image::service::read(&client, &scope, &cancel)
+                            .await?
+                            .1,
+                    )
+                };
+                let source = bytes.clone();
+                let metadata = cx
+                    .background_spawn(async move { codec::inspect(&source) })
+                    .await?;
+                let format = match metadata.mime.as_str() {
+                    "image/jpeg" => ImageFormat::Jpeg,
+                    "image/webp" => ImageFormat::Webp,
+                    "image/svg+xml" => ImageFormat::Svg,
+                    "image/gif" => ImageFormat::Gif,
+                    "image/bmp" => ImageFormat::Bmp,
+                    "image/tiff" => ImageFormat::Tiff,
+                    "image/x-icon" | "image/vnd.microsoft.icon" => ImageFormat::Ico,
+                    _ => ImageFormat::Png,
+                };
+                if download {
+                    let name = format!("image.{}", format.extension());
+                    let prompt = this
+                        .update(cx, |_, cx| {
+                            cx.prompt_for_new_path(std::path::Path::new("."), Some(&name))
+                        })
+                        .map_err(|error| error.to_string())?;
+                    let path = prompt
+                        .await
+                        .map_err(|_| {
+                            anynote_core::tr!("pdf.could_not_open_export_dialog").to_string()
+                        })?
+                        .map_err(|_| {
+                            anynote_core::tr!("pdf.could_not_select_export_location").to_string()
+                        })?;
+                    if let Some(path) = path {
+                        cx.background_spawn(async move {
+                            crate::asset_writer::export(&path, &bytes, &cancel)
+                        })
+                        .await?;
+                    }
+                } else {
+                    this.update(cx, |_, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(
+                            format,
+                            (*bytes).clone(),
+                        )))
+                    })
+                    .map_err(|error| error.to_string())?;
+                }
+                Ok::<_, String>(())
+            }
+            .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.images.transferring = false;
+                this.images.copying = false;
+                let paste = std::mem::take(&mut this.images.paste_after_copy);
+                match result {
+                    Ok(()) if paste => {
+                        if let Some(item) = cx.read_from_clipboard() {
+                            this.paste_item(item, window, cx);
+                        }
+                    }
+                    Err(error) => this.error = Some(error),
+                    _ => {}
+                }
+                cx.notify();
+            });
+        }));
     }
 
     pub(super) fn clear_image_selection(&mut self, cx: &mut Context<Self>) {
@@ -695,11 +890,8 @@ impl DocumentEditor {
             .get(&resource)
             .filter(|image| image.read(cx).scope() == &scope)
             .cloned();
-        let preview = self.images.previews.contains(&resource) || self.images.previews.len() < 8;
-        if preview {
-            self.images.previews.insert(resource);
-        }
-        if preview && cache.is_none() && saved && self.images.queued.insert(resource) {
+        self.images.previews.insert(resource);
+        if cache.is_none() && saved && self.images.queued.insert(resource) {
             let owner = cx.weak_entity();
             let alt = alt.clone();
             window.on_next_frame(move |window, cx| {
@@ -728,7 +920,7 @@ impl DocumentEditor {
                         this.images.observations.remove(&old);
                         image.update(cx, |v, cx| v.close(window, cx));
                     }
-                    let image = cx.new(|cx| ImageView::new(scope, client, true, alt, window, cx));
+                    let image = cx.new(|cx| ImagePreview::new(scope, client, alt, window, cx));
                     let subscription = cx.observe_in(&image, window, |this, _, _, cx| {
                         this.layout.remeasure();
                         cx.notify();
@@ -751,68 +943,13 @@ impl DocumentEditor {
         let image = if let Some(view) = cache {
             image.child(view)
         } else {
-            image.child(if saved && !preview {
-                anynote_core::tr!("document_editor.open_image_viewer")
-            } else if saved {
+            image.child(if saved {
                 anynote_core::tr!("document_editor.loading_image")
             } else {
                 anynote_core::tr!("document_editor.image_awaiting_save")
             })
         };
         Some((image.into_any_element(), saved))
-    }
-    pub(super) fn open_image(
-        &mut self,
-        resource: Uuid,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(scope) = self.scope(resource) else {
-            return;
-        };
-        let Some(client) = cx
-            .try_global::<BackendSession>()
-            .map(|s| s.client().clone())
-        else {
-            return;
-        };
-        self.close_image(window, cx);
-        let image = cx.new(|cx| {
-            ImageView::new(
-                scope,
-                client,
-                false,
-                anynote_core::tr!("document_editor.image").into(),
-                window,
-                cx,
-            )
-        });
-        self.images.subscription = Some(cx.subscribe_in(
-            &image,
-            window,
-            |this, _, version: &ImageVersion, window, cx| {
-                this.import_images(
-                    vec![ImageInput::Bytes(
-                        "rotated.png".into(),
-                        (*version.bytes).clone(),
-                    )],
-                    Some(version.scope.clone()),
-                    window,
-                    cx,
-                );
-            },
-        ));
-        image.focus_handle(cx).focus(window, cx);
-        self.images.active = Some(image);
-        cx.notify();
-    }
-    pub(super) fn close_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(image) = self.images.active.take() {
-            image.update(cx, |v, cx| v.close(window, cx));
-        }
-        self.images.subscription = None;
-        self.focus.focus(window, cx);
-        cx.notify();
     }
     pub(super) fn images_saved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(base) = self.state.save.as_ref().map(|s| s.base().clone()) else {
@@ -832,93 +969,5 @@ impl DocumentEditor {
         for (_, image) in self.images.cache.drain() {
             image.update(cx, |v, cx| v.close(window, cx));
         }
-        if let Some(resource) = self
-            .images
-            .active
-            .as_ref()
-            .map(|v| v.read(cx).scope().resource)
-        {
-            self.open_image(resource, window, cx);
-        }
-    }
-    fn resize_image(
-        &mut self,
-        block: anynote_editor::model::BlockId,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.is_composing() {
-            return;
-        }
-        self.select_image(block, window, cx);
-        let generation = self.state.editor.document().generation();
-        let width = self
-            .state
-            .editor
-            .document()
-            .block(block)
-            .and_then(|b| anynote_editor::image::parse(&self.source()[b.span()]))
-            .and_then(|i| i.width);
-        let input = cx.new(|cx| {
-            InputState::new(window, cx)
-                .default_value(width.map(|n| n.to_string()).unwrap_or_default())
-                .placeholder(anynote_core::tr!("document_editor.auto"))
-        });
-        let owner = cx.weak_entity();
-        window.open_dialog(cx, move |dialog, _, _| {
-            let input = input.clone();
-            let owner = owner.clone();
-            dialog
-                .title(anynote_core::tr!("document_editor.image_display_width"))
-                .child(div().child(anynote_core::tr!("document_editor.32_4096_pixels_leave_empty_for_auto")))
-                .child(
-                    Input::new(&input)
-                        .focus_ring(false)
-                        .id("image-width-input")
-                        .aria_label(anynote_core::tr!("document_editor.image_width")),
-                )
-                .footer(
-                    DialogFooter::new()
-                        .child(DialogClose::new().trigger(|b| b.focus_ring(false).label(anynote_core::tr!("shell.cancel"))))
-                        .child(
-                            DialogAction::new().child(
-                                Button::new("apply-image-width")
-                                    .focus_ring(false)
-                                    .primary()
-                                    .label(anynote_core::tr!("shell.apply")),
-                            ),
-                        ),
-                )
-                .on_ok(move |_, window, cx| {
-                    let value = input.read(cx).value().to_string();
-                    owner
-                        .update(cx, |this, cx| {
-                            let result = (|| {
-                                if generation != this.state.editor.document().generation() {
-                                    return Err(anynote_core::tr!("document_editor.the_image_block_changed_open_it_again").into());
-                                }
-                                let width = if value.trim().is_empty() {
-                                    None
-                                } else {
-                                    Some(
-                                        value
-                                            .trim()
-                                            .parse::<u32>()
-                                            .map_err(|_| anynote_core::tr!("document_editor.width_must_be_an_integer_from_32_to_4096"))?,
-                                    )
-                                };
-                                Ok(width)
-                            })();
-                            match result {
-                                Ok(width) => this.apply_image_width(block, width, window, cx),
-                                Err(error) => {
-                                    this.changed(Err(error), window, cx);
-                                    false
-                                }
-                            }
-                        })
-                        .unwrap_or(true)
-                })
-        });
     }
 }

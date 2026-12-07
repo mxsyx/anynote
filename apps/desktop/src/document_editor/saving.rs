@@ -228,6 +228,7 @@ impl DocumentEditor {
         self.state = cx
             .global_mut::<RuntimeSessions>()
             .take(snapshot, &mut self.images.staged);
+        self.sync_color_pickers(window, cx);
         self.math = Default::default();
         self.refresh_math(window, cx);
         self.layout.reset(self.state.projection.rows.len());
@@ -263,14 +264,6 @@ impl DocumentEditor {
     ) -> Self {
         let mut editor = Self::new(snapshot.content().body().to_owned(), window, cx);
         editor.restore_session(snapshot, window, cx);
-        if let Some(resource) = editor
-            .state
-            .save
-            .as_ref()
-            .and_then(|s| s.base().primary_image())
-        {
-            editor.open_image(resource, window, cx);
-        }
         editor.open_pdf(window, cx);
         editor
     }

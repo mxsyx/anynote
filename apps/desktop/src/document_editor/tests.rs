@@ -135,7 +135,7 @@ fn toolbar_inline_styles_roundtrip_copy_clear_and_undo() {
     for command in [
         "underline",
         "style:font-family:JetBrains Mono",
-        "style:font-size:24pt",
+        "style:font-size:24px",
         "style:color:#2563eb",
         "style:background-color:#fef08a",
     ] {
@@ -143,6 +143,7 @@ fn toolbar_inline_styles_roundtrip_copy_clear_and_undo() {
         assert_eq!(state.range(), start..start + 5);
     }
     let source = state.editor.document().source().to_owned();
+    assert!(source.contains("font-size:24px"));
     let reopened = DocumentSession::new(source.clone());
     assert_eq!(reopened.projection.text, "前 alpha 后");
     let styled = reopened.projection.leaves[0]
@@ -204,7 +205,7 @@ fn paragraph_styles_expand_selection_and_preserve_other_paragraphs() {
 fn pending_styles_type_and_replace_all_is_one_undo_step() {
     let mut state = DocumentSession::new(String::new());
     state.command("underline").unwrap();
-    state.command("style:font-size:18pt").unwrap();
+    state.command("style:font-size:18px").unwrap();
     state.replace("猫 cat cat").unwrap();
     assert_eq!(state.projection.text, "猫 cat cat");
     let source = state.editor.document().source().to_owned();
@@ -239,7 +240,7 @@ fn replace_all_handles_mark_boundaries_tables_code_and_many_matches() {
 
 #[core::prelude::v1::test]
 fn pending_style_changes_break_typing_history() {
-    for command in ["underline", "style:font-size:24pt", "clearFormat"] {
+    for command in ["underline", "style:font-size:24px", "clearFormat"] {
         let mut state = DocumentSession::new(String::new());
         state.replace("before").unwrap();
         state.command(command).unwrap();
@@ -1180,6 +1181,99 @@ mod ui {
     }
 
     #[gpui_kit::test]
+    fn horizontal_rules_render_and_support_keyboard_editing(cx: &mut TestAppContext) {
+        for (mode, width, marker) in [
+            (gpui_kit::component::ThemeMode::Light, 1000., "---"),
+            (gpui_kit::component::ThemeMode::Dark, 600., "***"),
+            (gpui_kit::component::ThemeMode::Light, 600., "___"),
+        ] {
+            let source = format!("before\n\n{marker}\n\nafter");
+            let (handle, editor) = open(cx, &source);
+            cx.simulate_window_resize(handle, size(px(width), px(600.)));
+            cx.update_window(handle, |_, window, cx| {
+                gpui_kit::component::Theme::change(mode, Some(window), cx);
+                window.render_frame(cx);
+                let view = editor.read(cx);
+                let ix = view
+                    .state
+                    .projection
+                    .leaves
+                    .iter()
+                    .position(|leaf| leaf.kind == NodeKind::Rule)
+                    .unwrap();
+                let key = view.keys[ix];
+                let range = view.state.projection.leaves[ix].logical.clone();
+                let bounds = window.find(("horizontal-rule", key)).bounds();
+                assert!(bounds.size.width > px(width / 2.));
+                assert!(view.geometry.borrow().leaves.contains_key(&key));
+                let painted_bounds = bounds.scale(window.scale_factor());
+                let hairline = px(1.).scale(window.scale_factor());
+                assert!(window.painted_quads().iter().any(|quad| {
+                    quad.background == Background::from(cx.theme().border)
+                        && quad.bounds.size.width >= painted_bounds.size.width - hairline
+                        && quad.bounds.size.height <= hairline
+                        && painted_bounds.contains(&quad.bounds.center())
+                }));
+                assert!(window.try_find(("copy-source-block", key)).is_none());
+                assert!(window.try_find(("export-source-block", key)).is_none());
+                window.click(("horizontal-rule", key), cx);
+                assert_eq!(editor.read(cx).selection(), range);
+                assert_eq!(window.find(("horizontal-rule", key)).selected(), Some(true));
+                assert!(window.painted_quads().iter().any(|quad| {
+                    quad.background == Background::from(cx.theme().selection)
+                        && quad.bounds == painted_bounds
+                }));
+                window.press("left", cx);
+                assert_eq!(editor.read(cx).selection(), range.start..range.start);
+                assert_eq!(window.find(("horizontal-rule", key)).selected(), Some(true));
+                assert!(!window.painted_quads().iter().any(|quad| {
+                    quad.background == Background::from(cx.theme().foreground)
+                        && quad.bounds.size.width <= hairline
+                        && quad.bounds.size.height > hairline
+                        && painted_bounds.contains(&quad.bounds.center())
+                }));
+                window.press("shift-right", cx);
+                assert_eq!(editor.read(cx).selection(), range);
+                window.press(primary("cmd-c"), cx);
+                let clipboard = cx.read_from_clipboard().unwrap();
+                let metadata: serde_json::Value =
+                    serde_json::from_str(clipboard.metadata().unwrap()).unwrap();
+                assert_eq!(
+                    metadata["anynote.markdown"].as_str().unwrap().trim(),
+                    marker
+                );
+                window.press("backspace", cx);
+                assert!(
+                    !editor
+                        .read(cx)
+                        .state
+                        .projection
+                        .leaves
+                        .iter()
+                        .any(|leaf| leaf.kind == NodeKind::Rule)
+                );
+                window.press(primary("cmd-z"), cx);
+                assert_eq!(editor.read(cx).source(), source);
+                window.render_frame(cx);
+                let view = editor.read(cx);
+                let ix = view
+                    .state
+                    .projection
+                    .leaves
+                    .iter()
+                    .position(|leaf| leaf.kind == NodeKind::Rule)
+                    .unwrap();
+                assert!(
+                    window
+                        .try_find(("horizontal-rule", view.keys[ix]))
+                        .is_some()
+                );
+            })
+            .unwrap();
+        }
+    }
+
+    #[gpui_kit::test]
     fn formatting_shortcuts_preserve_text_and_undo(cx: &mut TestAppContext) {
         let (handle, editor) = open(cx, "alpha");
         cx.update_window(handle, |_, window, cx| {
@@ -1465,6 +1559,177 @@ mod ui {
     }
 
     #[gpui_kit::test]
+    fn toolbar_color_pickers_apply_custom_colors_clear_and_undo(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "alpha beta");
+        cx.simulate_window_resize(handle, size(px(1440.), px(800.)));
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press("home", cx);
+            for _ in 0..5 {
+                window.press("shift-right", cx);
+            }
+            assert_eq!(editor.read(cx).selection(), 0..5);
+        })
+        .unwrap();
+        for (id, property, hex) in [
+            ("text-color", "color", "#336699"),
+            ("text-highlight", "background-color", "#fef08a"),
+        ] {
+            cx.update_window(handle, |_, window, cx| {
+                window.click(id, cx);
+                window.hover(("featured-color", 0usize), cx);
+                window.within(id).click("input-state", cx);
+                window.press("secondary-a", cx);
+                window.input(hex, cx);
+                window.press("enter", cx);
+            })
+            .unwrap();
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                assert_eq!(editor.read(cx).selection(), 0..5);
+                assert_eq!(
+                    editor.read(cx).state.marks.style().get(property),
+                    StyleProperty::parse(property, hex).as_ref(),
+                );
+                assert_eq!(window.find("document-content").focused(), Some(true));
+            })
+            .unwrap();
+        }
+        let colored = editor.read_with(cx, |view, _| view.source().to_owned());
+        editor.read_with(cx, |view, _| {
+            assert_eq!(view.text(), "alpha beta");
+            let trailing = view.state.projection.leaves[0].runs.last().unwrap();
+            assert!(trailing.marks().style().get("color").is_none());
+            assert!(trailing.marks().style().get("background-color").is_none());
+        });
+        cx.update_window(handle, |_, window, cx| {
+            window.click("text-color", cx);
+            window.click("clear-color", cx);
+        })
+        .unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            assert!(editor.read(cx).state.marks.style().get("color").is_none());
+            assert!(
+                editor
+                    .read(cx)
+                    .state
+                    .marks
+                    .style()
+                    .get("background-color")
+                    .is_some()
+            );
+            window.press(primary("cmd-z"), cx);
+            assert_eq!(editor.read(cx).source(), colored);
+            assert_eq!(
+                editor.read(cx).text_color.read(cx).value_hex().as_deref(),
+                Some("#336699")
+            );
+            window.click("text-highlight", cx);
+            window.click("clear-color", cx);
+        })
+        .unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            assert!(
+                editor
+                    .read(cx)
+                    .state
+                    .marks
+                    .style()
+                    .get("background-color")
+                    .is_none()
+            );
+            assert!(editor.read(cx).state.marks.style().get("color").is_some());
+            window.press("end", cx);
+            assert!(editor.read(cx).text_color.read(cx).value().is_none());
+            assert!(editor.read(cx).highlight_color.read(cx).value().is_none());
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn toolbar_color_pickers_preserve_selection_on_cancel_and_reject_alpha(
+        cx: &mut TestAppContext,
+    ) {
+        let (handle, editor) = open(cx, "alpha");
+        cx.simulate_window_resize(handle, size(px(1440.), px(800.)));
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press(primary("cmd-a"), cx);
+            window.click("text-color", cx);
+            window.click(("featured-color", 0usize), cx);
+        })
+        .unwrap();
+        let colored = editor.read_with(cx, |view, _| view.source().to_owned());
+        assert_ne!(colored, "alpha");
+        cx.update_window(handle, |_, window, cx| {
+            assert_eq!(editor.read(cx).selection(), 0..5);
+            window.click("text-color", cx);
+            window.within("text-color").click("input-state", cx);
+            window.press("secondary-a", cx);
+            window.input("#33669980", cx);
+            window.press("enter", cx);
+        })
+        .unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            assert_eq!(editor.read(cx).source(), colored);
+            window.press("escape", cx);
+            assert_eq!(editor.read(cx).source(), colored);
+            assert_eq!(editor.read(cx).selection(), 0..5);
+            assert_eq!(window.find("document-content").focused(), Some(true));
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn toolbar_color_picker_supports_full_trigger_keyboard_and_typing(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "alpha");
+        cx.simulate_window_resize(handle, size(px(1440.), px(800.)));
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press("end", cx);
+            window.click_at("text-color", point(px(2.), px(2.)), cx);
+            assert!(editor.read(cx).text_color.read(cx).is_open());
+            window.press("escape", cx);
+            let focus = editor.read(cx).text_color.focus_handle(cx);
+            for _ in 0..40 {
+                if focus.is_focused(window) {
+                    break;
+                }
+                window.focus_next(cx);
+                window.render_frame(cx);
+            }
+            assert!(focus.is_focused(window));
+            window.press("enter", cx);
+            assert!(editor.read(cx).text_color.read(cx).is_open());
+            window.click(("featured-color", 0usize), cx);
+        })
+        .unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            window.input("Z", cx);
+            assert_eq!(editor.read(cx).text(), "alphaZ");
+            assert!(editor.read(cx).source().contains("color:#"));
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn toolbar_color_pickers_are_disabled_in_code_blocks(cx: &mut TestAppContext) {
+        let source = "```rust\nlet value = 1;\n```";
+        let (handle, editor) = open(cx, source);
+        cx.simulate_window_resize(handle, size(px(1440.), px(800.)));
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            for id in ["text-color", "text-highlight"] {
+                assert_eq!(window.find(id).disabled(), Some(true));
+                window.click(id, cx);
+                assert!(window.try_find("clear-color").is_none());
+            }
+            assert_eq!(editor.read(cx).source(), source);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
     fn selection_paints_above_text_background(cx: &mut TestAppContext) {
         let (handle, editor) = open(cx, "Hello notebook!");
         cx.update_window(handle, |_, window, cx| {
@@ -1552,6 +1817,51 @@ mod ui {
     }
 
     #[gpui_kit::test]
+    fn pixel_font_size_matches_body_size_and_follows_zoom(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "alpha");
+        let text_width = |cx: &App| {
+            let view = editor.read(cx);
+            let geometry = view.geometry.borrow();
+            let leaf = &geometry.leaves[&view.keys[0]];
+            leaf.position_for_index(5).x - leaf.position_for_index(0).x
+        };
+        let before = cx
+            .update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                let before = text_width(cx);
+                window.click("document-content", cx);
+                window.press(primary("cmd-a"), cx);
+                assert_eq!(editor.read(cx).state.range(), 0..5);
+                window.click("font-size", cx);
+                let item = window.within("popup-menu").find_by_label("16");
+                window
+                    .within("popup-menu")
+                    .click(item.path().last().unwrap().clone(), cx);
+                before
+            })
+            .unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(window.find("document-content").focused(), Some(true));
+            assert!(editor.read(cx).source().contains("font-size:16px"));
+            assert!((text_width(cx) - before).abs() < px(0.1));
+
+            let mut preferences = anynote_core::workspace::Preferences::default();
+            preferences.body_font_size = 22.;
+            editor.update(cx, |view, cx| view.apply_preferences(&preferences, cx));
+            window.render_frame(cx);
+            assert!((text_width(cx) - before).abs() < px(0.1));
+
+            gpui_kit::component::Theme::update(cx, |theme| theme.font_size = px(20.));
+            window.render_frame(cx);
+            assert!((text_width(cx) - before * 1.25).abs() < px(0.1));
+            assert!(editor.read(cx).source().contains("font-size:16px"));
+            window.remove_window();
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
     fn toolbar_styles_reflow_geometry_and_replace_through_controls(cx: &mut TestAppContext) {
         let (handle, editor) = open(cx, "alpha alpha");
         cx.simulate_window_resize(handle, size(px(1440.), px(600.)));
@@ -1570,7 +1880,7 @@ mod ui {
             window.render_frame(cx);
             window.click("underline", cx);
             editor.update(cx, |view, cx| {
-                view.run(&RunCommand::new("style:font-size:24pt"), window, cx);
+                view.run(&RunCommand::new("style:font-size:24px"), window, cx);
                 view.run(
                     &RunCommand::new("style:font-family:JetBrains Mono"),
                     window,
@@ -1617,7 +1927,7 @@ mod ui {
             window.click("close-find", cx);
             window.press(primary("cmd-z"), cx);
             assert_eq!(editor.read(cx).text(), "alpha alpha");
-            assert!(editor.read(cx).source().contains("font-size:24pt"));
+            assert!(editor.read(cx).source().contains("font-size:24px"));
             window.remove_window();
         })
         .unwrap();

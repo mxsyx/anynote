@@ -1,9 +1,6 @@
 use anynote_core::{backend::*, document_session::*, image::*};
-use anynote_desktop::{
-    backend_client::{BackendClient, Response},
-    image::codec,
-};
-use std::{io::Cursor, path::PathBuf, sync::atomic::AtomicBool, time::Duration};
+use anynote_desktop::backend_client::{BackendClient, Response};
+use std::{io::Cursor, path::PathBuf, time::Duration};
 use uuid::Uuid;
 const WAIT: Duration = Duration::from_secs(15);
 struct Fixture {
@@ -128,7 +125,7 @@ fn scope(doc: &DocumentSnapshot, resource: Uuid) -> ImageScope {
     }
 }
 #[test]
-fn upload_save_rotate_and_hash_bound_annotations_use_real_backend() {
+fn upload_save_and_revision_scoped_reads_use_real_backend() {
     let f = Fixture::new();
     let original = png();
     let initial = f.document();
@@ -138,24 +135,12 @@ fn upload_save_rotate_and_hash_bound_annotations_use_real_backend() {
     let first = f.save(&initial, id, body.clone());
     f.release(&first, id);
     let hash = first.resources()[&id].clone();
-    let s = scope(&first, id);
-    let rectangle = ImageRect {
-        x: 0.1,
-        y: 0.2,
-        width: 0.3,
-        height: 0.4,
-    };
-    assert!(matches!(
-        f.reply(Command::Image(ImageCommand::Annotate {
-            scope: s.clone(),
-            hash: hash.clone(),
-            rectangle,
-            body: "原图区域".into()
-        })),
-        Reply::Image(ImageReply::Ack)
-    ));
-    let rotated = codec::rotate(&original, 1, &AtomicBool::new(false)).unwrap();
-    f.upload(&first, id, &rotated);
+    let mut updated = Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(4, 8)
+        .write_to(&mut updated, image::ImageFormat::Png)
+        .unwrap();
+    let updated = updated.into_inner();
+    f.upload(&first, id, &updated);
     let second = f.save(&first, id, body);
     f.release(&second, id);
     assert_ne!(second.resources()[&id], hash);
@@ -171,14 +156,14 @@ fn upload_save_rotate_and_hash_bound_annotations_use_real_backend() {
         };
         bytes
     };
-    assert_eq!(read(&second, rotated.len()), rotated);
+    assert_eq!(read(&second, updated.len()), updated);
     let token = Uuid::new_v4();
     assert!(
         matches!(f.reply(Command::Image(ImageCommand::BeginRead{scope:scope(&second,id),token})),Reply::Image(ImageReply::Info{hash:h,..}) if h==second.resources()[&id])
     );
     let mut streamed = vec![];
-    for offset in (0..rotated.len()).step_by(11) {
-        let length = (rotated.len() - offset).min(11) as u32;
+    for offset in (0..updated.len()).step_by(11) {
+        let length = (updated.len() - offset).min(11) as u32;
         let Reply::Image(ImageReply::Chunk { bytes }) =
             f.reply(Command::Image(ImageCommand::Read {
                 token,
@@ -190,7 +175,7 @@ fn upload_save_rotate_and_hash_bound_annotations_use_real_backend() {
         };
         streamed.extend(bytes);
     }
-    assert_eq!(streamed, rotated);
+    assert_eq!(streamed, updated);
     f.reply(Command::Image(ImageCommand::EndRead { token }));
     assert_eq!(
         f.failure(Command::Image(ImageCommand::Read {
@@ -199,35 +184,6 @@ fn upload_save_rotate_and_hash_bound_annotations_use_real_backend() {
             length: 1
         })),
         ErrorCode::InvalidToken
-    );
-
-    let Reply::Image(ImageReply::Annotations { annotations }) =
-        f.reply(Command::Image(ImageCommand::Annotations {
-            scope: scope(&second, id),
-        }))
-    else {
-        panic!()
-    };
-    assert_eq!(annotations.len(), 1);
-    assert_eq!(annotations[0].hash, hash);
-    assert_eq!(annotations[0].rectangles, vec![rectangle]);
-    assert_eq!(
-        f.failure(Command::Image(ImageCommand::Annotate {
-            scope: s,
-            hash: hash.clone(),
-            rectangle,
-            body: "迟到".into()
-        })),
-        ErrorCode::NotFound
-    );
-    assert_eq!(
-        f.failure(Command::Image(ImageCommand::Annotate {
-            scope: scope(&second, id),
-            hash,
-            rectangle,
-            body: "旧 hash".into()
-        })),
-        ErrorCode::Conflict
     );
 }
 #[test]

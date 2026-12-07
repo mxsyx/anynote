@@ -39,6 +39,7 @@ use gpui_kit::{
         ActiveTheme, Disableable, Icon, Selectable, Sizable, WindowExt,
         button::{Button, ButtonVariants},
         checkbox::Checkbox,
+        color_picker::ColorPickerState,
         dialog::{DialogAction, DialogClose, DialogFooter},
         input::{self as kit_input, Editor as SourceEditor, EditorState, Input, InputState},
         menu::{DropdownMenu, PopupMenu},
@@ -68,6 +69,10 @@ impl RunCommand {
 
 pub fn install_actions(cx: &mut App) {
     crate::board::install_actions(cx);
+    cx.bind_keys([
+        KeyBinding::new("ctrl-c", kit_input::Copy, Some("AnyNoteDocument")),
+        KeyBinding::new("ctrl-v", kit_input::Paste, Some("AnyNoteDocument")),
+    ]);
     crate::workspace::shortcuts::bind_defaults(cx, |s| s.id().starts_with("document."));
 }
 
@@ -104,6 +109,8 @@ pub struct DocumentEditor {
     replacement: Entity<InputState>,
     error: Option<String>,
     link_editor: Option<link::LinkEditor>,
+    text_color: Entity<ColorPickerState>,
+    highlight_color: Entity<ColorPickerState>,
     math: math::MathState,
     save_task: Option<Task<()>>,
     debounce_task: Option<Task<()>>,
@@ -180,6 +187,8 @@ impl DocumentEditor {
             }),
             error: None,
             link_editor: None,
+            text_color: cx.new(|cx| ColorPickerState::new(window, cx).alpha(false)),
+            highlight_color: cx.new(|cx| ColorPickerState::new(window, cx).alpha(false)),
             math: Default::default(),
             save_task: None,
             debounce_task: None,
@@ -222,6 +231,7 @@ impl DocumentEditor {
                 }),
             );
         this.refresh_math(window, cx);
+        this.install_color_pickers(window, cx);
         this.rekey();
         this.install_title(window, cx);
         this.install_lifecycle(window, cx);
@@ -322,6 +332,7 @@ impl DocumentEditor {
         });
     }
     fn changed(&mut self, result: Result<()>, window: &mut Window, cx: &mut Context<Self>) {
+        self.sync_color_pickers(window, cx);
         self.refresh_math(window, cx);
         self.clear_image_selection(cx);
         self.selection_from_search = false;
@@ -551,6 +562,9 @@ impl DocumentEditor {
         true
     }
     fn copy(&mut self, cut: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !cut && self.copy_selected_image(window, cx) {
+            return;
+        }
         let range = self.state.range();
         if range.is_empty() || self.is_composing() {
             return;
@@ -588,6 +602,9 @@ impl DocumentEditor {
         }
     }
     fn paste_item(&mut self, item: ClipboardItem, window: &mut Window, cx: &mut Context<Self>) {
+        if self.defer_image_paste() {
+            return;
+        }
         if self.paste_images(&item, window, cx) {
             return;
         }
@@ -609,6 +626,7 @@ impl DocumentEditor {
         let leaf = &self.state.projection.leaves[ix];
         let mut paragraph = Paragraph::default();
         let composing = self.state.composing_leaf(ix);
+        let rule = leaf.kind == NodeKind::Rule && !composing;
         let block_formula = (leaf.kind == NodeKind::Atom)
             .then(|| self.formula_node(leaf.span.clone(), cx))
             .flatten();
@@ -687,7 +705,9 @@ impl DocumentEditor {
             _ => BlockNode::Paragraph(paragraph),
         };
         let render_context = theme::text_context(cx).with_markdown_extensions(math::extensions());
-        let foreground = if completed {
+        let foreground = if rule {
+            cx.theme().foreground.opacity(0.)
+        } else if completed {
             cx.theme().muted_foreground
         } else if table_header || matches!(leaf.kind, NodeKind::Heading(_)) {
             cx.theme().foreground
@@ -737,6 +757,78 @@ impl DocumentEditor {
             window,
             cx,
         );
+        let content = if rule {
+            let key = self.keys[ix];
+            let selection = self.state.display_selection();
+            let selected = self.focus.is_focused(window)
+                && if selection.is_empty() {
+                    self.state.display_at(self.state.display_head()).0 == ix
+                } else {
+                    selection.start < leaf.logical.end && selection.end > leaf.logical.start
+                };
+            let rule = BlockNode::HorizontalRule { span: None };
+            let rule_context = if leaf.quote {
+                render_context.clone().with_style(
+                    render_context
+                        .style()
+                        .clone()
+                        .with_border(cx.theme().muted_foreground.opacity(0.4)),
+                )
+            } else {
+                render_context.clone()
+            };
+            // Retain endpoint geometry for keyboard navigation and IME, while
+            // presenting the rule as a block rather than a text insertion point.
+            div()
+                .id(("horizontal-rule", key))
+                .test_support()
+                .aria_selected(selected)
+                .relative()
+                .w_full()
+                .when(selected, |view| view.bg(cx.theme().selection))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        if this.is_composing() {
+                            return;
+                        }
+                        if let Some(ix) = this.keys.iter().position(|candidate| *candidate == key) {
+                            let range = this.state.projection.leaves[ix].logical.clone();
+                            let anchor = if event.modifiers.shift {
+                                this.state.anchor
+                            } else {
+                                range.start
+                            };
+                            this.focus.focus(window, cx);
+                            this.dragging_selection = true;
+                            this.drag_position = Some(event.position);
+                            let result = this.state.select(anchor, range.end);
+                            this.changed(result, window, cx);
+                            this.slash = None;
+                        }
+                        cx.stop_propagation();
+                    }),
+                )
+                .child(content)
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .flex()
+                        .flex_col()
+                        .justify_center()
+                        .child(rule.render_with_id(
+                            ("rule-line", self.keys[ix]),
+                            FlowPosition::at(&[&rule], 0, true),
+                            &rule_context,
+                            window,
+                            cx,
+                        )),
+                )
+                .into_any_element()
+        } else {
+            content
+        };
         let content = if let Some(scroll) = self.code_scroll.get(&self.keys[ix]) {
             div()
                 .w_full()
@@ -996,7 +1088,7 @@ impl DocumentEditor {
                     .child(self.render_leaf(first, window, cx)),
             );
         }
-        if matches!(leaf.kind, NodeKind::Atom | NodeKind::Rule)
+        if leaf.kind == NodeKind::Atom
             && let Some(block) = leaf.id.block
         {
             content = content.child(
@@ -1143,23 +1235,13 @@ impl Render for DocumentEditor {
             self.last_scale = window.scale_factor();
         }
         let entity = cx.entity();
-        let content = if let Some(image) = &self.images.active {
-            let image = image.clone();
-            div()
-                .flex()
-                .flex_col()
-                .flex_1()
-                .min_h_0()
-                .child(
-                    icon_button(
-                        "close-image-reader",
-                        IconName::ArrowLeft,
-                        anynote_core::tr!("document_editor.return_to_note"),
-                    )
-                    .on_click(cx.listener(|this, _, window, cx| this.close_image(window, cx))),
-                )
-                .child(image)
-                .into_any_element()
+        let content = if let Some(resource) = self
+            .state
+            .save
+            .as_ref()
+            .and_then(|save| save.base().primary_image())
+        {
+            self.render_primary_image(resource, window, cx)
         } else {
             let owner = entity.clone();
             let content = list(self.layout.clone(), move |ix, window, cx| {
@@ -1221,7 +1303,6 @@ impl Render for DocumentEditor {
                 if !images.is_empty() {
                     this.import_images(
                         images.into_iter().map(images::ImageInput::File).collect(),
-                        None,
                         window,
                         cx,
                     );
@@ -1273,7 +1354,7 @@ impl Render for DocumentEditor {
                     .child(
                         div()
                             .id("document-content")
-                            .when(self.images.active.is_none(), |view| view.cursor_text())
+                            .cursor_text()
                             .w_full()
                             .max_w(self.body_width())
                             .mx_auto()

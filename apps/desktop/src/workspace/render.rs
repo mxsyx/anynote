@@ -481,7 +481,7 @@ impl Workspace {
         let Some(snapshot) = &self.snapshot else {
             return div().into_any_element();
         };
-        if snapshot.primary_pdf().is_none() && snapshot.primary_image().is_none() {
+        if snapshot.primary_pdf().is_none() {
             return div().into_any_element();
         }
         let label = anynote_core::tr!("workspace.open_reader");

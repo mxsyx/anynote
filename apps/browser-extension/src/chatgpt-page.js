@@ -128,7 +128,7 @@ export async function readChatGPT() {
         role = message?.author?.role,
         contentType = message?.content?.content_type;
       const publicMessage =
-        ["user", "assistant"].includes(role) &&
+        role === "assistant" &&
         !message?.metadata?.is_visually_hidden_from_conversation &&
         (!message.recipient || message.recipient === "all") &&
         !["thoughts", "reasoning_recap"].includes(contentType) &&

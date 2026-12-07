@@ -3,7 +3,7 @@ use anynote_core::{backend::*, document_session::*, image::*};
 use anynote_desktop::{
     backend_session::BackendSession,
     document_editor::{self, DocumentEditor, RunCommand},
-    image::ImageView,
+    image::ImagePreview,
 };
 use core::prelude::v1::test;
 use gpui_kit::{
@@ -97,10 +97,9 @@ fn hundred_document_image_cycles_release_entities(cx: &mut TestAppContext) {
         let (window, view) = cx.update(|cx| {
             gpui_kit::open_window(window_options(), cx, |w, cx| {
                 cx.new(|cx| {
-                    ImageView::new(
+                    ImagePreview::new(
                         scope.clone(),
                         backend.client.clone(),
-                        false,
                         "fixture".into(),
                         w,
                         cx,
@@ -112,9 +111,8 @@ fn hundred_document_image_cycles_release_entities(cx: &mut TestAppContext) {
         support::spin(cx, window, |_, cx| view.read(cx).dimensions().is_some());
         cx.simulate_window_resize(window, size(px(900.), px(700.)));
         cx.update_window(window, |_, w, cx| {
-            w.click("image-zoom-in", cx);
-            support::click_label(w, "实际尺寸", cx);
-            w.click("image-fit", cx);
+            w.render_frame(cx);
+            assert!(w.find("image-canvas").bounds().size.width > px(0.));
             view.update(cx, |v, cx| v.close(w, cx));
             w.remove_window();
         })
