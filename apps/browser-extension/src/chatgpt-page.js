@@ -84,13 +84,13 @@ export async function readChatGPT() {
         continue;
       const groups = new Map();
       // Match the rendered search-image components, not avatars, citations or arbitrary page images.
+      const tileSelector =
+        '[data-web-image-tile="true"], [class~="group/search-image"]';
       for (const img of root.querySelectorAll(
-        '[class~="group/search-image"] img',
+        '[data-web-image-tile="true"] img, [class~="group/search-image"] img',
       )) {
         if (++imageCount > 200) throw Error("对话图片超过采集预算");
-        let container = img;
-        while (container.parentElement && container.parentElement !== root)
-          container = container.parentElement;
+        const container = img.closest(tileSelector).parentElement;
         if (!groups.has(container))
           groups.set(container, { images: [], incomplete: false });
         const group = groups.get(container);

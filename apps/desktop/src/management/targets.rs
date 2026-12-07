@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::{
     SharedString,
     component::{ActiveTheme, Disableable, IconName, list::List},
@@ -33,6 +34,7 @@ impl ManagementView {
             ) => self.page == Page::Local,
             Some(
                 Operation::BackupCloudAll { .. }
+                | Operation::SyncCloudAll { .. }
                 | Operation::CloudBackup { .. }
                 | Operation::CloudRestoreBatch { .. }
                 | Operation::CloudRestore { .. }
@@ -189,17 +191,49 @@ impl ManagementView {
             body = body.child(self.versions_view(&choice, cx));
         }
         body.child(
-            div().flex().flex_shrink_0().mt_auto().justify_end().child(
-                Button::new("management-backup-now")
-                    .primary()
-                    .label(anynote_core::tr!("management.back_up_now"))
-                    .disabled(
-                        self.busy()
-                            || self.current_target().is_none()
-                            || (cloud && self.cloud_form.dirty(cx)),
+            div()
+                .flex()
+                .flex_shrink_0()
+                .mt_auto()
+                .justify_end()
+                .gap_2()
+                .when(cloud, |row| {
+                    row.child(
+                        Button::new("management-sync-now")
+                            .label(anynote_core::tr!("management.sync_now"))
+                            .disabled(
+                                self.busy()
+                                    || self.current_target().is_none()
+                                    || self.cloud_form.dirty(cx),
+                            )
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                if this.busy() || this.cloud_form.dirty(cx) {
+                                    return;
+                                }
+                                if let Some(choice) = this.current_target() {
+                                    this.start(
+                                        Operation::SyncCloudAll {
+                                            connection: choice.id().into(),
+                                        },
+                                        false,
+                                        window,
+                                        cx,
+                                    );
+                                }
+                            })),
                     )
-                    .on_click(cx.listener(|this, _, window, cx| this.backup_now(window, cx))),
-            ),
+                })
+                .child(
+                    Button::new("management-backup-now")
+                        .primary()
+                        .label(anynote_core::tr!("management.back_up_now"))
+                        .disabled(
+                            self.busy()
+                                || self.current_target().is_none()
+                                || (cloud && self.cloud_form.dirty(cx)),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| this.backup_now(window, cx))),
+                ),
         )
     }
     fn backup_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {

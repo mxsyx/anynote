@@ -21,7 +21,7 @@ export async function runCapabilityChecks({
     protocolVersion: 1,
     schemaVersions: [5],
     capabilities: [
-      "sqlite-assets-v1",
+      "d1-records-v1",
       "capture-v1",
       "browse-snapshot-v1",
       "future-unused-v99",
@@ -43,7 +43,7 @@ export async function runCapabilityChecks({
     "TS capability boundary validates runtime shape and actual requirements, ignores unused future capabilities",
   );
 
-  setCapabilities({ omit: ["sqlite-assets-v1"] });
+  setCapabilities({ omit: ["d1-records-v1"] });
   let before = requests.length;
   assert.equal((await raw(prepare)).error, "UNSUPPORTED_CAPABILITIES");
   assert.ok(requests.slice(before).every((r) => r.path === "/v1/capabilities"));
@@ -52,7 +52,7 @@ export async function runCapabilityChecks({
     null,
   );
   record(
-    "missing mandatory sqlite-assets-v1 rejects before preparing or uploading",
+    "missing mandatory d1-records-v1 rejects before preparing or uploading",
   );
 
   for (const patch of [
@@ -142,7 +142,7 @@ export async function runCapabilityChecks({
     JSON.stringify(golden),
   );
   const invalid = {
-    ...JSON.parse(readFileSync(join(corpus, "invalid/cloud-chunk.json"))),
+    ...JSON.parse(readFileSync(join(corpus, "invalid/cloud-record.json"))),
     ...envelope,
   };
   for (const manifest of [
@@ -164,6 +164,6 @@ export async function runCapabilityChecks({
     assert.equal(response.status, 400);
   }
   record(
-    "frozen golden cloud manifest round-trips exactly; Rust and unchanged Worker reject corrupt chunks and unsupported actual protocol requests",
+    "frozen golden cloud manifest round-trips exactly; Rust and D1 Worker reject corrupt records and unsupported actual protocol requests",
   );
 }

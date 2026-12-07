@@ -224,6 +224,10 @@ pub fn execute(
 }
 fn error_message(e: &CloudError) -> &'static str {
     match e.code.as_str() {
+        "SYNC_CONFLICT" | "SYNC_CONFLICT_OR_INVALID_REFERENCES" => {
+            anynote_core::tr!("management.sync_conflict")
+        }
+        "SYNC_UNSUPPORTED" => anynote_core::tr!("management.sync_unsupported"),
         "BACKUP_SETS_UNSUPPORTED" => {
             anynote_core::tr!("management.this_cloud_service_does_not_support_full_backups_yet")
         }

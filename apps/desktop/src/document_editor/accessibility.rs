@@ -27,7 +27,7 @@ impl TextMap {
 struct TextLeaf {
     key: u64,
     kind: NodeKind,
-    runs: Vec<(String, anynote_editor::inline::Marks)>,
+    runs: Vec<(String, anynote_editor::inline::Marks, Option<String>)>,
 }
 #[derive(Clone)]
 pub(super) struct Snapshot {
@@ -81,16 +81,38 @@ impl Snapshot {
                 let mut runs = leaf
                     .runs
                     .iter()
-                    .map(|run| (run.text().to_owned(), run.marks().clone()))
+                    .map(|run| {
+                        (
+                            run.text().to_owned(),
+                            run.marks().clone(),
+                            run.math().map(str::to_owned),
+                        )
+                    })
                     .collect::<Vec<_>>();
                 if state.composing_leaf(ix) {
                     runs = vec![(
                         state.display_leaf_text(ix).into_owned(),
                         state.marks.clone(),
+                        None,
                     )];
                 }
                 if runs.is_empty() {
-                    runs.push((leaf.text.clone(), Default::default()));
+                    let formula = leaf
+                        .id
+                        .block
+                        .and_then(|id| state.editor.document().block(id))
+                        .and_then(|block| match block.parsed().content() {
+                            anynote_core::protocol::rich::Content::Markdown { node, .. } => {
+                                match node.as_ref() {
+                                    anynote_core::protocol::rich::MarkdownNode::Math(math) => {
+                                        Some(math.value.clone())
+                                    }
+                                    _ => None,
+                                }
+                            }
+                            _ => None,
+                        });
+                    runs.push((leaf.text.clone(), Default::default(), formula));
                 }
                 if ix + 1 < keys.len() {
                     runs.last_mut().unwrap().0.push('\n');
@@ -124,7 +146,7 @@ impl Snapshot {
         for TextLeaf { key, kind, runs } in self.leaves {
             let mut children = Vec::new();
             let leaf_start = start;
-            for (text, marks) in runs {
+            for (text, marks, formula) in runs {
                 let text_id = id(Key::Text(key, start - leaf_start));
                 let mut lengths = Vec::new();
                 for grapheme in text.graphemes(true) {
@@ -161,6 +183,9 @@ impl Snapshot {
                 }
                 if marks.has(anynote_editor::inline::Mark::Emphasis) {
                     run.set_italic();
+                }
+                if let Some(latex) = formula {
+                    run.set_label(format!("LaTeX: {latex}"));
                 }
                 run.set_value(text);
                 run.set_character_lengths(lengths);

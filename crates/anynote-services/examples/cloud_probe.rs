@@ -55,6 +55,15 @@ async fn run(input: Value) -> CloudResult<Value> {
             client.discover(input["cursor"].as_str(), &cancel).await?,
         )?);
     }
+    if op == "sync" || op == "sync-download" {
+        let queue = WriteQueue::open(Path::new(string("dataRoot")?), 2)?;
+        if op == "sync" {
+            synchronize_notebook(&client, &queue, root, string("notebook")?, &cancel).await?;
+        } else {
+            download_synced_notebook(&client, &queue, root, string("notebook")?, &cancel).await?;
+        }
+        return Ok(json!(true));
+    }
     let identity: TransferIdentity = serde_json::from_value(input["identity"].clone())?;
     let mut session = TransferSession::open(root, identity)?;
     if op == "pair" {

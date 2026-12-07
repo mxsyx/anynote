@@ -129,6 +129,25 @@ impl WriteCatalog {
         pins.fetch_add(1, Ordering::AcqRel);
         Ok(NotebookPin(pins))
     }
+    pub fn notebook_root(&self) -> &Path {
+        &self.root
+    }
+    pub fn publish_synced_notebook(&mut self, source: &Path, id: &str) -> ReadResult<()> {
+        uuid(id)?;
+        let book = ReadonlyNotebook::open(source, Some(id))?;
+        book.integrity_check()?;
+        drop(book);
+        self.catalog.refresh()?;
+        input(
+            !self.catalog.entries().iter().any(|entry| entry.id == id),
+            "同步笔记本已在本地登记",
+        )?;
+        let target = path::local_path(&self.root, id)?;
+        input(!target.exists(), "同步目标目录已存在")?;
+        fs::rename(source, target)?;
+        super::write_assets::sync_directory(&self.root)?;
+        self.catalog.refresh()
+    }
     pub fn notebook_path(&self, id: &str) -> ReadResult<PathBuf> {
         uuid(id)?;
         self.catalog

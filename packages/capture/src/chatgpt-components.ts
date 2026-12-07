@@ -338,7 +338,9 @@ export function convertComponents(body: string, groups: ImageGroup[] = []) {
   const missing: { name: string; reason: string }[] = [],
     edits: { start: number; end: number; value: string }[] = [];
   const imageTags = [
-    ...body.matchAll(/<AsyncImageGroup\b(?:"[^"]*"|'[^']*'|[^'">])*\/>/g),
+    ...body.matchAll(
+      /<AsyncImageGroup\b(?:"[^"]*"|'[^']*'|[^'">])*\/>|\uE200image_group\uE202[^\uE201]*\uE201/g,
+    ),
   ].filter((m) => !protectedAt(m.index, m.index + m[0].length));
   if (imageTags.length > 200) throw Error("图片组数量超过采集预算");
   imageTags.forEach((match, index) => {

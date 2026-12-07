@@ -10,6 +10,7 @@ mod formatting;
 mod images;
 mod input;
 mod link;
+mod math;
 mod outline;
 mod projection;
 mod saving;
@@ -103,6 +104,7 @@ pub struct DocumentEditor {
     replacement: Entity<InputState>,
     error: Option<String>,
     link_editor: Option<link::LinkEditor>,
+    math: math::MathState,
     save_task: Option<Task<()>>,
     debounce_task: Option<Task<()>>,
     saving: bool,
@@ -178,6 +180,7 @@ impl DocumentEditor {
             }),
             error: None,
             link_editor: None,
+            math: Default::default(),
             save_task: None,
             debounce_task: None,
             saving: false,
@@ -218,6 +221,7 @@ impl DocumentEditor {
                     cx.notify();
                 }),
             );
+        this.refresh_math(window, cx);
         this.rekey();
         this.install_title(window, cx);
         this.install_lifecycle(window, cx);
@@ -318,6 +322,8 @@ impl DocumentEditor {
         });
     }
     fn changed(&mut self, result: Result<()>, window: &mut Window, cx: &mut Context<Self>) {
+        self.refresh_math(window, cx);
+        self.clear_image_selection(cx);
         self.selection_from_search = false;
         self.error = result.err();
         self.view_revision += 1;
@@ -472,6 +478,11 @@ impl DocumentEditor {
             return;
         }
         self.stop_video(cx);
+        if matches!(action.name.as_str(), "math" | "inlineMath") {
+            let source = self.math_at_selection();
+            self.edit_formula(source, action.name == "math", window, cx);
+            return;
+        }
         if action.name == "find" {
             self.open_find_replace(window, cx);
             return;
@@ -544,7 +555,24 @@ impl DocumentEditor {
         if range.is_empty() || self.is_composing() {
             return;
         }
-        let text = self.state.projection.text[range].to_owned();
+        let mut text = self.state.projection.text[range.clone()].to_owned();
+        for formula in anynote_editor::math::formulas(self.state.editor.document())
+            .into_iter()
+            .rev()
+        {
+            let at = self.state.projection.logical_at(formula.source().start);
+            let end = at + '\u{fffc}'.len_utf8();
+            if range.start <= at
+                && end <= range.end
+                && self.state.projection.text.get(at..end) == Some("\u{fffc}")
+                && self.state.projection.source_at(at) == formula.source().start
+            {
+                text.replace_range(
+                    at - range.start..end - range.start,
+                    &self.source()[formula.source()],
+                );
+            }
+        }
         let item = if let Some(markdown) = self.state.selected_markdown() {
             ClipboardItem::new_string_with_json_metadata(
                 text,
@@ -577,10 +605,14 @@ impl DocumentEditor {
             self.changed(result, window, cx);
         }
     }
-    fn render_leaf(&self, ix: usize, window: &mut Window, cx: &mut App) -> AnyElement {
+    fn render_leaf(&self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let leaf = &self.state.projection.leaves[ix];
         let mut paragraph = Paragraph::default();
         let composing = self.state.composing_leaf(ix);
+        let block_formula = (leaf.kind == NodeKind::Atom)
+            .then(|| self.formula_node(leaf.span.clone(), cx))
+            .flatten();
+        let display_formula = block_formula.is_some();
         let completed = leaf.task.as_ref().is_some_and(|(_, checked)| *checked);
         let table_header = leaf.kind == NodeKind::Cell
             && self.state.projection.rows[self.state.projection.row_for(ix)]
@@ -596,12 +628,24 @@ impl DocumentEditor {
             let text = self.state.display_leaf_text(ix).into_owned();
             let len = text.len();
             paragraph.push(InlineNode::new(text).marks(vec![(0..len, base_mark)]));
+        } else if let Some(node) = block_formula {
+            paragraph.push(node);
         } else if leaf.runs.is_empty() {
             paragraph.push(
                 InlineNode::new(leaf.text.clone()).marks(vec![(0..leaf.text.len(), base_mark)]),
             );
         } else {
+            let mut offset = 0;
             for run in &leaf.runs {
+                let start = offset;
+                offset += run.text().len();
+                if run.math().is_some()
+                    && let Some((_, span)) = leaf.scalars.iter().find(|(at, _)| *at == start)
+                    && let Some(node) = self.formula_node(span.clone(), cx)
+                {
+                    paragraph.push(node);
+                    continue;
+                }
                 let marks = run.marks();
                 let mut mark = base_mark.clone();
                 if marks.has(anynote_editor::inline::Mark::Strong) {
@@ -642,7 +686,7 @@ impl DocumentEditor {
             ),
             _ => BlockNode::Paragraph(paragraph),
         };
-        let render_context = theme::text_context(cx);
+        let render_context = theme::text_context(cx).with_markdown_extensions(math::extensions());
         let foreground = if completed {
             cx.theme().muted_foreground
         } else if table_header || matches!(leaf.kind, NodeKind::Heading(_)) {
@@ -716,6 +760,7 @@ impl DocumentEditor {
             .text_color(foreground)
             .line_height(relative(paragraph_style.0))
             .text_align(paragraph_style.1)
+            .when(display_formula, |view| view.text_align(TextAlign::Center))
             .pl(rems(paragraph_style.2))
             .role(Role::Paragraph)
             .a11y_synthetic_children(|builder| builder.parent_node().set_hidden())

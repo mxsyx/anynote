@@ -1,4 +1,10 @@
 {
+  "management.sync_now": "立即同步",
+  "management.sync_completed": "同步完成",
+  "management.syncing": "正在同步",
+  "management.sync_incomplete": "同步未完成",
+  "management.sync_conflict": "同一记录在多台设备上被修改；两端内容已保留，请处理冲突后重试",
+  "management.sync_unsupported": "云端不支持记录同步，请重新部署 Worker",
   "archive.a_partial_snapshot_cannot_be_used_as_recovery_preservation_evidence": "不能将裁剪快照作为恢复保全证据",
   "archive.archive_declared_size_mismatch": "归档声明大小不符",
   "archive.archive_exceeds_the_limit": "归档超限",
@@ -526,7 +532,7 @@
   "management.cleaning_up_old_backup_files": "正在清理旧备份文件",
   "management.cleanup_plan": "清理计划",
   "management.close": "关闭",
-  "management.cloud_backup": "云端备份",
+  "management.cloud_backup": "云端",
   "management.cloud_backup_cancelled_committed_backups_are_preserved": "云备份已取消，已提交的备份已保留",
   "management.cloud_backup_commit_confirmed": "云备份已确认提交",
   "management.cloud_backup_incomplete_check_the_failed_notebooks_and_try": "云备份未全部完成，请检查失败的笔记本后重试",
@@ -932,5 +938,12 @@
   "workspace.working": "正在处理",
   "workspace.workspace": "工作区",
   "workspace.zoom_in_interface": "放大界面",
-  "workspace.zoom_out_interface": "缩小界面"
+  "workspace.zoom_out_interface": "缩小界面",
+  "document_editor.math.edit": "编辑公式…",
+  "document_editor.math.inline": "行内公式…",
+  "document_editor.math.block": "公式块…",
+  "document_editor.math.invalid": "无法显示此公式，请检查 LaTeX 语法或简化公式。",
+  "document_editor.math.single_line": "行内公式不能包含换行。",
+  "document_editor.math.changed": "文档已更改，请关闭此窗口后重试。",
+  "document_editor.math.inline_context": "请将光标放在正文中，再插入行内公式。"
 }

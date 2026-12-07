@@ -1,3 +1,4 @@
+import { dataStore } from "./data-store.js";
 import { z } from "zod";
 import {
   captureManifestSchema,
@@ -72,7 +73,7 @@ async function manifest(
   env: WorkerEnv,
   generation: SqlRow,
 ): Promise<SnapshotManifest> {
-  const object = await env.BUCKET.get(
+  const object = await dataStore(env).get(
     `manifests/${generation.notebook_id}/${generation.id}.json`,
   );
   if (!object) fail("备份清单不可用", 409);
@@ -86,7 +87,7 @@ async function objectJson(
   book: string,
   descriptor: { hash: string; size: number },
 ) {
-  const object = await env.BUCKET.get(`objects/${book}/${descriptor.hash}`);
+  const object = await dataStore(env).get(`objects/${book}/${descriptor.hash}`);
   if (!object || object.size !== descriptor.size) fail("浏览对象不可用", 409);
   const data = new Uint8Array(await object.arrayBuffer());
   if ((await sha256(data)) !== descriptor.hash) fail("浏览对象校验失败", 409);
@@ -308,7 +309,9 @@ export async function captureRoutes(
       const note = libraryNoteSchema.parse(value),
         resource = note.resources.find((r) => r.id === resourceId);
       if (!resource) fail("资源不属于该笔记版本", 404);
-      const object = await env.BUCKET.get(`objects/${book}/${resource.hash}`);
+      const object = await dataStore(env).get(
+        `objects/${book}/${resource.hash}`,
+      );
       if (!object || object.size !== resource.size) fail("资源不可用", 409);
       return new Response(object.body as unknown as BodyInit, {
         headers: {
@@ -495,7 +498,7 @@ export async function captureRoutes(
           .bind(id)
           .run();
         for (const asset of [m.body, ...m.assets])
-          await env.BUCKET.delete(`captures/${id}/${asset.sha256}`);
+          await dataStore(env).delete(`captures/${id}/${asset.sha256}`);
         await env.DB.prepare("DELETE FROM capture_objects WHERE capture_id=?")
           .bind(id)
           .run();
@@ -510,7 +513,9 @@ export async function captureRoutes(
         const data = await bytes(request, descriptor.size);
         if (data.length !== descriptor.size || (await sha256(data)) !== hash)
           fail("采集资源校验失败");
-        await env.BUCKET.put(`captures/${id}/${hash}`, data);
+        if (hash === m.body.sha256)
+          await dataStore(env).put(`captures/${id}/${hash}`, data);
+        else await env.BUCKET.put(`captures/${id}/${hash}`, data);
         await env.DB.prepare(
           "INSERT OR IGNORE INTO capture_objects VALUES(?,?,?)",
         )
@@ -521,7 +526,7 @@ export async function captureRoutes(
       if (hash && request.method === "GET") {
         if (!descriptor || row.status === "uploading") fail("资源不存在", 404);
         if (row.cleared) fail("采集副本已清理，请查看正式笔记", 410);
-        const object = await env.BUCKET.get(`captures/${id}/${hash}`);
+        const object = await dataStore(env).get(`captures/${id}/${hash}`);
         if (!object) fail("资源不可用", 409);
         return new Response(object.body as unknown as BodyInit, {
           headers: {
@@ -544,7 +549,9 @@ export async function captureRoutes(
           if (!verified || verified.size !== object.size)
             fail("采集资源未上传完整", 409);
         }
-        const content = await env.BUCKET.get(`captures/${id}/${m.body.sha256}`);
+        const content = await dataStore(env).get(
+          `captures/${id}/${m.body.sha256}`,
+        );
         if (!content) fail("采集正文缺失", 409);
         const body = new TextDecoder("utf-8", { fatal: true }).decode(
           await content.arrayBuffer(),

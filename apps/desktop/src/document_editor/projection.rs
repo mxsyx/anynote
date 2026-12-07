@@ -329,7 +329,7 @@ impl Projection {
                     });
                 }
             }
-            NodeKind::Rule => {
+            NodeKind::Rule | NodeKind::Atom => {
                 let ix = self.leaves.len();
                 let span = node.span().unwrap_or(fallback..fallback);
                 self.leaves.push(Leaf {
@@ -338,7 +338,7 @@ impl Projection {
                         path,
                         blank: 0,
                     },
-                    kind: NodeKind::Rule,
+                    kind: node.kind().clone(),
                     text: "\u{fffc}".into(),
                     runs: vec![],
                     scalars: vec![(0, span.clone())],
@@ -445,6 +445,10 @@ fn map_ast(
             out,
             false,
         ),
+        Ast::InlineMath(_) => {
+            out.push((*logical, span));
+            *logical += '\u{fffc}'.len_utf8();
+        }
         Ast::InlineCode(code) => {
             let raw = &source[span.clone()];
             let ticks = raw.bytes().take_while(|c| *c == b'`').count();

@@ -37,6 +37,46 @@ export function readableCitations(body: string): string {
   );
 }
 
+export function normalizeMathDelimiters(body: string): string {
+  const protectedRanges = markdownCodeRanges(body);
+  let range = 0;
+  return body.replace(
+    /(?<!\\)(\*\*)?(\\{1,2})\[([\s\S]*?)\2\]\1|(?<!\\)(\\{1,2})\(([^\r\n]*?)\4\)/g,
+    (
+      match,
+      bold,
+      _displaySlash,
+      display,
+      _inlineSlash,
+      inline,
+      offset: number,
+    ) => {
+      while (protectedRanges[range]?.[1] <= offset) range++;
+      if (
+        protectedRanges[range] &&
+        protectedRanges[range][0] < offset + match.length
+      )
+        return match;
+      if (inline !== undefined) {
+        const formula = inline.trim();
+        return formula ? `$${formula}$` : match;
+      }
+      let formula = display.trim();
+      // Some captures wrap each delimiter and formula line in Markdown bold.
+      if (bold) {
+        if (formula.startsWith("**") && formula.endsWith("**"))
+          formula = formula.slice(2, -2).trim();
+        formula = formula.replace(/^(\s*)\*\*(.+)\*\*\s*$/gm, "$1$2");
+      }
+      if (!formula) return match;
+      const before = offset > 0 && body[offset - 1] !== "\n" ? "\n\n" : "",
+        end = offset + match.length,
+        after = end < body.length && body[end] !== "\n" ? "\n\n" : "";
+      return `${before}$$\n${formula}\n$$${after}`;
+    },
+  );
+}
+
 /** Rewrite parsed destinations from the leaves up, preserving nested images and code. */
 export function rewriteLinks(
   body: string,

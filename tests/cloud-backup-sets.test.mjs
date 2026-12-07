@@ -28,11 +28,25 @@ test("manual backup identity survives commit and discovery across notebook pages
     notebooks: Array.from({ length: 12 }, randomUUID),
   };
   const device = randomUUID();
-  const bytes = Buffer.from("backup database fixture");
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
   for (const notebook of set.notebooks) {
+    const bytes = Buffer.from(
+      JSON.stringify({
+        table: "notebook_meta",
+        key: JSON.stringify([notebook]),
+        row: {
+          id: notebook,
+          name: "Notebook",
+          icon: "❦",
+          cover_color: "#583a29",
+          schema_version: 5,
+          content_seq: 0,
+          created_at: 1,
+        },
+      }),
+    );
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
     const manifest = {
-      format: "anynote.sqlite",
+      format: "anynote.records",
       protocolVersion: 1,
       schemaVersion: 5,
       notebookId: notebook,
@@ -48,10 +62,16 @@ test("manual backup identity survives commit and discovery across notebook pages
       assets: [],
       backupSet: set,
       database: {
-        chunkSize: 1048576,
         size: bytes.length,
         sha256,
-        chunks: [{ sha256, size: bytes.length }],
+        records: [
+          {
+            table: "notebook_meta",
+            key: JSON.stringify([notebook]),
+            sha256,
+            size: bytes.length,
+          },
+        ],
       },
     };
     const base = `/v1/notebooks/${notebook}/backup`;
@@ -79,6 +99,14 @@ test("manual backup identity survives commit and discovery across notebook pages
     );
     assert.equal(commit.status, 200, await commit.text());
   }
+  assert.equal(
+    env.BUCKET.objects.size,
+    0,
+    "record backups and manifests must remain in D1",
+  );
+  assert.ok(
+    env.DB.db.prepare("SELECT count(*) AS n FROM data_objects").get().n > 0,
+  );
   let cursor = null;
   const backups = [];
   let pages = 0;

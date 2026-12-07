@@ -1,6 +1,50 @@
 use super::*;
 
 #[core::prelude::v1::test]
+fn math_typing_atomic_delete_paste_and_reopen() {
+    let mut state = DocumentSession::new(String::new());
+    for ch in "中文 $x^2$ tail".chars() {
+        state.replace(&ch.to_string()).unwrap();
+    }
+    assert_eq!(state.projection.text, "中文 \u{fffc} tail");
+    let at = state.projection.text.find('\u{fffc}').unwrap();
+    state.select(at, at + 3).unwrap();
+    let copied = state.selected_markdown().unwrap();
+    assert_eq!(copied, "$x^2$");
+    state.delete(true).unwrap();
+    assert!(anynote_editor::math::formulas(state.editor.document()).is_empty());
+    state.command("undo").unwrap();
+    assert_eq!(
+        anynote_editor::math::formulas(state.editor.document()).len(),
+        1
+    );
+    let saved = state.editor.document().source().to_owned();
+    let reopened = DocumentSession::new(saved.clone());
+    assert_eq!(reopened.projection.text, state.projection.text);
+    state.select(at, at + 3).unwrap();
+    state.paste(&copied, true).unwrap();
+    assert_eq!(
+        anynote_editor::math::formulas(state.editor.document()).len(),
+        1
+    );
+    let block = DocumentSession::new("> $$\n> x^2\n> $$\n\nend".into());
+    assert_eq!(
+        block.projection.text.trim_start_matches('\n'),
+        "\u{fffc}\nend"
+    );
+    let mut table = DocumentSession::new("| f |\n| --- |\n| a |".into());
+    let end = table.projection.text.len();
+    table.select(end, end).unwrap();
+    for ch in " $|x|$".chars() {
+        table.replace(&ch.to_string()).unwrap();
+    }
+    assert_eq!(
+        anynote_editor::math::formulas(table.editor.document())[0].latex(),
+        "|x|"
+    );
+}
+
+#[core::prelude::v1::test]
 fn enter_keeps_leading_and_consecutive_blank_paragraphs() {
     for (source, at, expected) in [
         ("Hello", 0, "\nHello"),

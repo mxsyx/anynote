@@ -59,13 +59,15 @@ Linux CI builds on Ubuntu 24.04 and checks RPM dependency installation, the appl
 
 ## Data and Capabilities
 
+The editor supports LaTeX math: type `$x^2$` for an inline formula, or type `$$` and press Enter to insert a math block. Both are also available in the insert menu. Click a formula to edit its source. Formulas render locally, remain Markdown when saved or copied, and participate in undo/redo. Unsupported expressions retain their source and show an editable error state.
+
 Notebooks use schema v5 SQLite databases and immutable attachments. Existing document content, trash, annotations, and extension business data are preserved. Development builds (including `npm run dev`) default to `.anynote-dev/` at the repository root, while release builds default to `~/Documents/Anynote/`. Set `ANYNOTE_RUST_STATE_DIR` to override the location explicitly. Legacy data is not migrated automatically.
 
 Known plugin features have been migrated to built-in functionality. The new desktop app does not provide general-purpose plugin loading, SDK distribution, or a QuickJS host. Retaining data fields such as `extension_data` does not mean retaining the plugin mechanism, and field names are not a reason to delete user data.
 
 Backup and restore have just two entry points: local and cloud. For local backups, select a directory; for cloud backups, enter a service URL and access token. Each manual backup includes all notebooks and their contents. Progress, cancellation, retries, and restoration are handled within the corresponding entry point. History lists complete backup sets. Restoring a set restores all its notebooks as new notebooks while preserving existing data. Local backup sets are stored independently. Cloud backups require a Worker that supports `backup-sets-v1`; incomplete sets cannot be restored as a whole.
 
-Cloudflare provides backup and restore, not two-way synchronization. The browser extension supports capturing web pages and conversations, as well as browsing cloud content.
+Cloudflare provides bidirectional record synchronization, backup, and restore. D1 stores notebook data and versions; R2 stores attachments only. In Cloud, use Sync now to exchange changes or Back up now to retain an independent historical version. Synchronization keeps notebook identities; backup restoration creates separate copies. Concurrent changes to the same record report a conflict and preserve both copies. The browser extension supports capturing web pages and conversations, as well as browsing cloud content.
 
 ## Self-hosted Cloud Service
 

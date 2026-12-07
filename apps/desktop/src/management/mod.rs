@@ -205,6 +205,7 @@ impl ManagementView {
                                                 | Operation::CloudBackup { .. }
                                                 | Operation::ConfigureLocal { .. }
                                                 | Operation::BackupCloudAll { .. }
+                                                | Operation::SyncCloudAll { .. }
                                                 | Operation::LocalRestoreBatch { .. }
                                                 | Operation::CloudRestoreBatch { .. }
                                                 | Operation::LocalRestore { .. }

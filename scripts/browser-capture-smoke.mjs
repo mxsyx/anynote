@@ -2,7 +2,10 @@ import { readSelection } from "../apps/browser-extension/src/selection.js";
 import { readChatGPT } from "../apps/browser-extension/src/chatgpt-page.js";
 import { conversationMarkdown } from "../packages/capture/dist/chatgpt.js";
 import { convertComponents } from "../packages/capture/dist/chatgpt-components.js";
-import { flow, group } from "../tests/fixtures/chatgpt-components.mjs";
+import {
+  flow,
+  imageGroupToken,
+} from "../tests/fixtures/chatgpt-components.mjs";
 import { unzipSync } from "fflate";
 /* global chrome */
 import { chromium } from "playwright";
@@ -114,7 +117,7 @@ try {
             answer: message(
               "question",
               "assistant",
-              `Selected answer\n\n${group}\n\n${flow}`,
+              `Selected answer\n\n${imageGroupToken}\n\n${flow}`,
             ),
             other: message("question", "assistant", "Other branch"),
           },
@@ -123,7 +126,7 @@ try {
     }
     return route.fulfill({
       contentType: "text/html; charset=utf-8",
-      body: '<div data-dil-message-id="answer">Selected answer<div data-d-component="row"><div class="group/search-image"><img alt="Fixture image" src="https://images.example.com/fixture.png?purpose=inline"></div></div></div>',
+      body: '<div data-dil-message-id="answer"><div class="markdown">Selected answer<div class="my-3 gap-1 flex overflow-x-auto"><div data-web-image-tile="true" class="group/generated-image-preview"><button><img alt="Fixture image" src="https://images.example.com/fixture.png?purpose=inline"></button></div></div></div></div>',
     });
   });
   await source.goto("https://chatgpt.com/c/fixture-conversation");
@@ -204,6 +207,10 @@ try {
   await expect(page.locator("#title")).toHaveValue("Synthetic API history");
   await expect(page.locator("#body")).toHaveValue(/Selected answer/);
   await expect(page.locator("#body")).toHaveValue(/data-anynote-card/);
+  await expect(page.locator("#body")).not.toHaveValue(
+    /image_group|[\uE200-\uE202]/,
+  );
+  await expect(page.locator("#body")).toHaveValue(/!\[Fixture image\]/);
   await page.getByRole("button", { name: "下载媒体" }).click();
   await expect(page.locator("#media")).toContainText("已保存");
   const richDownload = page.waitForEvent("download");

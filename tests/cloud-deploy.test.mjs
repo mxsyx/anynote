@@ -495,7 +495,8 @@ test("deployed service checks authentication, capabilities and backup listing wi
           ? { backups: [], warnings: [] }
           : {
               capabilities: [
-                "sqlite-assets-v1",
+                "d1-records-v1",
+                "record-sync-v1",
                 "transfer-resume-v1",
                 "backup-sets-v1",
                 "maintenance-recovery-v1",
@@ -539,7 +540,8 @@ test.for([
               scenario === "old worker"
                 ? []
                 : [
-                    "sqlite-assets-v1",
+                    "d1-records-v1",
+                    "record-sync-v1",
                     "transfer-resume-v1",
                     "backup-sets-v1",
                     "maintenance-recovery-v1",

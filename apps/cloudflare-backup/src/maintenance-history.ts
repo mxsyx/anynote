@@ -1,10 +1,11 @@
+import { dataStore } from "./data-store.js";
 import type { SqlRow, WorkerEnv } from "@anynote/types/runtime.js";
 
 export const stagingGrace = 7 * 86400000;
 const historyAge = 10 * 60 * 1000;
 const batchSize = 64;
 
-/** Immutable per-identity receipts live outside the bounded D1 working set. */
+/** Immutable per-identity receipts live in D1 outside the active planning tables. */
 const key = (book: string, kind: string, id: string) =>
   `maintenance/${book}/${kind}/${id}.json`;
 
@@ -14,7 +15,7 @@ export async function archived(
   kind: string,
   id: string,
 ): Promise<SqlRow | null> {
-  const object = await env.BUCKET.get(key(book, kind, id));
+  const object = await dataStore(env).get(key(book, kind, id));
   if (!object) return null;
   const receipt = JSON.parse(
     new TextDecoder().decode(await object.arrayBuffer()),
@@ -48,8 +49,8 @@ export async function touchStaging(env: WorkerEnv, id: string, book: string) {
 
 /**
  * Run only while holding the notebook maintenance gate and execution lock.
- * Archive-before-delete is retryable across R2/D1 failures. Receipts deliberately
- * remain in R2: dropping them would permit replay of a retired generation ID.
+ * Archive-before-delete is retryable across storage failures. Receipts deliberately
+ * remain in D1: dropping them would permit replay of a retired generation ID.
  * Bounded pages keep old receipts out of generation/reference planning budgets.
  */
 export async function archiveHistory(
@@ -87,7 +88,10 @@ export async function archiveHistory(
         .all()
     ).results;
     for (const row of rows) {
-      await env.BUCKET.put(key(book, group.kind, row.id), JSON.stringify(row));
+      await dataStore(env).put(
+        key(book, group.kind, row.id),
+        JSON.stringify(row),
+      );
       await env.DB.prepare(
         `DELETE FROM ${group.table} WHERE id=? AND notebook_id=?`,
       )
@@ -115,7 +119,7 @@ export async function archivePreviews(env: WorkerEnv, book: string) {
       .all()
   ).results;
   for (const row of rows) {
-    await env.BUCKET.put(key(book, "plans", row.id), JSON.stringify(row));
+    await dataStore(env).put(key(book, "plans", row.id), JSON.stringify(row));
 
     // An apply that started before expiry may have acquired the gate meanwhile.
     await env.DB.prepare(

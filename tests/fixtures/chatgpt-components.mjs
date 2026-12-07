@@ -18,3 +18,5 @@ export const flow = `<box border radius="lg" padding={3} gap={2} align="center">
 </box>`;
 export const group =
   '<AsyncImageGroup query={["first image", "second image"]} aspectRatio="5:3" layout="carousel"/>';
+export const imageGroupToken =
+  '\uE200image_group\uE202{"aspect_ratio":"1:1","query":["vector dot product projection diagram","dot product geometric meaning projection vector","vector projection illustration perpendicular line","dot product angle theta diagram"],"num_per_query":1}\uE201';

@@ -79,23 +79,16 @@ fn javascript_manifest_numbers_order_and_protocol_bounds() {
         );
     }
     let mut bad = v.clone();
-    bad["database"]["chunks"][0]["size"] = json!(1);
+    bad["database"]["records"][0]["size"] = json!(1);
     assert!(Manifest::parse(&serde_json::to_vec(&bad).unwrap()).is_err());
     let mut bad = v.clone();
     bad["assets"][0]["path"] = json!("../escape");
     assert!(Manifest::parse(&serde_json::to_vec(&bad).unwrap()).is_err());
     let mut repeated = v.clone();
-    let chunk = json!({"sha256":"a".repeat(64),"size":CHUNK_BYTES});
-    repeated["database"] = json!({"chunkSize":CHUNK_BYTES,"size":CHUNK_BYTES*2,"sha256":"b".repeat(64),"chunks":[chunk.clone(),chunk]});
-    assert_eq!(
-        Manifest::parse(&serde_json::to_vec(&repeated).unwrap())
-            .unwrap()
-            .data()
-            .database
-            .chunks
-            .len(),
-        2
-    );
+    let record = repeated["database"]["records"][0].clone();
+    repeated["database"]["size"] = json!(record["size"].as_u64().unwrap() * 2);
+    repeated["database"]["records"] = json!([record.clone(), record]);
+    assert!(Manifest::parse(&serde_json::to_vec(&repeated).unwrap()).is_err());
 }
 #[test]
 fn connection_secret_separation_and_retry_after() {

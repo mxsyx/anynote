@@ -131,7 +131,7 @@ impl CloudClient {
         ensure(
             caps.protocol_version == 1
                 && caps.schema_versions.contains(&5)
-                && caps.has("sqlite-assets-v1")
+                && caps.has("d1-records-v1")
                 && caps.has("conditional-head"),
             "UNSUPPORTED_CAPABILITIES",
         )?;
@@ -341,6 +341,10 @@ pub struct DiscoveryPage {
 
 fn protocol_error_code(raw: &str) -> Option<&'static str> {
     Some(match raw {
+        "SYNC_CONFLICT" => "SYNC_CONFLICT",
+        "SYNC_CONFLICT_OR_INVALID_REFERENCES" => "SYNC_CONFLICT_OR_INVALID_REFERENCES",
+        "SYNC_CURSOR" => "SYNC_CURSOR",
+        "RECORD_BUDGET" => "RECORD_BUDGET",
         "WRITER_REVOKED" => "WRITER_REVOKED",
         "WRITER_REVOKED_OR_MAINTENANCE" => "WRITER_REVOKED_OR_MAINTENANCE",
         "HEAD_CONFLICT_OR_MAINTENANCE" => "HEAD_CONFLICT_OR_MAINTENANCE",

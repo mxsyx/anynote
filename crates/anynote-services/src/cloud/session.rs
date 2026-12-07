@@ -134,13 +134,19 @@ impl TransferSession {
         Ok(checked_local_path(&self.root, name)?)
     }
     pub(crate) fn read<T: serde::de::DeserializeOwned>(&self, key: &str) -> CloudResult<Option<T>> {
+        self.read_with_limit(key, MANIFEST_BYTES as u64)
+    }
+    pub(crate) fn read_with_limit<T: serde::de::DeserializeOwned>(
+        &self,
+        key: &str,
+        limit: u64,
+    ) -> CloudResult<Option<T>> {
         let path = self.path(&format!("{key}.json"))?;
         match File::open(path) {
             Ok(file) => {
                 let mut bytes = Vec::new();
-                file.take((MANIFEST_BYTES + 1) as u64)
-                    .read_to_end(&mut bytes)?;
-                ensure(bytes.len() <= MANIFEST_BYTES, "STATE_BUDGET")?;
+                file.take(limit.saturating_add(1)).read_to_end(&mut bytes)?;
+                ensure(bytes.len() as u64 <= limit, "STATE_BUDGET")?;
                 Ok(Some(serde_json::from_slice(&bytes)?))
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -225,4 +231,39 @@ fn private_dir(path: &Path) -> CloudResult<()> {
         fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sync_pending_larger_than_manifest_survives_restart() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tmp/tests/cloud-session");
+        fs::create_dir_all(&root).unwrap();
+        let dir = tempfile::tempdir_in(root.canonicalize().unwrap()).unwrap();
+        let identity = TransferIdentity {
+            connection_id: uuid::Uuid::new_v4().to_string(),
+            endpoint: "https://sync.example".into(),
+            notebook_id: uuid::Uuid::new_v4().to_string(),
+            lineage_id: uuid::Uuid::new_v4().to_string(),
+            direction: Direction::Download,
+            writer: None,
+        };
+        let payload = "x".repeat(MANIFEST_BYTES + 1);
+        let session = TransferSession::open(dir.path(), identity.clone()).unwrap();
+        session.write("sync.pending", &payload).unwrap();
+        drop(session);
+        let session = TransferSession::open(dir.path(), identity).unwrap();
+        assert!(session.read::<String>("sync.pending").is_err());
+        assert_eq!(
+            session
+                .read_with_limit::<String>(
+                    "sync.pending",
+                    anynote_storage::notebook::SNAPSHOT_BYTES,
+                )
+                .unwrap(),
+            Some(payload),
+        );
+    }
 }

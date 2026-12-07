@@ -229,10 +229,10 @@ try {
   delete fixture.browse;
   delete fixture.captureAcks;
   const objects = new Map(
-    fixture.database.chunks.map((c) => [
+    fixture.database.records.map((c) => [
       c.sha256,
       readFileSync(
-        `tests/fixtures/rust-migration/corpus/local-backup/chunks/${c.sha256}.bin`,
+        `tests/fixtures/rust-migration/corpus/cloud-objects/${c.sha256}.bin`,
       ),
     ]),
   );

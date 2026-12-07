@@ -257,7 +257,9 @@ fn nested_range_save_reopen(cx: &mut TestAppContext, composing: bool, endpoint: 
 }
 
 #[gpui_kit::test]
-fn paste_width_reader_rotate_version_and_close_use_production_controls(cx: &mut TestAppContext) {
+fn paste_drag_width_reader_rotate_version_and_close_use_production_controls(
+    cx: &mut TestAppContext,
+) {
     cx.background_executor.allow_parking();
     let backend = Backend::new();
     let Reply::Document(snapshot) = reply(&backend.client, Command::CreateDocument) else {
@@ -314,6 +316,97 @@ fn paste_width_reader_rotate_version_and_close_use_production_controls(cx: &mut 
     });
     let source = cx.update(|cx| editor.read(cx).source().to_owned());
     assert!(anynote_editor::image::parse(source.trim()).is_some());
+    spin(cx, window, |w, cx| {
+        w.simulate_next_frame(cx);
+        w.try_find("image-canvas")
+            .is_some_and(|image| (image.bounds().size.width.as_f32() - 120.).abs() < 1.)
+    });
+    let undo_steps = cx.update(|cx| editor.read(cx).undo_steps());
+    cx.update_window(window, |_, w, cx| {
+        assert!(w.try_find_by_label("Resize image").is_none());
+        w.click("image-canvas", cx);
+        assert!(
+            w.elements()
+                .iter()
+                .any(|image| image.selected() == Some(true))
+        );
+        let start = w.find_by_label("Resize image").bounds().center();
+        w.pointer_down(start, MouseButton::Left, cx);
+        for delta in [30., 60., 120.] {
+            w.pointer_move(
+                start + point(px(delta), px(0.)),
+                Some(MouseButton::Left),
+                cx,
+            );
+            assert_eq!(editor.read(cx).source(), source);
+            assert_eq!(editor.read(cx).undo_steps(), undo_steps);
+        }
+        let preview = w.find("image-canvas").bounds();
+        assert!((preview.size.width.as_f32() - 240.).abs() < 1.);
+        assert!((preview.size.height.as_f32() - 160.).abs() < 1.);
+        w.pointer_up(start + point(px(120.), px(0.)), MouseButton::Left, cx);
+        assert!(editor.read(cx).source().contains("\"width\":240"));
+        assert_eq!(editor.read(cx).undo_steps(), undo_steps + 1);
+        w.press("secondary-s", cx);
+    })
+    .unwrap();
+    spin(cx, window, |_, _| {
+        matches!(reply(&backend.client, Command::OpenDocument { id: snapshot.id().clone() }),
+            Reply::Document(saved) if saved.content().body().contains("\"width\":240"))
+    });
+    spin(cx, window, |w, cx| {
+        w.simulate_next_frame(cx);
+        w.try_find("image-canvas")
+            .is_some_and(|image| (image.bounds().size.height.as_f32() - 160.).abs() < 1.)
+    });
+    cx.update_window(window, |_, w, cx| {
+        let committed = editor.read(cx).source().to_owned();
+        // The handle uses the displayed width, and continues outside the image.
+        let start = w.find_by_label("Resize image").bounds().center();
+        w.pointer_down(start, MouseButton::Left, cx);
+        w.pointer_move(
+            start - point(px(1000.), px(0.)),
+            Some(MouseButton::Left),
+            cx,
+        );
+        assert!((w.find("image-canvas").bounds().size.width.as_f32() - 32.).abs() < 1.);
+        w.press("escape", cx);
+        w.pointer_up(start - point(px(1000.), px(0.)), MouseButton::Left, cx);
+        assert_eq!(editor.read(cx).source(), committed);
+        assert_eq!(editor.read(cx).undo_steps(), undo_steps + 1);
+        assert!(w.try_find_by_label("Resize image").is_none());
+        assert!((w.find("image-canvas").bounds().size.width.as_f32() - 240.).abs() < 1.);
+        w.click("image-canvas", cx);
+        let start = w.find_by_label("Resize image").bounds().center();
+        w.pointer_down(start, MouseButton::Left, cx);
+        w.pointer_up(start, MouseButton::Left, cx);
+        assert_eq!(editor.read(cx).undo_steps(), undo_steps + 1);
+        w.pointer_down(start, MouseButton::Left, cx);
+        w.pointer_move(
+            start + point(px(10000.), px(0.)),
+            Some(MouseButton::Left),
+            cx,
+        );
+        let preview = w.find("image-canvas").bounds();
+        assert!(preview.size.width > px(240.));
+        assert!(preview.right() <= w.viewport_size().width);
+        assert!((preview.size.width.as_f32() / preview.size.height.as_f32() - 1.5).abs() < 0.02);
+        w.press("escape", cx);
+        w.pointer_up(start + point(px(10000.), px(0.)), MouseButton::Left, cx);
+        assert_eq!(editor.read(cx).source(), committed);
+        w.press("secondary-z", cx);
+        assert_eq!(editor.read(cx).source(), source);
+        w.press("secondary-shift-z", cx);
+        assert_eq!(editor.read(cx).source(), committed);
+        w.press("secondary-z", cx);
+        assert_eq!(editor.read(cx).source(), source);
+        w.click("image-canvas", cx);
+        // Clicking a different control leaves image selection without editing it.
+        click_label(w, "复制图片源码", cx);
+        assert!(w.try_find_by_label("Resize image").is_none());
+        assert_eq!(editor.read(cx).source(), source);
+    })
+    .unwrap();
     cx.update_window(window, |_, w, cx| {
         click_label(w, "显示宽度", cx);
         w.click("image-width-input", cx);

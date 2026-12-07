@@ -226,6 +226,29 @@ impl DocumentSession {
             return self.apply(transaction);
         }
         let leaf = &self.projection.leaves[first];
+        if text == "$"
+            && range.is_empty()
+            && matches!(
+                leaf.kind,
+                NodeKind::Paragraph | NodeKind::Heading(_) | NodeKind::Cell
+            )
+            && !self.marks.has(Mark::Code)
+            && let Some(open) = leaf.text[..start].rfind('$')
+        {
+            let latex = &leaf.text[open + 1..start];
+            if !latex.is_empty()
+                && latex.trim() == latex
+                && !latex.contains(['\n', '\r', '\u{fffc}'])
+                && !leaf.text[..open].ends_with(['\\', '$'])
+            {
+                let source = leaf.source_at(open)..leaf.source_at(start);
+                let mut replacement = anynote_editor::math::inline_source(latex);
+                if leaf.kind == NodeKind::Cell {
+                    replacement = replacement.replace('|', "\\|");
+                }
+                return self.source_edit(source, &replacement);
+            }
+        }
         if text == " " && range.is_empty() && leaf.kind == NodeKind::Paragraph {
             let prefix = format!("{} ", &leaf.text[..end]);
             if matches!(

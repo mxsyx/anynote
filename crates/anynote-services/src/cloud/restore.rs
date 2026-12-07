@@ -169,20 +169,18 @@ async fn restore_inner(
         .tempdir_in(root)?;
     let m = &manifest.data;
     let object_base = format!("/v1/notebooks/{}/objects", m.notebook_id);
-    let mut db = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(stage.path().join("notebook.sqlite"))?;
+    let mut records = Vec::new();
     let mut db_hash = Sha256::new();
-    for chunk in &m.database.chunks {
+    for descriptor in &m.database.records {
         tokio::task::yield_now().await;
         check(cancel)?;
-        let name = format!("download.{cut}/chunk.{}", chunk.sha256);
+        let name = format!("download.{cut}/record.{}", descriptor.sha256);
         let cache = session.path(&name)?;
         let cached = File::open(&cache).ok().and_then(|f| {
             let mut bytes = Vec::new();
-            f.take(chunk.size + 1).read_to_end(&mut bytes).ok()?;
-            (bytes.len() as u64 == chunk.size && digest(&bytes) == chunk.sha256).then_some(bytes)
+            f.take(descriptor.size + 1).read_to_end(&mut bytes).ok()?;
+            (bytes.len() as u64 == descriptor.size && digest(&bytes) == descriptor.sha256)
+                .then_some(bytes)
         });
         let bytes = if let Some(bytes) = cached {
             bytes
@@ -190,29 +188,33 @@ async fn restore_inner(
             let (_, _, bytes) = client
                 .request(
                     Method::GET,
-                    &format!("{object_base}/{}", chunk.sha256),
+                    &format!("{object_base}/{}", descriptor.sha256),
                     None,
                     None,
-                    chunk.size as usize,
+                    descriptor.size as usize,
                     cancel,
                 )
                 .await?;
             ensure(
-                bytes.len() as u64 == chunk.size && digest(&bytes) == chunk.sha256,
-                "CHUNK_HASH",
+                bytes.len() as u64 == descriptor.size && digest(&bytes) == descriptor.sha256,
+                "RECORD_HASH",
             )?;
             session.write_bytes(&name, &bytes)?;
             bytes
         };
         db_hash.update(&bytes);
-        db.write_all(&bytes)?;
+        let record: NotebookRecord = serde_json::from_slice(&bytes)?;
+        ensure(
+            record.table == descriptor.table && record.key == descriptor.key,
+            "RECORD_IDENTITY",
+        )?;
+        records.push(record);
     }
     ensure(
         format!("{:x}", db_hash.finalize()) == m.database.sha256,
         "DATABASE_HASH",
     )?;
-    db.sync_all()?;
-    drop(db);
+    create_from_records(stage.path(), &records, &m.source_notebook_id)?;
     for a in &m.assets {
         let cache = download_asset(client, session, &cut, &object_base, a, cancel).await?;
         check(cancel)?;
@@ -277,7 +279,7 @@ async fn restore_inner(
     sync_directory(root)?;
     Ok(meta)
 }
-async fn download_asset(
+pub(super) async fn download_asset(
     client: &CloudClient,
     session: &TransferSession,
     cut: &str,
@@ -345,7 +347,7 @@ async fn download_asset(
     }
     Ok(path)
 }
-fn copy_checked(
+pub(super) fn copy_checked(
     source: &Path,
     destination: &Path,
     size: u64,
@@ -378,7 +380,11 @@ fn copy_checked(
     dest.sync_all()?;
     Ok(())
 }
-fn hash_file(path: &Path, size: Option<u64>, cancel: &CancellationToken) -> CloudResult<String> {
+pub(super) fn hash_file(
+    path: &Path,
+    size: Option<u64>,
+    cancel: &CancellationToken,
+) -> CloudResult<String> {
     let mut file = File::open(path)?;
     ensure(
         file.metadata()?.is_file()

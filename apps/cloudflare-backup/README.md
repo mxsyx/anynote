@@ -1,6 +1,6 @@
 # Anynote 自托管云端服务
 
-将服务部署到自己的 Cloudflare 账号，为 Anynote 提供云端备份、恢复和浏览器采集。每份部署供个人使用，数据保存在自己的 D1 数据库和私有 R2 bucket 中。D1 保存备份元数据，R2 保存 SQLite 快照分块、附件及清单；每个备份版本可独立恢复，未变化的分块不重复上传。此服务不提供双向实时同步。
+为 Anynote 提供双向记录同步、备份、恢复和浏览器采集。每份部署供个人使用：D1 保存笔记、正文、修订、目录、资源元数据、同步游标对应的变更日志和备份清单；私有 R2 bucket 仅保存图片、PDF、白板等附件字节。本地继续使用 SQLite，云端不再保存 SQLite 文件或数据库分块。
 
 ## 首次部署
 
@@ -58,7 +58,7 @@ pnpm run cloud:deploy --help
 完成后，终端显示 HTTPS 服务地址及凭据文件位置，默认使用 `workers.dev`。如果账号尚未启用 workers.dev，请先在 Cloudflare Workers 控制台完成子域名设置，再重试。
 
 1. 在本机打开终端显示的 `secrets.json`，复制 `APP_TOKEN` 的值；默认部署位于 `.cloudflare-production/secrets.json`。
-2. 在 Anynote「备份与恢复 → 云端备份」填写服务地址和访问令牌。
+2. 在 Anynote「备份与恢复 → 云端」填写服务地址和访问令牌。
 3. 执行一次包含附件的备份，再恢复并检查正文与附件；恢复会创建新笔记本，保留现有数据。
 
 部署命令会检查无令牌请求是否被拒绝、协议能力是否匹配以及备份列表是否可读取。这些检查不写入笔记数据，也不能替代实际备份与恢复验证。若显示“Worker 已部署，但服务检查未通过”，检查网络及 Worker 日志后重新运行部署命令。
@@ -88,7 +88,7 @@ pnpm install --frozen-lockfile
 pnpm run cloud:deploy
 ```
 
-自定义名称的部署，升级时仍须传入相同的 `--name`。脚本使用本地保存的账号和 Token，查询并复用当前同名资源，先应用新增数据库迁移，再部署 Worker。失败后可用同一命令重试；不存在的资源会重新创建，但不会恢复被删除的数据。当前迁移面向 SQLite 快照协议，不自动转换旧逻辑备份格式；旧格式部署需要独立新环境。
+自定义名称的部署，升级时仍须传入相同的 `--name`。脚本使用本地保存的账号和 Token，查询并复用当前同名资源，先应用新增数据库迁移，再部署 Worker。失败后可用同一命令重试；不存在的资源会重新创建，但不会恢复被删除的数据。本次只保留 `migrations/0001.sql` 中的最终表结构，不提供历史数据兼容或升级迁移。请创建全新的 D1 数据库和 R2 bucket（或由部署者清空重建），再部署匹配的 Worker 和桌面客户端；仅覆盖 Worker 不会重建旧表。
 
 Worker 与客户端应使用匹配版本。发布后再次检查实际备份和恢复。数据库迁移不会随 Worker 代码回滚而撤销；只有确认新 schema 兼容旧代码时才回滚代码。
 
@@ -96,7 +96,7 @@ Worker 与客户端应使用匹配版本。发布后再次检查实际备份和�
 
 **重置访问令牌：** 在本机密码管理器中生成至少 32 字节的随机令牌，编辑对应部署目录的 `secrets.json` 中的 `APP_TOKEN`，再执行部署命令；自定义部署仍传入相同的 `--name`。部署成功后更新桌面端和浏览器扩展中的令牌，并更新安全备份。仅在 Cloudflare 控制台修改 Secret 会在下次部署时被本地文件覆盖。
 
-**保留与清理：** 在客户端设置备份保留策略并执行清理。当前没有自动定时删除。R2 bucket 保持私有，并保留未完成 multipart 上传的生命周期规则；Cloudflare 默认在 7 天后清理未完成上传。不要用 bucket 对象过期规则直接删除正式备份分块，多个备份可能共享分块。参见 [R2 生命周期](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)。
+**保留与清理：** 在客户端设置备份保留策略并执行清理。当前没有自动定时删除。R2 bucket 保持私有，并保留未完成 multipart 上传的生命周期规则；Cloudflare 默认在 7 天后清理未完成上传。不要用 bucket 对象过期规则直接删除正式附件，多个笔记和备份可能共享附件。参见 [R2 生命周期](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)。
 
 **费用与运行状态：** 在 Cloudflare 控制台检查 Worker 错误和资源用量。费用取决于请求、计算、数据库操作及对象存储用量；开源软件免费不代表云资源始终免费。以官方 [Workers](https://developers.cloudflare.com/workers/platform/pricing/)、[D1](https://developers.cloudflare.com/d1/platform/pricing/) 和 [R2](https://developers.cloudflare.com/r2/pricing/) 价格为准。
 
@@ -127,16 +127,44 @@ pnpm exec wrangler deploy --config apps/cloudflare-backup/wrangler.jsonc
 
 ## 协议与限制
 
-单次缓冲上传上限 20MiB、控制请求上限 5MiB。当前协议是 `anynote.sqlite` v1（schema v5），正式任务要求能力 `sqlite-assets-v1` / `transfer-resume-v1`，并应用全部迁移至 `0007.sql`；数据库按 1MiB 分块，包含有序块列表和整库 SHA-256，附件作为独立的完整内容哈希文件与数据库共用一份清单。大附件使用 32MiB R2 multipart 传输，私有对象整文件校验通过后才发布。客户端持久保存切点、multipart 回执及 16MiB 下载范围，重启可复用已校验进度；遗留上传和复制会话经手动维护 abort。R2 桶必须保留未完成 multipart 生命周期规则，以兜底创建后登记前的空会话窗口。旧逻辑协议、实体 delta 与旧备份兼容已移除。上传验证真实哈希/长度，staging 对恢复列表不可见；使用事务 guard、分支 CAS 和 D1 batch 原子发布。失败可重试同一 generation，GC 保护保留版本、有效 staging 与恢复 pin。此次 D1 结构面向新环境，已有旧格式部署不自动迁移。
+云端备份协议为 `anynote.records` v1（本地 schema v5），要求 `d1-records-v1` / `transfer-resume-v1`。每份清单列出各条记录的表名、主键、内容哈希和大小，正文与修订记录上传 D1；恢复时通过白名单字段重建本地 SQLite，并检查外键、目录结构、附件与修订引用。清单、浏览投影、采集正文和维护凭据也存 D1。R2 只保存附件，大附件继续使用 32MiB multipart 与 16MiB 断点下载。
 
-G09 的 `maintenance-lifecycle-v1` 需要 D1 迁移至 `0005.sql`，支持过期上传/孤立 manifest/临时对象的手动回收和维护证据归档，目标保留配置可持久化并预估空间。不会自动定时删除，剩余验证见 [真实老化](../../TODO.md#f012) 与 [容量实测](../../TODO.md#f020)。
+同步使用 `record-sync-v1`，不受备份分支的单 writer 限制。桌面端「立即同步」双向处理所有本地笔记本，并发现、下载云端的新笔记本，保留原 UUID。它按本地基线、当前本地记录和远端记录进行三方比较，仅提交变化。每批变更先分段暂存，再通过 D1 batch 原子校验版本、外键和目录循环并发布。删除保留 tombstone，游标按服务端顺序推进；游标和同步基线与本地应用事务一起提交。本地在传输期间被编辑时应用失败并保留编辑，重试会协调已提交的远端内容。
 
-目前提供完整 SQLite 快照清单、显式确认的数量/日周月保留与分批 GC、设备接管、恢复 pin，以及旧维护锁的只读诊断与受限释放（`maintenance-admin-v1`）。分块引用参与 GC 保护。尚未提供自动设备接管、动态租户管理或 E2EE。本地合约测试使用 SQLite/R2 内存适配器；每次发布仍需在独立验收环境验证真实 Cloudflare 上传与恢复、去重、客户端中断、幂等和并发 CAS。厂商级断网或区域故障演练尚未覆盖。
+同一记录两端都发生不同修改时返回 `SYNC_CONFLICT`，不自动覆盖。通过记录查询接口读取远端值后，可在本地处理差异并重试；笔记 REST 接口使用 `If-Match` 防止覆盖旧版本。当前同步由用户触发，没有后台轮询或实时推送。单条逻辑记录上限为 1MiB，超过限制会明确失败；同步历史和删除标记暂不自动压缩，以保证长期离线设备仍能追上全部变更。备份保留策略不会回收同步历史仍引用的附件。
 
-## 全新设备版本发现
+控制请求上限 5MiB，备份清单上限 20MiB；同步暂存每次不超过 100 条且受请求大小限制，桌面按 40 条/2MiB 分批。单条 D1 JSON 记录限制为 1MiB；备份清单与投影可在 D1 内分片保存，不占 R2。备份保留数量、日周月采样、恢复 pin、手动 GC 和采集设备授权继续可用。迁移全部合并在 `0001.sql` 中，无旧协议兼容分支。此服务没有多租户管理或 E2EE。
 
-Worker 公布 `backup-discovery-v1` 能力。认证的 `GET /v1/backups` 跨 Notebook/lineage 列举已提交且未退役的版本，返回 `backups`、`warnings` 和下一页 `cursor`，每页最多 10 个版本；用 `?cursor=…` 继续。接口读取并验证 R2 清单，不修改远端写入身份或版本。
+### 笔记与同步 API
+
+以下接口需要 `Authorization: Bearer <APP_TOKEN>`，仅供自己的可信客户端使用；浏览器扩展仍使用受限采集凭据。
+
+| 方法与路径                                        | 行为                                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------------- |
+| `GET /v1/notebooks?after=…`                       | 分页发现已同步笔记本                                                      |
+| `GET /v1/notebooks/:book/notes?after=…`           | 分页列举未删除笔记                                                        |
+| `POST /v1/notebooks/:book/notes`                  | 新建 Markdown 笔记，支持 `title`、`body`、`parentId`、`sortKey`           |
+| `GET /v1/notebooks/:book/notes/:id`               | 读取笔记及正文，响应包含 `ETag`                                           |
+| `PATCH /v1/notebooks/:book/notes/:id`             | 按字段修改；要求 `If-Match`；修改正文会创建新修订                         |
+| `DELETE /v1/notebooks/:book/notes/:id`            | 移到回收站；要求 `If-Match`                                               |
+| `GET /v1/notebooks/:book/records/:table[/:key]`   | 查询细粒度记录；`:key` 为 URL 编码的 JSON 主键数组，列表使用 `after` 分页 |
+| `PUT /v1/notebooks/:book/records/:table/:key`     | `{baseVersion,row}`，新记录版本为 0                                       |
+| `DELETE /v1/notebooks/:book/records/:table/:key`  | `{baseVersion}`，生成删除标记；有引用时整批拒绝                           |
+| `GET /v1/notebooks/:book/changes?after=0&until=…` | 返回 `changes/cursor/until/more`；后续页固定 `until`                      |
+| `POST /v1/notebooks/:book/sync/:run`              | `{count}` 创建原子同步批次                                                |
+| `PUT /v1/notebooks/:book/sync/:run/mutations`     | `{mutations:[{position,table,key,baseVersion,row}]}`；`row:null` 表示删除 |
+| `POST /v1/notebooks/:book/sync/:run/commit`       | 完整且无冲突时原子发布；重复提交同一 run 幂等                             |
+| `DELETE /v1/notebooks/:book/sync/:run`            | 放弃未提交批次，不撤销已提交内容                                          |
+| `PUT /v1/notebooks/:book/assets/:hash?size=…`     | 校验 SHA-256 后上传附件到 R2；大附件使用该路径的 `/multipart` 子接口      |
+
+首次导入应先上传附件，再通过同步批次提交笔记本元数据和相关记录；不要单独提交缺少引用对象的笔记数据。服务端只允许固定的数据表和字段，不接受任意 SQL。
+
+本地验证包含 `pnpm run build:worker`、`pnpm exec vitest run tests/cloud-sync.test.mjs` 和 `node scripts/test-record-sync.mjs`（先构建 `cloud_probe` 示例）。后者运行两个实际 Rust 客户端连接本地 Worker，覆盖双向同步、附件、云端 CRUD、删除、冲突和响应丢失重试；不等同于 Cloudflare 线上验收。
+
+### 备份发现
+
+Worker 公布 `backup-discovery-v1` 能力。认证的 `GET /v1/backups` 跨 Notebook/lineage 列举已提交且未退役的版本，返回 `backups`、`warnings` 和下一页 `cursor`，每页最多 10 个版本；用 `?cursor=…` 继续。接口读取并验证 D1 清单，不修改远端写入身份或版本。
 
 整次手动备份要求 `backup-sets-v1`：同一批次的每份清单携带相同的 `backupSet`（`id`、`createdAt`、`notebooks`），发现接口原样返回该信息。客户端跨分页核对全部成员后，按批次展示一条历史并恢复其中所有笔记本。取消、失败或成员退役导致的缺失会标记为不完整，禁止整次恢复；不按时间接近程度猜测分组。此扩展无需新增 D1 迁移，需要同步更新 Worker 和客户端。
 
-使用匹配的新 Worker 数据库和客户端部署。客户端入口为「备份与恢复 → 云端备份」。
+使用匹配的新 Worker 数据库和客户端部署。客户端入口为「备份与恢复 → 云端」。

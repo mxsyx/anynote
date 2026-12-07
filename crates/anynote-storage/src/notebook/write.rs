@@ -182,7 +182,7 @@ impl WritableNotebook {
         revision.lineage_id = self.lease_id.clone();
         Ok(revision)
     }
-    fn refresh_metadata(&mut self) -> ReadResult<()> {
+    pub(super) fn refresh_metadata(&mut self) -> ReadResult<()> {
         self.view.meta = serde_json::from_value(
             model::rows(&self.view.db, "SELECT * FROM notebook_meta", [])?.remove(0),
         )?;

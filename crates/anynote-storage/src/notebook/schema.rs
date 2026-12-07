@@ -38,6 +38,14 @@ pub(crate) fn validate(
     if has_tracker {
         reference.execute_batch(BACKUP_REVISION_SQL)?;
     }
+    let has_sync: bool = db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='_cloud_sync_cursor')",
+        [],
+        |r| r.get(0),
+    )?;
+    if has_sync {
+        reference.execute_batch(super::records::SYNC_SCHEMA)?;
+    }
     let query = "SELECT name,sql FROM sqlite_master WHERE sql IS NOT NULL ORDER BY name";
     if model::rows(db, query, [])? != model::rows(&reference, query, [])? {
         return Err(ReadError::new(

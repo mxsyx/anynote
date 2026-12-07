@@ -81,7 +81,7 @@ fn inline_connection_form_masks_token_and_preserves_draft_across_tabs(cx: &mut T
             .is_some_and(|b| b.disabled() != Some(true))
     });
     cx.update_window(window, |_, w, cx| {
-        media_ui::click_label(w, "云端备份", cx);
+        media_ui::click_label(w, anynote_core::tr!("management.cloud_backup"), cx);
     })
     .unwrap();
     spin(cx, window, |w, _| {
@@ -101,9 +101,10 @@ fn inline_connection_form_masks_token_and_preserves_draft_across_tabs(cx: &mut T
         w.render_frame(cx);
         assert!(w.try_find("management-form-submit").is_some());
         assert_eq!(w.find("management-backup-now").disabled(), Some(true));
+        assert_eq!(w.find("management-sync-now").disabled(), Some(true));
         media_ui::click_label(w, "本地备份", cx);
         w.render_frame(cx);
-        media_ui::click_label(w, "云端备份", cx);
+        media_ui::click_label(w, anynote_core::tr!("management.cloud_backup"), cx);
         w.render_frame(cx);
         assert_eq!(
             w.find("management-field-0").value(),

@@ -143,6 +143,7 @@ impl Manager<'_> {
                         .with_progress(batch.members.len(), batch.members.len()),
                 ));
             }
+            SyncCloudAll { connection } => return self.sync_cloud_all(&connection).await,
             BackupCloudAll { connection } => return self.backup_cloud_all(&connection).await,
             CloudBackup { target } => self.backup_cloud(&target).await?,
             CloudRestore {
@@ -595,6 +596,82 @@ impl Manager<'_> {
                 .then(b.set.id.cmp(&a.set.id))
         });
         Ok(batches)
+    }
+    async fn sync_cloud_all(&mut self, connection: &str) -> CloudResult<Outcome> {
+        let client = self.client(connection)?;
+        ensure(
+            client
+                .test(&self.cancel.network)
+                .await?
+                .has("record-sync-v1"),
+            "SYNC_UNSUPPORTED",
+        )?;
+        let books = self.books()?;
+        let remote = synchronized_notebooks(&client, &self.cancel.network).await?;
+        let mut report = Report::new(anynote_core::tr!("management.sync_completed"));
+        let mut status = TaskStatus::Completed;
+        for book in &books {
+            (self.progress)(
+                Report::new(anynote_core::tr!("management.syncing"))
+                    .line(anynote_core::tr!("workspace.notebook"), &book.name),
+            );
+            match synchronize_notebook(
+                &client,
+                self.queue,
+                self.directory,
+                &book.id,
+                &self.cancel.network,
+            )
+            .await
+            {
+                Ok(()) => {
+                    report = report.line(&book.name, anynote_core::tr!("management.sync_completed"))
+                }
+                Err(e) => {
+                    status = if e.cancelled() {
+                        TaskStatus::Cancelled
+                    } else {
+                        TaskStatus::Failed
+                    };
+                    report = report.line(&book.name, format!("{} ({})", error_message(&e), e.code));
+                    if e.cancelled() {
+                        break;
+                    }
+                }
+            }
+        }
+        for id in remote
+            .iter()
+            .filter(|id| !books.iter().any(|book| &book.id == *id))
+        {
+            if self.cancel.network.is_cancelled() {
+                status = TaskStatus::Cancelled;
+                break;
+            }
+            match download_synced_notebook(
+                &client,
+                self.queue,
+                self.directory,
+                id,
+                &self.cancel.network,
+            )
+            .await
+            {
+                Ok(()) => report = report.line(id, anynote_core::tr!("management.sync_completed")),
+                Err(e) => {
+                    status = if e.cancelled() {
+                        TaskStatus::Cancelled
+                    } else {
+                        TaskStatus::Failed
+                    };
+                    report = report.line(id, format!("{} ({})", error_message(&e), e.code));
+                }
+            }
+        }
+        if status != TaskStatus::Completed {
+            report = report.with_summary(anynote_core::tr!("management.sync_incomplete"));
+        }
+        Ok(Outcome::new(status, report))
     }
     async fn backup_cloud_all(&mut self, connection: &str) -> CloudResult<Outcome> {
         ensure(

@@ -76,6 +76,9 @@ pub enum Operation {
         connection: String,
         cursor: Option<String>,
     },
+    SyncCloudAll {
+        connection: String,
+    },
     BackupCloudAll {
         connection: String,
     },
@@ -146,6 +149,7 @@ impl Operation {
     pub fn title(&self) -> &'static str {
         match self {
             Self::ConfigureLocal { .. } => tr!("management.save_backup_directory"),
+            Self::SyncCloudAll { .. } => tr!("management.sync_now"),
             Self::BackupCloudAll { .. } => tr!("management.back_up_to_cloud"),
             Self::Overview => tr!("management.refresh_backup_view"),
             Self::AttachRestored { .. } => tr!("management.register_restored_notebook"),
@@ -249,6 +253,7 @@ impl Operation {
                 | Self::Discover { .. }
                 | Self::CloudBackup { .. }
                 | Self::BackupCloudAll { .. }
+                | Self::SyncCloudAll { .. }
                 | Self::CloudStatus { .. }
                 | Self::CloudRestore { .. }
                 | Self::WriterPreview { .. }

@@ -98,6 +98,7 @@ impl Server {
                     std::thread::sleep(Duration::from_millis(2));
                     continue;
                 };
+                stream.set_nonblocking(false).unwrap();
                 stream
                     .set_read_timeout(Some(Duration::from_secs(2)))
                     .unwrap();
@@ -126,6 +127,9 @@ impl Server {
                         break;
                     }
                 }
+                if bytes.is_empty() {
+                    continue;
+                }
                 let raw = String::from_utf8_lossy(&bytes);
                 let line = raw.lines().next().unwrap_or("").to_owned();
                 r.lock().unwrap().push(line.clone());
@@ -148,7 +152,7 @@ impl Server {
                     (json!({"error":{"code":"FORBIDDEN"}}), "403 Forbidden")
                 } else if path == "/v1/capabilities" {
                     (
-                        json!({"protocolVersion":1,"schemaVersions":[5],"capabilities":["sqlite-assets-v1","conditional-head","backup-discovery-v1","backup-sets-v1","writer-takeover","capture-v1","retention-gc","maintenance-lifecycle-v1","transfer-resume-v1"]}),
+                        json!({"protocolVersion":1,"schemaVersions":[5],"capabilities":["d1-records-v1","conditional-head","backup-discovery-v1","backup-sets-v1","writer-takeover","capture-v1","retention-gc","maintenance-lifecycle-v1","transfer-resume-v1"]}),
                         "200 OK",
                     )
                 } else if path == "/v1/captures/pending-acks" {
@@ -649,7 +653,12 @@ fn cloud_manual_backup_covers_all_books_and_restores_a_committed_version() {
             }
         },
     );
-    assert_eq!(interrupted.status(), TaskStatus::Cancelled);
+    assert_eq!(
+        interrupted.status(),
+        TaskStatus::Cancelled,
+        "{:?}",
+        interrupted.report()
+    );
     let incomplete = f.run(
         Operation::Discover {
             connection: connection.clone(),

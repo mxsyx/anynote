@@ -79,25 +79,44 @@ pub fn prepare_upload_with_projection(
         meta.content_seq >= 0 && meta.content_seq as u64 <= JS_SAFE,
         "SNAPSHOT_SEQUENCE",
     )?;
-    let mut database = File::open(checked_local_path(frozen.path(), "notebook.sqlite")?)?;
-    let size = database.metadata()?.len();
-    ensure(size > 0 && size <= SNAPSHOT_BYTES, "DATABASE_BUDGET")?;
+    let cache_path = session.path("upload.records.sqlite")?;
+    let mut cache =
+        rusqlite::Connection::open(&cache_path).map_err(|_| CloudError::new("RECORD_CACHE"))?;
+    cache.execute_batch("PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS records(hash TEXT PRIMARY KEY,body BLOB NOT NULL);").map_err(|_| CloudError::new("RECORD_CACHE"))?;
+    let transaction = cache
+        .transaction()
+        .map_err(|_| CloudError::new("RECORD_CACHE"))?;
+    transaction
+        .execute("DELETE FROM records", [])
+        .map_err(|_| CloudError::new("RECORD_CACHE"))?;
     let mut whole = Sha256::new();
-    let mut chunks = Vec::new();
-    let mut remaining = size;
-    while remaining > 0 {
+    let mut records = Vec::new();
+    let mut size = 0;
+    for record in book.cloud_records()? {
         cancel.check()?;
-        let mut bytes = vec![0; CHUNK_BYTES.min(remaining) as usize];
-        database.read_exact(&mut bytes)?;
+        let bytes = serde_json::to_vec(&record)?;
+        ensure(bytes.len() as u64 <= RECORD_BYTES, "RECORD_BUDGET")?;
         whole.update(&bytes);
+        size += bytes.len() as u64;
         let hash = digest(&bytes);
-        session.write_bytes(&format!("objects/{hash}"), &bytes)?;
-        chunks.push(Object {
+        transaction
+            .execute(
+                "INSERT OR IGNORE INTO records VALUES(?,?)",
+                rusqlite::params![hash, bytes],
+            )
+            .map_err(|_| CloudError::new("RECORD_CACHE"))?;
+        records.push(RecordDescriptor {
+            table: record.table,
+            key: record.key,
             sha256: hash,
             size: bytes.len() as u64,
         });
-        remaining -= bytes.len() as u64;
     }
+    transaction
+        .commit()
+        .map_err(|_| CloudError::new("RECORD_CACHE"))?;
+    drop(cache);
+    sync_directory(cache_path.parent().unwrap())?;
     let mut assets = Vec::new();
     for asset in book.assets()? {
         cancel.check()?;
@@ -122,7 +141,7 @@ pub fn prepare_upload_with_projection(
         .as_ref()
         .ok_or_else(|| CloudError::new("TRANSFER_WRITER"))?;
     let data = SnapshotManifest {
-        format: "anynote.sqlite".into(),
+        format: "anynote.records".into(),
         protocol_version: 1,
         schema_version: 5,
         notebook_id: session.identity().notebook_id.clone(),
@@ -132,10 +151,9 @@ pub fn prepare_upload_with_projection(
         created_at: created_at.into(),
         assets,
         database: Database {
-            chunk_size: CHUNK_BYTES,
             size,
             sha256: format!("{:x}", whole.finalize()),
-            chunks,
+            records,
         },
         generation_id: uuid::Uuid::new_v4().to_string(),
         lineage_id: session.identity().lineage_id.clone(),
@@ -190,7 +208,7 @@ pub fn prepare_manifest(
     }
     session.begin(manifest)
 }
-fn store_object(
+pub(super) fn store_object(
     session: &TransferSession,
     hash: &str,
     size: u64,
@@ -371,6 +389,7 @@ fn finish(session: &TransferSession, manifest: &Manifest) -> CloudResult<CloudCu
             let _ = fs::remove_file(path);
         }
     }
+    let _ = fs::remove_file(session.path("upload.records.sqlite")?);
     Ok(result)
 }
 /// Explicitly abandon staging only after checking whether it already committed.
@@ -393,6 +412,28 @@ pub async fn abandon_upload(
     Ok(cursor)
 }
 fn read_object(session: &TransferSession, hash: &str, size: u64) -> CloudResult<Vec<u8>> {
+    let cache = session.path("upload.records.sqlite")?;
+    if cache.exists() {
+        use rusqlite::OptionalExtension;
+        let db = rusqlite::Connection::open_with_flags(
+            cache,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .map_err(|_| CloudError::new("RECORD_CACHE"))?;
+        let bytes: Option<Vec<u8>> = db
+            .query_row("SELECT body FROM records WHERE hash=?", [hash], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(|_| CloudError::new("RECORD_CACHE"))?;
+        if let Some(bytes) = bytes {
+            ensure(
+                bytes.len() as u64 == size && digest(&bytes) == hash,
+                "SOURCE_CHANGED",
+            )?;
+            return Ok(bytes);
+        }
+    }
     let mut bytes = Vec::new();
     File::open(session.path(&format!("objects/{hash}"))?)?
         .take(size + 1)
@@ -416,7 +457,7 @@ struct Multipart {
     upload_id: String,
     parts: Vec<Part>,
 }
-async fn multipart(
+pub(super) async fn multipart(
     client: &CloudClient,
     session: &TransferSession,
     generation: &str,
@@ -426,12 +467,22 @@ async fn multipart(
     cancel: &CancellationToken,
 ) -> CloudResult<()> {
     let key = format!("upload.parts.{generation}.{hash}");
+    let query = if generation == "sync" {
+        format!("?size={size}")
+    } else {
+        String::new()
+    };
     for attempt in 0..2 {
         let mut saved = match session.read::<Multipart>(&key)? {
             Some(saved) => saved,
             None => {
                 let response = client
-                    .json(Method::POST, &format!("{path}/multipart"), None, cancel)
+                    .json(
+                        Method::POST,
+                        &format!("{path}/multipart{query}"),
+                        None,
+                        cancel,
+                    )
                     .await?;
                 let upload_id = response["uploadId"]
                     .as_str()
@@ -469,7 +520,7 @@ async fn multipart(
                 let part = client
                     .json_bytes(
                         Method::PUT,
-                        &format!("{endpoint}/{}", i + 1),
+                        &format!("{endpoint}/{}{query}", i + 1),
                         Some(bytes),
                         cancel,
                     )
@@ -499,7 +550,7 @@ async fn multipart(
             client
                 .json(
                     Method::POST,
-                    &endpoint,
+                    &format!("{endpoint}{query}"),
                     Some(json!({"parts":parts})),
                     cancel,
                 )

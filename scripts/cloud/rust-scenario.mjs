@@ -50,7 +50,7 @@ export async function runRustCloudChecks({
   assert.equal(caps.protocolVersion, 1);
   assert.ok(caps.schemaVersions.includes(5));
   for (const cap of [
-    "sqlite-assets-v1",
+    "d1-records-v1",
     "conditional-head",
     "capture-v1",
     "browse-snapshot-v1",
@@ -110,14 +110,14 @@ export async function runRustCloudChecks({
     .slice(start)
     .filter((r) => r.method === "PUT" && r.path.includes("/objects/"));
   const stableHashes = new Set(
-    [...manifest.database.chunks, ...manifest.assets].map((d) => d.sha256),
+    [...manifest.database.records, ...manifest.assets].map((d) => d.sha256),
   );
   assert.ok(uploaded.every((r) => !stableHashes.has(r.path.split("/").at(-1))));
   evidence({
     generations: [first.generationId, head],
     reuse: {
       unchangedDatabaseAndAssetBytes: [
-        ...manifest.database.chunks,
+        ...manifest.database.records,
         ...manifest.assets,
       ].reduce((sum, item) => sum + item.size, 0),
       secondUploadBytes: uploaded.reduce((sum, r) => sum + r.sentBytes, 0),

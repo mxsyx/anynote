@@ -7,9 +7,13 @@ use anynote_core::{
     backend::Command,
     image::{ImageCommand, ImageScope},
 };
-use gpui_kit::component::FocusableExt;
+use gpui_kit::component::{
+    FocusableExt,
+    resizable::{HandleEdge, resize_handle},
+};
 use sha2::{Digest, Sha256};
 use std::{
+    cell::Cell,
     collections::HashSet,
     path::PathBuf,
     sync::{
@@ -25,8 +29,20 @@ pub(super) enum ImageInput {
 }
 pub(super) type StagedImages = HashMap<Uuid, (String, Arc<Vec<u8>>)>;
 
+// Keep pointer previews out of the document until release so one gesture is one undo step.
+struct ImageResize {
+    block: anynote_editor::model::BlockId,
+    generation: u64,
+    start: Point<Pixels>,
+    initial_width: f32,
+    max_width: f32,
+    width: u32,
+}
+
 #[derive(Default)]
 pub(super) struct Images {
+    pub selected: Option<anynote_editor::model::BlockId>,
+    resize: Option<ImageResize>,
     cache: HashMap<Uuid, Entity<ImageView>>,
     observations: HashMap<Uuid, Subscription>,
     queued: HashSet<Uuid>,
@@ -345,8 +361,106 @@ impl DocumentEditor {
         let parsed = anynote_editor::image::parse(&self.source()[leaf.span.clone()])?;
         let resource = Uuid::parse_str(&parsed.resource).ok()?;
         let key = self.keys[ix];
+        let selected = self.images.selected == Some(block);
+        let width = self
+            .images
+            .resize
+            .as_ref()
+            .filter(|drag| drag.block == block)
+            .map(|drag| drag.width)
+            .or(parsed.width);
+        let natural_width = self
+            .images
+            .cache
+            .get(&resource)
+            .and_then(|view| view.read(cx).dimensions())
+            .map_or(320, |(width, _)| width);
         let (image, saved) =
-            self.render_resource_preview(resource, parsed.alt, parsed.width, window, cx)?;
+            self.render_resource_preview(resource, parsed.alt.clone(), width, window, cx)?;
+        let image_bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+        let available_bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
+        let image = div()
+            .id(("select-image", key))
+            .test_support()
+            .role(Role::Image)
+            .aria_label(parsed.alt)
+            .aria_selected(selected)
+            .relative()
+            .w(px(width.unwrap_or(natural_width) as f32))
+            .max_w_full()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    this.select_image(block, window, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .when(selected, |image| {
+                image.on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    this.clear_image_selection(cx);
+                }))
+            })
+            .child(image)
+            .child(
+                canvas(
+                    {
+                        let bounds = image_bounds.clone();
+                        move |measured, _, _| bounds.set(measured)
+                    },
+                    move |bounds, _, window, cx| {
+                        if selected {
+                            window.paint_quad(outline(
+                                bounds,
+                                cx.theme().primary,
+                                BorderStyle::Solid,
+                            ));
+                        }
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
+            .when(selected, |image| {
+                image.child(
+                    resize_handle::<(), Self>(("image-resize-handle", key), Axis::Horizontal)
+                        .inside(HandleEdge::Trailing)
+                        .aria_label("Resize image")
+                        .with_appearance(Rc::new(|_, _, cx| {
+                            Some(
+                                div()
+                                    .h_full()
+                                    .flex()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .w_1()
+                                            .h_8()
+                                            .max_h_full()
+                                            .rounded(cx.theme().radius_full())
+                                            .bg(cx.theme().primary)
+                                            .ml(rems(-0.125)),
+                                    )
+                                    .into_any_element(),
+                            )
+                        }))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener({
+                                let available = available_bounds.clone();
+                                move |this, event: &MouseDownEvent, window, cx| {
+                                    this.start_image_resize(
+                                        block,
+                                        event.position,
+                                        (image_bounds.get().size.width, available.get().size.width),
+                                        window,
+                                        cx,
+                                    );
+                                    cx.stop_propagation();
+                                }
+                            }),
+                        ),
+                )
+            });
         Some(
             div()
                 .id(("image-block", key))
@@ -355,7 +469,20 @@ impl DocumentEditor {
                 .gap_2()
                 .px_6()
                 .py_2()
-                .child(image)
+                .child(
+                    div()
+                        .relative()
+                        .w_full()
+                        .child(
+                            canvas(
+                                move |bounds, _, _| available_bounds.set(bounds),
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .size_full(),
+                        )
+                        .child(image),
+                )
                 .child(
                     div()
                         .flex()
@@ -401,6 +528,150 @@ impl DocumentEditor {
                 )
                 .into_any_element(),
         )
+    }
+
+    fn select_image(
+        &mut self,
+        block: anynote_editor::model::BlockId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_composing() {
+            return;
+        }
+        let Some(leaf) = self
+            .state
+            .projection
+            .leaves
+            .iter()
+            .find(|leaf| leaf.id.block == Some(block))
+        else {
+            return;
+        };
+        let result = self.state.select(leaf.logical.start, leaf.logical.start);
+        self.stop_selection_drag();
+        let scroll = self.layout.logical_scroll_top();
+        self.changed(result, window, cx);
+        self.layout.scroll_to(scroll);
+        self.reveal_selection = false;
+        self.images.selected = Some(block);
+        self.focus.focus(window, cx);
+    }
+
+    pub(super) fn clear_image_selection(&mut self, cx: &mut Context<Self>) {
+        if self.images.resize.take().is_some() {
+            self.layout.remeasure();
+        }
+        if self.images.selected.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    pub(super) fn is_resizing_image(&self) -> bool {
+        self.images.resize.is_some()
+    }
+
+    fn start_image_resize(
+        &mut self,
+        block: anynote_editor::model::BlockId,
+        start: Point<Pixels>,
+        (width, max_width): (Pixels, Pixels),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_composing() || width <= Pixels::ZERO {
+            return;
+        }
+        self.select_image(block, window, cx);
+        self.images.resize = Some(ImageResize {
+            block,
+            generation: self.state.editor.document().generation(),
+            start,
+            initial_width: width.as_f32(),
+            max_width: max_width.as_f32().floor().clamp(32., 4096.),
+            width: width.as_f32().round().clamp(32., 4096.) as u32,
+        });
+    }
+
+    pub(super) fn move_image_resize(
+        &mut self,
+        event: &MouseMoveEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !event.dragging() {
+            self.clear_image_selection(cx);
+            return;
+        }
+        let Some(drag) = self.images.resize.as_mut() else {
+            return;
+        };
+        if drag.generation != self.state.editor.document().generation() {
+            self.clear_image_selection(cx);
+            return;
+        }
+        let width = (drag.initial_width + (event.position.x - drag.start.x).as_f32())
+            .clamp(32., drag.max_width)
+            .round() as u32;
+        if width != drag.width {
+            drag.width = width;
+            self.layout.remeasure();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn finish_image_resize(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.images.resize.take() else {
+            return;
+        };
+        self.layout.remeasure();
+        if drag.generation == self.state.editor.document().generation()
+            && drag.width != drag.initial_width.round() as u32
+        {
+            self.apply_image_width(drag.block, Some(drag.width), window, cx);
+        }
+        cx.notify();
+    }
+
+    fn apply_image_width(
+        &mut self,
+        block: anynote_editor::model::BlockId,
+        width: Option<u32>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let start = self
+            .state
+            .editor
+            .document()
+            .block(block)
+            .map(|block| block.span().start);
+        let result = anynote_editor::image::resize(
+            self.state.editor.document(),
+            block,
+            width,
+            self.state.millis(),
+        )
+        .map_err(|_| {
+            anynote_core::tr!("document_editor.width_must_be_an_integer_from_32_to_4096").into()
+        })
+        .and_then(|tx| self.state.apply(tx));
+        let done = result.is_ok();
+        let scroll = self.layout.logical_scroll_top();
+        self.changed(result, window, cx);
+        self.layout.scroll_to(scroll);
+        self.reveal_selection = false;
+        if done {
+            self.images.selected = self
+                .state
+                .editor
+                .document()
+                .blocks()
+                .iter()
+                .find(|block| Some(block.span().start) == start)
+                .map(|block| block.id());
+        }
+        done
     }
     pub(super) fn render_resource_preview(
         &mut self,
@@ -576,6 +847,10 @@ impl DocumentEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_composing() {
+            return;
+        }
+        self.select_image(block, window, cx);
         let generation = self.state.editor.document().generation();
         let width = self
             .state
@@ -632,18 +907,15 @@ impl DocumentEditor {
                                             .map_err(|_| anynote_core::tr!("document_editor.width_must_be_an_integer_from_32_to_4096"))?,
                                     )
                                 };
-                                let tx = anynote_editor::image::resize(
-                                    this.state.editor.document(),
-                                    block,
-                                    width,
-                                    this.state.millis(),
-                                )
-                                .map_err(|_| anynote_core::tr!("document_editor.width_must_be_an_integer_from_32_to_4096"))?;
-                                this.state.apply(tx)
+                                Ok(width)
                             })();
-                            let done = result.is_ok();
-                            this.changed(result, window, cx);
-                            done
+                            match result {
+                                Ok(width) => this.apply_image_width(block, width, window, cx),
+                                Err(error) => {
+                                    this.changed(Err(error), window, cx);
+                                    false
+                                }
+                            }
                         })
                         .unwrap_or(true)
                 })

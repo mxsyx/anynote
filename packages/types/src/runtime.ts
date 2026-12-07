@@ -26,14 +26,7 @@ export interface WorkerEnv {
   MAINTENANCE?: DurableObjectNamespace;
 }
 
-/** One content chunk of a large file. */
-export interface FileChunk {
-  sha256: string;
-  size: number;
-  key?: string;
-}
-
-/** Manifest of an ordered, self-contained SQLite snapshot. */
+/** Manifest of a self-contained D1 record snapshot. */
 export interface SnapshotManifest {
   backupSet?: {
     id: string;
@@ -54,10 +47,9 @@ export interface SnapshotManifest {
   createdAt: string;
   sourceNotebookId: string;
   database: {
-    chunkSize: number;
     size: number;
     sha256: string;
-    chunks: FileChunk[];
+    records: { table: string; key: string; sha256: string; size: number }[];
   };
   assets: { path: string; size: number; sha256: string; mimeType?: string }[];
   generationId?: string;

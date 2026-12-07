@@ -1,3 +1,6 @@
+import { missingObjects } from "./backup-objects.js";
+import { syncRoutes, validateRecord } from "./sync.js";
+import { dataStore } from "./data-store.js";
 import { captureRoutes, captureAcknowledgments } from "./capture.js";
 import { uploadSessions } from "./upload-sessions.js";
 import { multipart } from "./multipart.js";
@@ -49,16 +52,17 @@ const response = (body: unknown, status = 200) =>
  * @param request Incoming request.
  * @returns Parsed JSON payload.
  */
-async function json(request: Request) {
-  if (Number(request.headers.get("content-length")) > 5 * 1024 * 1024)
+async function json(request: Request, limit = 5 * 1024 * 1024) {
+  if (Number(request.headers.get("content-length")) > limit)
     throw Error("请求预算超限");
   const text = await request.text();
-  if (text.length > 5 * 1024 * 1024) throw Error("请求预算超限");
+  if (new TextEncoder().encode(text).length > limit)
+    throw Error("请求预算超限");
   return JSON.parse(text);
 }
 
 /**
- * Read and verify the SQLite snapshot manifest of one generation from R2.
+ * Read and verify the record snapshot manifest of one generation from D1.
  *
  * @param env Worker environment bindings.
  * @param generation Generation row whose manifest is loaded.
@@ -68,7 +72,7 @@ async function loadManifest(
   env: WorkerEnv,
   generation: SqlRow,
 ): Promise<SnapshotManifest> {
-  const object = await env.BUCKET.get(
+  const object = await dataStore(env).get(
     `manifests/${generation.notebook_id}/${generation.id}.json`,
   );
   if (!object) throw Error("manifest 缺失");
@@ -78,7 +82,7 @@ async function loadManifest(
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 
-// Cloudflare Worker: single-user self-hosted SQLite chunk backup service (D1 metadata + R2 objects).
+// Cloudflare Worker: single-user notebook service (D1 records + R2 attachments).
 export default {
   async fetch(request: Request, env: WorkerEnv) {
     try {
@@ -94,6 +98,9 @@ export default {
       const captureResponse = await captureRoutes(request, env, mismatch === 0);
       if (captureResponse) return captureResponse;
       if (mismatch) return response({ error: "鉴权失败" }, 401);
+
+      const synced = await syncRoutes(request, env);
+      if (synced) return synced;
 
       const url = new URL(request.url),
         path = url.pathname;
@@ -112,7 +119,8 @@ export default {
             ...(env.MAINTENANCE ? ["maintenance-recovery-v1"] : []),
             "maintenance-admin-v1",
             "restore-pin",
-            "sqlite-assets-v1",
+            "d1-records-v1",
+            "record-sync-v1",
             "transfer-resume-v1",
             "backup-discovery-v1",
             "backup-sets-v1",
@@ -158,7 +166,7 @@ export default {
               m.notebookId !== row.notebook_id ||
               m.generationId !== row.id ||
               m.lineageId !== row.lineage_id ||
-              !Array.isArray(m.database?.chunks)
+              !Array.isArray(m.database?.records)
             )
               throw Error("版本身份不匹配");
             backups.push({
@@ -218,9 +226,9 @@ export default {
 
       // Backup planning: validate protocol and writer, register a staging generation, and return missing objects.
       if (tail === "/backup/plan" && request.method === "POST") {
-        const m = await json(request);
+        const m = await json(request, 20 * 1024 * 1024);
         if (
-          m.format !== "anynote.sqlite" ||
+          m.format !== "anynote.records" ||
           m.protocolVersion !== 1 ||
           m.schemaVersion !== 5 ||
           m.notebookId !== notebookId ||
@@ -253,7 +261,7 @@ export default {
           )
             throw Error("备份批次无效");
         }
-        const objects = descriptors(m);
+        descriptors(m);
         await env.DB.prepare(
           "INSERT OR IGNORE INTO branches(notebook_id,lineage_id,writer_id) VALUES(?,?,?)",
         )
@@ -305,7 +313,7 @@ export default {
               409,
             );
         }
-        await env.BUCKET.put(
+        await dataStore(env).put(
           `manifests/${notebookId}/${m.generationId}.json`,
           body,
         );
@@ -355,18 +363,7 @@ export default {
         } catch {
           return response({ error: "WRITER_REVOKED_OR_MAINTENANCE" }, 409);
         }
-        const missing = [];
-        for (const d of objects.values()) {
-          const record = await env.DB.prepare(
-            "SELECT * FROM asset_catalog WHERE notebook_id=? AND hash=? AND verified=1",
-          )
-            .bind(notebookId, d.hash)
-            .first();
-          const head = record
-            ? await env.BUCKET.head(`objects/${notebookId}/${d.hash}`)
-            : null;
-          if (!head || head.size !== d.size) missing.push(d.hash);
-        }
+        const missing = await missingObjects(env, notebookId, m);
         return response({
           generationId: m.generationId,
           missing,
@@ -374,7 +371,7 @@ export default {
         });
       }
 
-      // Object upload: validate length and SHA-256, write to R2, and record the verified object.
+      // Validate bytes, store notebook records in D1 and attachment bytes in R2.
       const upload = tail.match(
         /^\/backup\/([a-f0-9-]{36})\/objects\/([a-f0-9]{64})(?:\/multipart(?:\/([^/]+)(?:\/(\d+))?)?)?$/,
       );
@@ -435,7 +432,30 @@ export default {
           (await digest(bytes)) !== upload[2]
         )
           throw Error("对象 SHA-256 校验失败");
-        await env.BUCKET.put(`objects/${notebookId}/${upload[2]}`, bytes);
+        const record = manifest.database.records.find(
+          (r) => r.sha256 === upload[2],
+        );
+        if (record) {
+          const value = JSON.parse(
+            new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+          );
+          if (
+            value.table !== record.table ||
+            value.key !== record.key ||
+            value.row == null
+          )
+            throw Error("RECORD_IDENTITY");
+          validateRecord(
+            manifest.sourceNotebookId,
+            value.table,
+            value.key,
+            value.row,
+          );
+        }
+        if (manifest.assets.some((a) => a.sha256 === upload[2]))
+          await env.BUCKET.put(`objects/${notebookId}/${upload[2]}`, bytes);
+        else
+          await dataStore(env).put(`objects/${notebookId}/${upload[2]}`, bytes);
         await env.DB.prepare(
           "INSERT INTO asset_catalog VALUES(?,?,?,1) ON CONFLICT(notebook_id,hash) DO UPDATE SET size=excluded.size,verified=1",
         )
@@ -467,18 +487,10 @@ export default {
         )
           return response({ error: "HEAD_CONFLICT" }, 409);
         const m = await loadManifest(env, generation);
-        for (const d of descriptors(m).values()) {
-          const head = await env.BUCKET.head(`objects/${notebookId}/${d.hash}`),
-            catalog = await env.DB.prepare(
-              "SELECT verified,size FROM asset_catalog WHERE notebook_id=? AND hash=?",
-            )
-              .bind(notebookId, d.hash)
-              .first();
-          if (!head || head.size !== d.size || !catalog?.verified)
-            return response({ error: "ASSET_MISSING" }, 409);
-        }
+        if ((await missingObjects(env, notebookId, m)).length)
+          return response({ error: "ASSET_MISSING" }, 409);
         const captureAcks = await captureAcknowledgments(env, m);
-        // Each committed manifest describes the complete ordered database; no entity delta replay is needed.
+        // Each committed manifest references a complete set of immutable D1 records.
         try {
           await env.DB.batch([
             env.DB.prepare(
@@ -571,7 +583,7 @@ export default {
             status: 416,
             headers: { "Content-Range": `bytes */${verified.size}` },
           });
-        const data = await env.BUCKET.get(
+        const data = await dataStore(env).get(
           `objects/${notebookId}/${object[1]}`,
           range ? { range: { offset, length: end - offset + 1 } } : undefined,
         );

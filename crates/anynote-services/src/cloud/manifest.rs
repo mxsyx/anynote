@@ -4,25 +4,26 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const CHUNK_BYTES: u64 = 1024 * 1024;
+pub const RECORD_BYTES: u64 = 1024 * 1024;
 pub const OBJECT_BYTES: u64 = 20 * 1024 * 1024;
 pub const PART_BYTES: u64 = 32 * 1024 * 1024;
 pub const RANGE_BYTES: u64 = 16 * 1024 * 1024;
-pub const MANIFEST_BYTES: usize = 5 * 1024 * 1024;
+pub const MANIFEST_BYTES: usize = 20 * 1024 * 1024;
 pub const JS_SAFE: u64 = 9_007_199_254_740_991;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-pub struct Object {
-    pub sha256: String,
-    pub size: u64,
-}
-#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Database {
-    pub chunk_size: u64,
     pub size: u64,
     pub sha256: String,
-    pub chunks: Vec<Object>,
+    pub records: Vec<RecordDescriptor>,
+}
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct RecordDescriptor {
+    pub table: String,
+    pub key: String,
+    pub sha256: String,
+    pub size: u64,
 }
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -69,7 +70,7 @@ impl Manifest {
         ensure(bytes.len() <= MANIFEST_BYTES, "MANIFEST_BUDGET")?;
         let data: SnapshotManifest = serde_json::from_slice(&bytes)?;
         ensure(
-            data.format == "anynote.sqlite"
+            data.format == "anynote.records"
                 && data.protocol_version == 1
                 && data.schema_version == 5,
             "UNSUPPORTED_PROTOCOL",
@@ -101,21 +102,27 @@ impl Manifest {
         }
         let db = &data.database;
         ensure(
-            db.chunk_size == CHUNK_BYTES
-                && db.size > 0
-                && db.size <= SNAPSHOT_BYTES
-                && db.chunks.len() as u64 == db.size.div_ceil(CHUNK_BYTES)
-                && hash_valid(&db.sha256),
+            db.size <= SNAPSHOT_BYTES && db.records.len() <= 100000 && hash_valid(&db.sha256),
             "DATABASE_LAYOUT",
         )?;
         let mut objects = BTreeMap::new();
-        for (i, chunk) in db.chunks.iter().enumerate() {
+        let mut seen = BTreeSet::new();
+        let mut size = 0u64;
+        for record in &db.records {
             ensure(
-                chunk.size == CHUNK_BYTES.min(db.size - i as u64 * CHUNK_BYTES),
+                anynote_storage::notebook::RECORD_TABLES
+                    .iter()
+                    .any(|(name, _)| *name == record.table)
+                    && record.key.len() <= 2048
+                    && seen.insert((&record.table, &record.key))
+                    && record.size > 0
+                    && record.size <= RECORD_BYTES,
                 "DATABASE_LAYOUT",
             )?;
-            add(&mut objects, &chunk.sha256, chunk.size)?;
+            size += record.size;
+            add(&mut objects, &record.sha256, record.size)?;
         }
+        ensure(size == db.size, "DATABASE_LAYOUT")?;
         ensure(data.assets.len() <= 100000, "ASSET_BUDGET")?;
         let mut paths = BTreeSet::new();
         let mut total = db.size;
@@ -130,7 +137,7 @@ impl Manifest {
             ensure(total <= SNAPSHOT_BYTES, "ASSET_BUDGET")?;
             add(&mut objects, &a.sha256, a.size)?;
         }
-        // RM12 owns projection generation; existing committed TS projections remain restorable.
+        // Browse projections and capture receipts are structured D1 objects too.
         if let Some(browse) = value.get("browse") {
             ensure(browse["version"] == 1, "BROWSE_VERSION")?;
             let list = browse["objects"]

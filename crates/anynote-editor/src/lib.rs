@@ -11,6 +11,7 @@ pub mod composition;
 pub mod history;
 pub mod image;
 pub mod inline;
+pub mod math;
 pub mod selection;
 pub mod structure;
 pub mod transaction;

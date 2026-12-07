@@ -341,7 +341,8 @@ export async function verifyCloudflare({ endpoint, token }, request = fetch) {
     throw Error(`Worker 能力检查失败：HTTP ${capabilities.status}`);
   const data = await capabilities.json();
   for (const capability of [
-    "sqlite-assets-v1",
+    "d1-records-v1",
+    "record-sync-v1",
     "transfer-resume-v1",
     "backup-sets-v1",
     "maintenance-recovery-v1",

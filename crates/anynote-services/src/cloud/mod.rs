@@ -7,12 +7,14 @@ mod maintenance;
 mod manifest;
 mod restore;
 mod session;
+mod sync;
 mod upload;
 pub use client::*;
 pub use maintenance::*;
 pub use manifest::*;
 pub use restore::*;
 pub use session::*;
+pub use sync::*;
 pub use upload::*;
 
 use sha2::{Digest, Sha256};

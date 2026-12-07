@@ -131,6 +131,7 @@ impl StructureNode {
                 language: n.lang.clone(),
             },
             Ast::ThematicBreak(_) => NodeKind::Rule,
+            Ast::Math(_) => NodeKind::Atom,
             Ast::Table(_) => NodeKind::Table,
             Ast::TableRow(_) => NodeKind::Row,
             Ast::TableCell(_) => NodeKind::Cell,
@@ -140,6 +141,9 @@ impl StructureNode {
         result.span = ast
             .position()
             .map(|p| base + p.start.offset..base + p.end.offset);
+        if let Ast::Math(math) = ast {
+            result.raw = crate::math::block_source(&math.value, "\n");
+        }
         if let Ast::Code(n) = ast {
             result.code = n.value.replace("\r\n", "\n").replace('\r', "\n");
         }

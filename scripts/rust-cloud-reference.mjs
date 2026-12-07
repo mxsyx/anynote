@@ -551,20 +551,20 @@ try {
     };
     assert.equal((await raw(restoreInput)).error, "CONTENT_RANGE");
     const chunksBefore = requests.filter((r) =>
-      r.path.endsWith(manifest.database.chunks[0].sha256),
+      r.path.endsWith(manifest.database.records[0].sha256),
     ).length;
     const restored = await rust(restoreInput);
     assert.notEqual(restored.id, fixture.sourceNotebookId);
     assert.notEqual(restored.id, identity.notebookId);
     assert.equal(
       requests.filter((r) =>
-        r.path.endsWith(manifest.database.chunks[0].sha256),
+        r.path.endsWith(manifest.database.records[0].sha256),
       ).length,
       chunksBefore,
     );
     assert.equal((await rust(restoreInput)).id, restored.id);
     record(
-      "range rejection, verified chunk reuse and idempotent new-library publication",
+      "range rejection, verified record reuse and idempotent new-library publication",
     );
     const sourceDb = new DatabaseSync(
       join(data, fixture.sourceNotebookId, "notebook.sqlite"),
@@ -585,15 +585,17 @@ try {
       "capture_receipts",
     ]) {
       assert.deepEqual(
-        destDb.prepare(`SELECT * FROM ${table}`).all(),
-        sourceDb.prepare(`SELECT * FROM ${table}`).all(),
+        destDb.prepare(`SELECT * FROM ${table} ORDER BY 1,2`).all(),
+        sourceDb.prepare(`SELECT * FROM ${table} ORDER BY 1,2`).all(),
       );
     }
     for (const [i, r] of sourceDb
-      .prepare("SELECT * FROM note_revisions")
+      .prepare("SELECT * FROM note_revisions ORDER BY id")
       .all()
       .entries()) {
-      const actual = destDb.prepare("SELECT * FROM note_revisions").all()[i];
+      const actual = destDb
+        .prepare("SELECT * FROM note_revisions ORDER BY id")
+        .all()[i];
       assert.deepEqual(
         { ...actual },
         {
@@ -605,7 +607,7 @@ try {
     sourceDb.close();
     destDb.close();
     record(
-      "Rust upload -> unchanged Worker -> Rust restore preserves schema-v5 logical data",
+      "Rust upload -> D1 Worker -> Rust restore preserves schema-v5 logical data",
     );
     const second = await rust({
       ...base,
@@ -687,19 +689,21 @@ try {
       readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
         e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)],
       );
-    const cached = walk(corrupted.root).find((p) => p.includes("/chunk."));
+    const cached = walk(corrupted.root).find((p) =>
+      p.endsWith("/record." + manifest.database.records[0].sha256),
+    );
     assert.ok(cached);
     writeFileSync(cached, Buffer.from("torn"));
     const oldCount = requests.filter((r) =>
-      r.path.endsWith(manifest.database.chunks[0].sha256),
+      r.path.endsWith(manifest.database.records[0].sha256),
     ).length;
     await rust(corrupted);
     assert.ok(
       requests.filter((r) =>
-        r.path.endsWith(manifest.database.chunks[0].sha256),
+        r.path.endsWith(manifest.database.records[0].sha256),
       ).length > oldCount,
     );
-    record("torn cached DB chunk is fetched and verified again");
+    record("torn cached database record is fetched and verified again");
     fail = { match: (p, m) => p.endsWith("/pin") && m === "POST" };
     assert.ok(
       (await raw({ ...restoreInput, root: join(root, "pin-lost") })).error,

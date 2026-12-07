@@ -308,7 +308,7 @@ pub fn remap_imported_notebook(directory: &Path, expected_id: &str) -> ReadResul
             units <= 236
         })
         .collect();
-    book.view.db.execute_batch("BEGIN IMMEDIATE")?;
+    book.view.db.execute_batch("BEGIN IMMEDIATE; DROP TABLE IF EXISTS _cloud_sync_cursor; DROP TABLE IF EXISTS _cloud_sync_base;")?;
     book.view.db.execute(
         "UPDATE notebook_meta SET id=?,name=?",
         rusqlite::params![id, format!("{name}（导入）")],
@@ -341,6 +341,8 @@ fn current_content(db: &Connection) -> ReadResult<()> {
         |r| r.get(0),
     )?;
     db.execute_batch(&format!("PRAGMA secure_delete=ON; BEGIN; PRAGMA defer_foreign_keys=ON;
+DROP TABLE IF EXISTS _cloud_sync_base;
+DROP TABLE IF EXISTS _cloud_sync_cursor;
 CREATE TEMP TABLE removed AS WITH RECURSIVE trash(id) AS (SELECT id FROM nodes WHERE deleted_at IS NOT NULL UNION SELECT n.id FROM nodes n JOIN trash t ON n.parent_id=t.id) SELECT id FROM trash;
 DELETE FROM annotations WHERE deleted_at IS NOT NULL OR note_id IN (SELECT id FROM removed);
 DELETE FROM note_text WHERE note_id IN (SELECT id FROM removed);

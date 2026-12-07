@@ -102,6 +102,7 @@ pub struct Run {
     text: String,
     marks: Marks,
     hard_break: bool,
+    math: Option<String>,
 }
 impl Run {
     pub(crate) fn literal(text: String, marks: Marks) -> Self {
@@ -109,7 +110,11 @@ impl Run {
             text,
             marks,
             hard_break: false,
+            math: None,
         }
+    }
+    pub fn math(&self) -> Option<&str> {
+        self.math.as_deref()
     }
     pub fn text(&self) -> &str {
         &self.text
@@ -200,7 +205,7 @@ impl InlineContent {
         for run in &mut runs {
             let selected = offset >= range.start && offset + run.text.len() <= range.end;
             offset += run.text.len();
-            if !selected {
+            if !selected || run.math.is_some() {
                 continue;
             }
             match &format {
@@ -241,6 +246,7 @@ impl InlineContent {
                     text: text.to_owned(),
                     marks: marks.clone(),
                     hard_break: false,
+                    math: None,
                 });
                 inserted = true;
             }
@@ -255,6 +261,7 @@ impl InlineContent {
                 text: text.to_owned(),
                 marks,
                 hard_break: false,
+                math: None,
             });
         }
         let caret = range.start + text.len();
@@ -390,6 +397,16 @@ fn flatten(node: &Node, inherited: &Marks, runs: &mut Vec<Run>) -> Result<(), Ed
                 text: text.value.clone(),
                 marks,
                 hard_break: false,
+                math: None,
+            });
+            return Ok(());
+        }
+        Node::InlineMath(math) => {
+            runs.push(Run {
+                text: "\u{fffc}".into(),
+                marks: Marks::default(),
+                hard_break: false,
+                math: Some(math.value.clone()),
             });
             return Ok(());
         }
@@ -399,6 +416,7 @@ fn flatten(node: &Node, inherited: &Marks, runs: &mut Vec<Run>) -> Result<(), Ed
                 text: code.value.clone(),
                 marks,
                 hard_break: false,
+                math: None,
             });
             return Ok(());
         }
@@ -407,6 +425,7 @@ fn flatten(node: &Node, inherited: &Marks, runs: &mut Vec<Run>) -> Result<(), Ed
                 text: "\n".into(),
                 marks,
                 hard_break: true,
+                math: None,
             });
             return Ok(());
         }
@@ -433,6 +452,8 @@ pub(crate) fn normalize(runs: Vec<Run>) -> Vec<Run> {
         if let Some(last) = result.last_mut()
             && !last.hard_break
             && !run.hard_break
+            && last.math.is_none()
+            && run.math.is_none()
             && last.marks == run.marks
         {
             last.text.push_str(&run.text);
@@ -538,8 +559,28 @@ fn same_layer(a: &Marks, b: &Marks, layer: usize) -> bool {
 fn encode(runs: &[Run], layer: usize, output: &mut Encoded) -> Result<(), EditError> {
     let mut start = 0;
     while start < runs.len() {
+        if layer == 0
+            && let Some(latex) = &runs[start].math
+        {
+            let begin = output.text.len();
+            let source = crate::math::inline_source(latex);
+            output.text.push_str(&if output.table {
+                source.replace('|', "\\|")
+            } else {
+                source
+            });
+            output
+                .positions
+                .push((output.logical, begin, output.text.len()));
+            output.logical += runs[start].text.len();
+            start += 1;
+            continue;
+        }
         let mut end = start + 1;
-        while end < runs.len() && same_layer(&runs[start].marks, &runs[end].marks, layer) {
+        while end < runs.len()
+            && runs[end].math.is_none()
+            && same_layer(&runs[start].marks, &runs[end].marks, layer)
+        {
             end += 1;
         }
         let group = &runs[start..end];

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { captureLimits } from "./format.js";
-import { readableCitations } from "./markdown.js";
+import { normalizeMathDelimiters, readableCitations } from "./markdown.js";
 import { convertComponents } from "./chatgpt-components.js";
 
 const message = z
@@ -95,7 +95,7 @@ export function conversationMarkdown(value: unknown) {
           ? convertComponents(readableCitations(m.text), m.imageGroups)
           : { body: m.text, missing: [] };
       missing.push(...converted.missing);
-      return `## ${m.role === "user" ? "用户" : "ChatGPT"}\n\n${converted.body}${m.unsupported ? "\n\n> 此消息包含未转换的媒体或特殊内容。" : ""}`;
+      return `## ${m.role === "user" ? "用户" : "ChatGPT"}\n\n${normalizeMathDelimiters(converted.body)}${m.unsupported ? "\n\n> 此消息包含未转换的媒体或特殊内容。" : ""}`;
     })
     .join("\n\n---\n\n");
   if (body.length > captureLimits.bodyChars)

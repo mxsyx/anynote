@@ -12,6 +12,8 @@ pub use cleanup::{
 mod model;
 mod path;
 mod read;
+mod records;
+pub use records::{NotebookRecord, RECORD_TABLES, SyncRecord, SyncSnapshot, create_from_records};
 mod schema;
 mod search;
 mod snapshot;

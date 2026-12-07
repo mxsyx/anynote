@@ -2,8 +2,18 @@ use super::*;
 use anynote_editor::inline::Mark;
 use gpui_kit::component::{FocusableExt, separator::Separator, toolbar::Toolbar};
 
-pub(super) fn commands() -> [(&'static str, &'static str, IconName); 20] {
+pub(super) fn commands() -> [(&'static str, &'static str, IconName); 22] {
     [
+        (
+            "inlineMath",
+            anynote_core::tr!("document_editor.math.inline"),
+            IconName::Sigma,
+        ),
+        (
+            "math",
+            anynote_core::tr!("document_editor.math.block"),
+            IconName::SquareSigma,
+        ),
         (
             "callout",
             anynote_core::tr!("document_editor.callout"),

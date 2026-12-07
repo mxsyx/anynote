@@ -228,6 +228,8 @@ impl DocumentEditor {
         self.state = cx
             .global_mut::<RuntimeSessions>()
             .take(snapshot, &mut self.images.staged);
+        self.math = Default::default();
+        self.refresh_math(window, cx);
         self.layout.reset(self.state.projection.rows.len());
         self.rekey();
     }
@@ -404,6 +406,8 @@ impl DocumentEditor {
                             )
                             .unwrap();
                             this.state = DocumentSession::new(body);
+                            this.math = Default::default();
+                            this.refresh_math(window, cx);
                             this.layout.reset(this.state.projection.rows.len());
                             this.rekey();
                         }

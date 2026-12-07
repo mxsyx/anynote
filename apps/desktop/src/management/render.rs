@@ -42,6 +42,7 @@ impl ManagementView {
             Some(
                 Operation::LocalBackup { .. }
                     | Operation::BackupCloudAll { .. }
+                    | Operation::SyncCloudAll { .. }
                     | Operation::CloudBackup { .. }
             )
         );

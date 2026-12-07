@@ -1,3 +1,4 @@
+import { dataStore } from "./data-store.js";
 import { abortUpload } from "./upload-sessions.js";
 import { objectDescriptors } from "@anynote/protocol/cloud-objects.js";
 import type { SqlRow, WorkerEnv } from "@anynote/types/runtime.js";
@@ -236,9 +237,19 @@ async function snapshot(
     removed = new Set(remove.map((g) => g.id)),
     marked = new Set();
 
+  // Sync history is an independent root: backup retention must never delete its attachments.
+  const syncAssets = (
+    await env.DB.prepare(
+      "SELECT DISTINCT json_extract(row_json,'$.hash') AS hash FROM sync_changes WHERE notebook_id=? AND table_name='assets' AND row_json IS NOT NULL",
+    )
+      .bind(book)
+      .all()
+  ).results;
+  for (const asset of syncAssets) marked.add(asset.hash);
+
   // Collect every object referenced by retained versions to avoid deleting content still in use.
   for (const g of rows.filter((g) => !removed.has(g.id))) {
-    const object = await env.BUCKET.get(`manifests/${book}/${g.id}.json`);
+    const object = await dataStore(env).get(`manifests/${book}/${g.id}.json`);
     if (!object) fail("保护版本的 manifest 缺失");
     const bytes = await object.arrayBuffer();
     if ((await sha(bytes)) !== g.manifest_hash)
@@ -251,7 +262,7 @@ async function snapshot(
   let totalBytes = 0;
   let cursor;
   for (let page = 0; page < 10; page++) {
-    const listed = await env.BUCKET.list({
+    const listed = await dataStore(env).list({
       prefix: `objects/${book}/`,
       cursor,
       limit: 1000,
@@ -278,7 +289,7 @@ async function snapshot(
   for (const kind of ["manifests", "staging"]) {
     let cursor;
     for (let page = 0; page < 10; page++) {
-      const listed = await env.BUCKET.list({
+      const listed = await dataStore(env).list({
         prefix: `${kind}/${book}/`,
         cursor,
         limit: 1000,
@@ -743,9 +754,9 @@ export async function maintenance(
         if (entry.uploadId) {
           await abortUpload(env, book, entry.uploadId, entry.key);
         } else {
-          const head = await env.BUCKET.head(entry.key);
+          const head = await dataStore(env).head(entry.key);
           if (head && head.etag !== entry.etag) fail("对象在清理期间发生变化");
-          await env.BUCKET.delete(entry.key);
+          await dataStore(env).delete(entry.key);
         }
         objectCursor++;
         await env.DB.batch([
@@ -774,7 +785,7 @@ export async function maintenance(
         generationCursor,
         generationCursor + 8,
       )) {
-        await env.BUCKET.delete(`manifests/${book}/${entry.id}.json`);
+        await dataStore(env).delete(`manifests/${book}/${entry.id}.json`);
         generationCursor++;
         await env.DB.batch([
           env.DB.prepare("DELETE FROM generations WHERE id=?").bind(entry.id),

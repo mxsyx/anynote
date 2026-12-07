@@ -113,13 +113,29 @@ impl Element for EditorElement {
         child.paint(window, cx);
         let owner = self.owner.clone();
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-            if phase == DispatchPhase::Bubble && owner.read(cx).dragging_selection {
-                owner.update(cx, |view, cx| view.mouse_move(event, window, cx));
+            if phase == DispatchPhase::Bubble {
+                if owner.read(cx).is_resizing_image() {
+                    owner.update(cx, |view, cx| view.move_image_resize(event, window, cx));
+                    cx.stop_propagation();
+                } else if owner.read(cx).dragging_selection {
+                    owner.update(cx, |view, cx| view.mouse_move(event, window, cx));
+                }
+            }
+        });
+        let owner = self.owner.clone();
+        window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+            if phase == DispatchPhase::Bubble
+                && event.button == MouseButton::Left
+                && owner.read(cx).is_resizing_image()
+            {
+                owner.update(cx, |view, cx| view.finish_image_resize(window, cx));
+                cx.stop_propagation();
             }
         });
         let view = self.owner.read(cx);
         if view.focus.is_focused(window) {
-            if view.state.display_selection().is_empty()
+            if view.images.selected.is_none()
+                && view.state.display_selection().is_empty()
                 && let Some(caret) = view.caret_bounds(window)
                 && bounds.intersects(&caret)
             {
@@ -516,6 +532,11 @@ impl DocumentEditor {
         }
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
+        if key == "escape" && self.images.selected.is_some() {
+            self.clear_image_selection(cx);
+            cx.stop_propagation();
+            return;
+        }
         if self.is_composing() {
             if key == "escape" {
                 let result = self.state.cancel_composition();
@@ -523,6 +544,18 @@ impl DocumentEditor {
                 cx.stop_propagation();
             }
             return;
+        }
+        if key == "enter" && self.state.range().is_empty() {
+            let leaf = &self.state.projection.leaves[self.state.projection.at(self.state.head).0];
+            if leaf.kind == NodeKind::Paragraph
+                && leaf.text == "$$"
+                && self.state.head == leaf.logical.end
+            {
+                self.slash_start = Some(leaf.logical.start);
+                self.edit_formula(None, true, window, cx);
+                cx.stop_propagation();
+                return;
+            }
         }
         if self.slash.is_some() {
             if key == "escape" {

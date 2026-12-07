@@ -1,4 +1,10 @@
 {
+  "management.sync_now": "Sync now",
+  "management.sync_completed": "Sync complete",
+  "management.syncing": "Syncing",
+  "management.sync_incomplete": "Sync incomplete",
+  "management.sync_conflict": "The same record changed on multiple devices. Both copies are preserved; resolve the conflict and retry.",
+  "management.sync_unsupported": "This service does not support record sync. Redeploy the Worker.",
   "archive.a_partial_snapshot_cannot_be_used_as_recovery_preservation_evidence": "A partial snapshot cannot be used as recovery preservation evidence",
   "archive.archive_declared_size_mismatch": "Archive declared size mismatch",
   "archive.archive_exceeds_the_limit": "Archive exceeds the limit",
@@ -526,7 +532,7 @@
   "management.cleaning_up_old_backup_files": "Cleaning up old backup files",
   "management.cleanup_plan": "Cleanup plan",
   "management.close": "Close",
-  "management.cloud_backup": "Cloud backup",
+  "management.cloud_backup": "Cloud",
   "management.cloud_backup_cancelled_committed_backups_are_preserved": "Cloud backup cancelled. Committed backups are preserved.",
   "management.cloud_backup_commit_confirmed": "Cloud backup commit confirmed",
   "management.cloud_backup_incomplete_check_the_failed_notebooks_and_try": "Cloud backup incomplete. Check the failed notebooks and try again.",
@@ -932,5 +938,12 @@
   "workspace.working": "Working",
   "workspace.workspace": "Workspace",
   "workspace.zoom_in_interface": "Zoom in interface",
-  "workspace.zoom_out_interface": "Zoom out interface"
+  "workspace.zoom_out_interface": "Zoom out interface",
+  "document_editor.math.edit": "Edit formula…",
+  "document_editor.math.inline": "Inline formula…",
+  "document_editor.math.block": "Math block…",
+  "document_editor.math.invalid": "Cannot render this formula. Check the LaTeX syntax or simplify the formula.",
+  "document_editor.math.single_line": "Inline formulas must fit on one line.",
+  "document_editor.math.changed": "The document changed. Close this dialog and try again.",
+  "document_editor.math.inline_context": "Place the cursor in text to insert an inline formula."
 }

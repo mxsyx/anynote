@@ -68,7 +68,7 @@ impl RichBlock {
     }
 }
 
-/// Preserve the existing CommonMark + GFM rich-edit safety boundary.
+/// Preserve the CommonMark + GFM rich-edit safety boundary, with math extensions.
 pub fn rich_blocks(source: &str) -> Vec<RichBlock> {
     if source.encode_utf16().count() > MAX_RICH_UTF16 {
         return vec![RichBlock {
@@ -89,7 +89,10 @@ pub fn rich_blocks(source: &str) -> Vec<RichBlock> {
             continue;
         }
         let text = &source[span.clone()];
-        let Ok(Node::Root(root)) = markdown::to_mdast(text, &ParseOptions::gfm()) else {
+        let mut options = ParseOptions::gfm();
+        options.constructs.math_text = true;
+        options.constructs.math_flow = true;
+        let Ok(Node::Root(root)) = markdown::to_mdast(text, &options) else {
             result.push(RichBlock {
                 span,
                 content: Content::Opaque,
@@ -97,7 +100,8 @@ pub fn rich_blocks(source: &str) -> Vec<RichBlock> {
             });
             continue;
         };
-        for node in root.children {
+        for mut node in root.children {
+            preserve_currency(&mut node, text);
             let position = node
                 .position()
                 .expect("Markdown nodes have source positions");
@@ -162,6 +166,8 @@ fn inspect(root: &Node, source: &str) -> Option<OpaqueReason> {
             | Node::Emphasis(_)
             | Node::Strong(_)
             | Node::InlineCode(_)
+            | Node::InlineMath(_)
+            | Node::Math(_)
             | Node::Link(_)
             | Node::Break(_)
             | Node::Blockquote(_)
@@ -201,4 +207,22 @@ fn inspect(root: &Node, source: &str) -> Option<OpaqueReason> {
         }
     }
     None
+}
+
+// Dollar amounts must remain prose; whitespace at a delimiter is not math notation.
+fn preserve_currency(node: &mut Node, source: &str) {
+    if let Node::InlineMath(math) = node
+        && (math.value.trim() != math.value || math.value.contains(['\n', '\r']))
+        && let Some(position) = math.position.clone()
+    {
+        *node = Node::Text(markdown::mdast::Text {
+            value: source[position.start.offset..position.end.offset].into(),
+            position: Some(position),
+        });
+    }
+    if let Some(children) = node.children_mut() {
+        for child in children {
+            preserve_currency(child, source);
+        }
+    }
 }
