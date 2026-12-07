@@ -1,5 +1,6 @@
 //! Local backup and cloud synchronization consume backend progress and typed reports.
 mod confirmation;
+mod devices;
 mod forms;
 mod history;
 mod render;
@@ -74,6 +75,7 @@ pub(crate) fn open_page(page: Page, window: &mut Window, cx: &mut App) {
 pub(crate) enum Page {
     Local,
     Cloud,
+    Devices,
 }
 pub struct ManagementView {
     client: Option<BackendClient>,
@@ -93,6 +95,7 @@ pub struct ManagementView {
     selected_target: Option<String>,
     cloud_form: forms::Form,
     confirmation: Option<confirmation::Confirmation>,
+    devices: Option<devices::CaptureDevices>,
     return_focus: Option<FocusHandle>,
     _poll: gpui_kit::Task<()>,
 }
@@ -152,6 +155,7 @@ impl ManagementView {
             selected_target: None,
             cloud_form: forms::Form::new(window, cx),
             confirmation: None,
+            devices: None,
             return_focus: None,
             _poll: poll,
         };
@@ -283,6 +287,13 @@ impl ManagementView {
             }) => Some(endpoint.clone()),
             _ => None,
         };
+        let pairing = matches!(
+            &command,
+            Command::Management(ManagementCommand::Start {
+                operation: Operation::PairDevice { .. },
+                ..
+            })
+        );
         self.submitting = true;
         self.error.clear();
         cx.notify();
@@ -293,6 +304,9 @@ impl ManagementView {
                 match result {
                     Ok(Reply::Management(ManagementReply::Started(task))) => {
                         this.selected = Some(task.id());
+                        if pairing && let Some(devices) = &mut this.devices {
+                            devices.pairing_job = Some(task.id());
+                        }
                         if let Some(endpoint) = connection_endpoint {
                             this.cloud_form.started(task.id(), endpoint);
                         }

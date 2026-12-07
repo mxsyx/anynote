@@ -12,7 +12,7 @@ impl ManagementView {
             || self.jobs.iter().any(|j| j.task().status().is_active())
     }
     pub(super) fn current_target(&self) -> Option<&Choice> {
-        let kind = if self.page == Page::Cloud {
+        let kind = if self.page != Page::Local {
             ChoiceKind::Connection
         } else {
             ChoiceKind::LocalTarget
@@ -23,6 +23,17 @@ impl ManagementView {
             .find(|choice| *choice.kind() == kind)
     }
     pub(super) fn current_job(&self) -> Option<&JobDetails> {
+        if self.page == Page::Devices {
+            return self.jobs.iter().find(|job| {
+                Some(job.task().id()) == self.selected
+                    && self.devices.as_ref().is_some_and(|devices| {
+                        devices.pairing_job == Some(job.task().id())
+                            || matches!(job.operation(),
+                                Some(Operation::Devices { connection } | Operation::RevokeDevice { connection, .. })
+                                    if connection == &devices.connection)
+                    })
+            });
+        }
         if self.page == Page::Cloud
             && let Some(job) = self
                 .jobs
@@ -202,7 +213,21 @@ impl ManagementView {
                 .justify_end()
                 .gap_2()
                 .when(cloud, |row| {
+                    let focus = self.trigger("management-capture-devices", cx);
                     row.child(
+                        Button::new("management-capture-devices")
+                            .track_focus(&focus)
+                            .label(anynote_core::tr!("management.capture.open"))
+                            .disabled(
+                                self.busy()
+                                    || self.current_target().is_none()
+                                    || self.cloud_form.dirty(cx),
+                            )
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.open_devices(window, cx)),
+                            ),
+                    )
+                    .child(
                         Button::new("management-sync-now")
                             .label(anynote_core::tr!("management.sync_now"))
                             .disabled(

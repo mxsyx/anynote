@@ -135,6 +135,7 @@ impl Element for EditorElement {
         let view = self.owner.read(cx);
         if view.focus.is_focused(window) {
             if view.images.selected.is_none()
+                && view.images.grid.is_none()
                 && view.state.display_selection().is_empty()
                 && let Some(caret) = view.caret_bounds(window)
                 && bounds.intersects(&caret)
@@ -556,7 +557,11 @@ impl DocumentEditor {
         }
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
-        if key == "escape" && self.images.selected.is_some() {
+        if !self.is_composing() && self.image_selection_key(key, modifiers, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        if key == "escape" && (self.images.selected.is_some() || self.images.grid.is_some()) {
             self.clear_image_selection(cx);
             cx.stop_propagation();
             return;
@@ -568,6 +573,21 @@ impl DocumentEditor {
                 cx.stop_propagation();
             }
             return;
+        }
+        if key == "enter" && modifiers == Modifiers::default() {
+            let range = self.state.range();
+            let leaf = &self.state.projection.leaves[self.state.projection.at(range.start).0];
+            if range == leaf.logical
+                && let Some(id) = leaf.id.block
+                && let Some(block) = self.state.editor.document().block(id)
+                && anynote_core::board::parse(&self.source()[block.span()]).is_some()
+            {
+                if !self.saving && self.board_pending.is_none() {
+                    self.queue_board(id, window, cx);
+                }
+                cx.stop_propagation();
+                return;
+            }
         }
         if key == "enter" && self.state.range().is_empty() {
             let leaf = &self.state.projection.leaves[self.state.projection.at(self.state.head).0];

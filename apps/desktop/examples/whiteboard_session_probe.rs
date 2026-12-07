@@ -6,7 +6,7 @@ use anynote_desktop::{
     document_editor::{self, DocumentEditor},
 };
 use gpui_kit::{
-    test::{TestEventExt, TestQueryExt, TestWindowExt},
+    test::{TestQueryExt, TestWindowExt},
     *,
 };
 use serde_json::{Value, json};
@@ -124,8 +124,8 @@ fn main() {
                     w.render_frame(cx);
                     match action {
                         "open" => {
-                            let at=w.find_all_by_label("编辑白板")[0].bounds().center();
-                            w.pointer_down(at,MouseButton::Left,cx);w.pointer_up(at,MouseButton::Left,cx);
+                            let target=w.find_all_by_label(anynote_core::tr!("document_editor.whiteboard"))[0].path().last().unwrap().clone();
+                            w.double_click(target,cx);
                         },
                         "copy"|"save"|"cancel" => {
                             if action == "copy" { cx.write_to_clipboard(ClipboardItem::new_string("pending".into())); }

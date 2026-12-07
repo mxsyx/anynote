@@ -5,7 +5,10 @@ use std::borrow::Cow;
 
 mod symbols;
 
-gpui_kit::assets::icon_assets!(AdditionalIconAssets, [ReplaceAll, RotateCcw]);
+gpui_kit::assets::icon_assets!(
+    AdditionalIconAssets,
+    [ReplaceAll, RotateCcw, Sigma, SquareSigma]
+);
 
 pub(crate) fn toolbar_icon(icon: IconName) -> Icon {
     Icon::new(icon).size(rems(17. / 16.))
@@ -49,7 +52,14 @@ mod tests {
 
     #[test]
     fn material_symbols_load_as_svg() {
-        for &(icon, _) in super::symbols::SYMBOLS {
+        for icon in super::symbols::SYMBOLS
+            .iter()
+            .map(|(icon, _)| *icon)
+            .chain([
+                gpui_kit::assets::IconName::Sigma,
+                gpui_kit::assets::IconName::SquareSigma,
+            ])
+        {
             let path = icon.path();
             let bytes = AppAssets
                 .load(&path)

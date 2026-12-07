@@ -102,6 +102,7 @@ fn inline_connection_form_masks_token_and_preserves_draft_across_tabs(cx: &mut T
         assert!(w.try_find("management-form-submit").is_some());
         assert!(w.try_find("management-backup-now").is_none());
         assert_eq!(w.find("management-sync-now").disabled(), Some(true));
+        assert_eq!(w.find("management-capture-devices").disabled(), Some(true));
         media_ui::click_label(w, "本地备份", cx);
         w.render_frame(cx);
         media_ui::click_label(w, anynote_core::tr!("management.cloud_backup"), cx);

@@ -88,6 +88,10 @@ impl ImagePreview {
         &self.scope
     }
 
+    pub(crate) fn advance_revision(&mut self, revision: uuid::Uuid) {
+        self.scope.revision = revision;
+    }
+
     pub fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.cancel.store(true, Ordering::Relaxed);
         self.task = None;
@@ -142,26 +146,15 @@ impl Render for ImagePreview {
             .relative()
             .size_full()
             .overflow_hidden()
-            .child(
-                canvas(
-                    |_, _, _| {},
-                    move |bounds, _, window, _| {
-                        if let Some(texture) = &texture {
-                            let _ = window.paint_image(
-                                bounds,
-                                bounds,
-                                Corners::default(),
-                                texture.clone(),
-                                0,
-                                false,
-                            );
-                        }
-                    },
+            .when_some(texture, |view, texture| {
+                view.child(
+                    img(texture)
+                        .object_fit(ObjectFit::Contain)
+                        .absolute()
+                        .inset_0()
+                        .size_full(),
                 )
-                .absolute()
-                .inset_0()
-                .size_full(),
-            )
+            })
             .when(self.loading, |view| view.child(loading_placeholder()))
             .when_some(self.error.as_ref(), |view, error| {
                 view.child(

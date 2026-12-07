@@ -137,6 +137,11 @@ impl Server {
                         json!({"protocolVersion":1,"schemaVersions":[5],"capabilities":["d1-records-v1","record-sync-v1","capture-v1","transfer-resume-v1"]}),
                         "200 OK",
                     )
+                } else if path == "/v1/pairings" {
+                    (
+                        json!({"code":"a".repeat(64),"expiresAt":2000000000000u64}),
+                        "200 OK",
+                    )
                 } else if path == "/v1/devices" {
                     (
                         json!([{"id":device,"notebookId":notebook,"lineageId":lineage,"expiresAt":2000000000000u64,"revoked":0}]),
@@ -244,6 +249,54 @@ fn cloud_adapter_rechecks_device_permissions() {
         &|_| {},
     );
     assert_eq!(o.status(), TaskStatus::Cancelled);
+}
+
+#[test]
+fn pairing_result_is_available_in_session_but_not_persisted() {
+    let f = Fixture::new();
+    let server = Server::new(f.notebook.clone());
+    let connection = id();
+    let state = RuntimeState::open(&f.root.path().join("management")).unwrap();
+    save_recovery_connection(
+        &state,
+        &f.vault,
+        RecoveryConnection {
+            id: connection.clone(),
+            name: "Fixture".into(),
+            endpoint: server.endpoint.clone(),
+            allow_insecure: true,
+        },
+        "fixture-token",
+    )
+    .unwrap();
+    drop(state);
+    let operation = Operation::PairDevice {
+        connection,
+        notebook: f.notebook.clone(),
+    };
+    let outcome = f.run(operation.clone(), false);
+    assert_eq!(
+        outcome.status(),
+        TaskStatus::Completed,
+        "{}",
+        outcome.report().summary()
+    );
+    assert_eq!(outcome.report().lines()[0].1, "a".repeat(64));
+    assert!(
+        server
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|request| request.starts_with("POST /v1/pairings "))
+    );
+    let mut job = JobDetails::new(
+        TaskRecord::new(uuid::Uuid::new_v4(), RecoveryPolicy::ReadOnly),
+        &operation,
+    );
+    job.progress(outcome.report().clone());
+    assert!(job.operation().is_none());
+    assert!(job.persisted(false).report().lines().is_empty());
 }
 #[test]
 fn group_cancellation_preserves_committed_book_and_reports_unstarted_books() {

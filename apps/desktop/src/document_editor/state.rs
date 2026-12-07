@@ -470,7 +470,12 @@ impl DocumentSession {
                     .map_err(error)?;
                 return self.apply(tx);
             }
-            let range = previous.logical.end..leaf.logical.start;
+            let start = if matches!(previous.kind, NodeKind::Atom | NodeKind::Rule) {
+                previous.logical.start
+            } else {
+                previous.logical.end
+            };
+            let range = start..leaf.logical.start;
             self.select(range.start, range.end)?;
             return self.replace("");
         }

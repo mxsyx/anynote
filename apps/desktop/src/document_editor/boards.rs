@@ -127,6 +127,9 @@ impl DocumentEditor {
     ) -> Option<AnyElement> {
         let leaf = &self.state.projection.leaves[first];
         let id = leaf.id.block?;
+        let range = leaf.logical.clone();
+        let selection = self.state.range();
+        let selected = selection.start <= range.start && selection.end >= range.end;
         let block = self.state.editor.document().block(id)?;
         let board = anynote_core::board::parse(&self.source()[block.span()])?;
         let preview = board
@@ -141,28 +144,67 @@ impl DocumentEditor {
                 )
             })
             .map(|(view, _)| view);
+        let empty = preview.is_none();
+        let board = div()
+            .id(("whiteboard-block", key))
+            .test_support()
+            .role(Role::Image)
+            .aria_label(anynote_core::tr!("document_editor.whiteboard"))
+            .aria_selected(selected)
+            .relative()
+            .max_w_full()
+            .when(empty, |view| {
+                view.w_80()
+                    .h_48()
+                    .bg(cx.theme().muted)
+                    .border_1()
+                    .border_color(cx.theme().border)
+            })
+            .when_some(preview, |view, preview| view.child(preview))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    if this.is_composing() {
+                        return;
+                    }
+                    let result = this.state.select(range.start, range.end);
+                    this.stop_selection_drag();
+                    let scroll = this.layout.logical_scroll_top();
+                    this.changed(result, window, cx);
+                    this.layout.scroll_to(scroll);
+                    this.reveal_selection = false;
+                    this.focus.focus(window, cx);
+                    if event.click_count == 2 && !this.saving && this.board_pending.is_none() {
+                        this.queue_board(id, window, cx);
+                    }
+                }),
+            )
+            .child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, cx| {
+                        if selected {
+                            window.paint_quad(outline(
+                                bounds,
+                                cx.theme().primary,
+                                BorderStyle::Solid,
+                            ));
+                        }
+                    },
+                )
+                .absolute()
+                .inset_0()
+                .size_full(),
+            );
         Some(
             div()
                 .px_6()
-                .py_3()
+                .py_2()
                 .flex()
                 .flex_col()
-                .gap_3()
-                .when_some(preview, |view, preview| view.child(preview))
-                .child(div().flex_1().child(if board.resource().is_some() {
-                    anynote_core::tr!("document_editor.whiteboard")
-                } else {
-                    anynote_core::tr!("document_editor.empty_whiteboard")
-                }))
-                .child(
-                    icon_button(
-                        ("edit-board", key),
-                        IconName::SquarePen,
-                        anynote_core::tr!("document_editor.edit_whiteboard"),
-                    )
-                    .disabled(self.saving || self.board_pending.is_some())
-                    .on_click(cx.listener(move |this, _, w, cx| this.queue_board(id, w, cx))),
-                )
+                .items_start()
+                .child(board)
                 .into_any_element(),
         )
     }

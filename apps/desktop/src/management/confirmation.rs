@@ -73,6 +73,15 @@ impl ManagementView {
                 window.defer(cx, move |window, cx| focus.focus(window, cx));
             }
             cx.notify();
+        } else if self.page == Page::Devices {
+            self.page = Page::Cloud;
+            self.devices = None;
+            self.selected = None;
+            self.error.clear();
+            let focus = self.trigger("management-capture-devices", cx);
+            window.defer(cx, move |window, cx| focus.focus(window, cx));
+            cx.notify();
+            return true;
         }
         had_surface
     }

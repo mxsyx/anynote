@@ -50,7 +50,7 @@ fn open_image_document(
     count: usize,
     width: u32,
     height: u32,
-) -> (AnyWindowHandle, Backend) {
+) -> (AnyWindowHandle, Backend, Entity<DocumentEditor>) {
     cx.background_executor.allow_parking();
     let backend = Backend::new();
     let Reply::Document(base) = reply(&backend.client, Command::CreateDocument) else {
@@ -116,7 +116,7 @@ fn open_image_document(
         document_editor::install_actions(cx);
         BackendSession::install(backend.client.clone(), cx);
     });
-    let (window, _) = cx.update(|cx| {
+    let (window, editor) = cx.update(|cx| {
         gpui_kit::open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::new(
@@ -130,12 +130,60 @@ fn open_image_document(
         )
         .unwrap()
     });
-    (window, backend)
+    (window, backend, editor)
+}
+
+#[gpui_kit::test]
+fn pasting_images_preserves_existing_previews_through_save(cx: &mut TestAppContext) {
+    let (window, _backend, editor) = open_image_document(cx, 2, 640, 120);
+    spin(cx, window, |w, cx| {
+        w.simulate_next_frame(cx);
+        w.find_all("image-canvas").len() == 2 && w.find_all("image-loading").is_empty()
+    });
+    let mut encoded = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(24, 16)
+        .write_to(&mut encoded, image::ImageFormat::Png)
+        .unwrap();
+    for expected_count in [3, 4] {
+        cx.update_window(window, |_, w, cx| {
+            editor.update(cx, |editor, cx| {
+                let end = editor.text().encode_utf16().count();
+                editor.set_selected_text_range(end..end, w, cx);
+                editor.focus_handle(cx).focus(w, cx);
+            });
+            cx.write_to_clipboard(ClipboardItem::new_image(&Image::from_bytes(
+                ImageFormat::Png,
+                encoded.get_ref().clone(),
+            )));
+            w.press("ctrl-v", cx);
+        })
+        .unwrap();
+        spin(cx, window, |w, cx| {
+            w.simulate_next_frame(cx);
+            let canvases = w.find_all("image-canvas");
+            for label in ["Image 0", "Image 1"] {
+                let image = canvases
+                    .iter()
+                    .find(|image| image.label() == Some(label))
+                    .expect("saving a pasted image must retain the existing previews");
+                assert_eq!(image.bounds().size, size(px(640.), px(120.)));
+                assert!(
+                    !w.find_all("image-loading")
+                        .iter()
+                        .any(|loading| loading.bounds() == image.bounds()),
+                    "an unchanged image must not return to its loading state"
+                );
+            }
+            canvases.len() == expected_count && w.find_all("image-loading").is_empty()
+        });
+    }
+    cx.update_window(window, |_, w, _| w.remove_window())
+        .unwrap();
 }
 
 #[gpui_kit::test]
 fn scrolling_back_reuses_loaded_image_previews(cx: &mut TestAppContext) {
-    let (window, _backend) = open_image_document(cx, 12, 320, 200);
+    let (window, _backend, _editor) = open_image_document(cx, 12, 320, 200);
     let mut seen = std::collections::HashSet::new();
     for _ in 0..16 {
         spin(cx, window, |w, cx| {
@@ -199,7 +247,7 @@ fn scrolling_back_reuses_loaded_image_previews(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn evicted_image_keeps_its_dimensions_with_a_skeleton(cx: &mut TestAppContext) {
-    let (window, _backend) = open_image_document(cx, 60, 640, 480);
+    let (window, _backend, _editor) = open_image_document(cx, 60, 640, 480);
     let mut seen = std::collections::HashSet::new();
     for _ in 0..160 {
         spin(cx, window, |w, cx| {
@@ -822,8 +870,8 @@ fn file_selection_external_drop_and_cancel_use_production_import(cx: &mut TestAp
     let file = backend.root.join("drop.svg");
     std::fs::write(&file,br#"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="120" height="80" fill="red"/></svg>"#).unwrap();
     cx.update_window(window, |_, w, cx| {
-        w.click("insert-content", cx);
-        click_label(w, "图片", cx);
+        editor.read(cx).focus_handle(cx).focus(w, cx);
+        w.dispatch_action(Box::new(document_editor::RunCommand::new("image")), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -868,8 +916,8 @@ fn file_selection_external_drop_and_cancel_use_production_import(cx: &mut TestAp
     );
     assert!(cx.update(|cx| editor.read(cx).source().contains(first.trim())));
     cx.update_window(window, |_, w, cx| {
-        w.click("insert-content", cx);
-        click_label(w, "图片", cx);
+        editor.read(cx).focus_handle(cx).focus(w, cx);
+        w.dispatch_action(Box::new(document_editor::RunCommand::new("image")), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -893,4 +941,227 @@ fn file_selection_external_drop_and_cancel_use_production_import(cx: &mut TestAp
         w.remove_window();
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn image_grid_inline_edit_split_save_and_undo(cx: &mut TestAppContext) {
+    let (window, backend, editor) = open_image_document(cx, 3, 120, 80);
+    spin(cx, window, |w, cx| {
+        w.simulate_next_frame(cx);
+        w.find_all("image-canvas").len() == 3 && w.find_all("image-loading").is_empty()
+    });
+    let source = cx.update(|cx| editor.read(cx).source().to_owned());
+    cx.update_window(window, |_, w, cx| {
+        click_label(w, "Image 2", cx);
+        w.change_modifiers(Modifiers::control(), cx);
+        click_label(w, "Image 0", cx);
+        w.change_modifiers(Modifiers::default(), cx);
+        for label in ["Image 0", "Image 2"] {
+            assert!(
+                w.find_all_by_label(label)
+                    .iter()
+                    .any(|image| image.selected() == Some(true))
+            );
+        }
+        assert!(w.try_find_by_label("Resize image").is_none());
+        w.change_modifiers(Modifiers::control(), cx);
+        click_label(w, "Image 0", cx);
+        assert!(w.try_find_by_label("Resize image").is_some());
+        click_label(w, "Image 0", cx);
+        w.change_modifiers(Modifiers::default(), cx);
+        let point = w.find_all_by_label("Image 0")[0].bounds().center();
+        w.pointer_down(point, MouseButton::Right, cx);
+        w.pointer_up(point, MouseButton::Right, cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| w.try_find_by_label("编组").is_some());
+    cx.update_window(window, |_, w, cx| click_label(w, "编组", cx))
+        .unwrap();
+    spin(cx, window, |w, _| w.try_find_by_label("行数").is_some());
+    cx.update_window(window, |_, w, cx| {
+        let document = anynote_editor::model::Document::new(editor.read(cx).source().to_owned());
+        let group =
+            anynote_editor::image_group::parse(&document.source()[document.blocks()[0].span()])
+                .unwrap();
+        assert_eq!(
+            group
+                .images()
+                .iter()
+                .map(|image| image.alt.as_str())
+                .collect::<Vec<_>>(),
+            ["Image 0", "Image 2"]
+        );
+        assert_eq!(
+            group.layout(),
+            anynote_editor::image_group::ImageGroupLayout::Grid {
+                rows: 1,
+                columns: 2
+            }
+        );
+        assert_eq!(editor.read(cx).undo_steps(), 1);
+        assert_eq!(w.find_by_label("宫格布局").selected(), Some(true));
+        assert!(w.find_all_by_role(Role::Dialog).is_empty());
+        editor.focus_handle(cx).focus(w, cx);
+        w.press("secondary-z", cx);
+        assert_eq!(editor.read(cx).source(), source);
+        click_label(w, "Image 0", cx);
+        w.change_modifiers(Modifiers::shift(), cx);
+        click_label(w, "Image 2", cx);
+        w.change_modifiers(Modifiers::default(), cx);
+        assert_eq!(
+            w.find_all_by_role(Role::Image)
+                .iter()
+                .filter(|image| image.selected() == Some(true))
+                .count(),
+            3
+        );
+        w.press("secondary-alt-g", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| w.try_find_by_label("行数").is_some());
+    cx.update_window(window, |_, w, cx| {
+        let grouped = editor.read(cx).source().to_owned();
+        click_label(w, "行数", cx);
+        w.press("secondary-a", cx);
+        w.input("1", cx);
+        click_label(w, "应用", cx);
+        assert_eq!(editor.read(cx).source(), grouped);
+        click_label(w, "列数", cx);
+        w.press("secondary-a", cx);
+        w.input("3", cx);
+        click_label(w, "应用", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, cx| {
+        w.try_find("image-grid").is_some() && editor.read(cx).source().contains("\"columns\":3")
+    });
+    cx.update_window(window, |_, w, cx| {
+        let grid = w.find("image-grid").bounds();
+        assert!(grid.size.width > px(640.));
+        let images = w.find_all("image-canvas");
+        assert_eq!(images.len(), 3);
+        for image in &images {
+            assert!((image.bounds().size.height - grid.size.height).abs() < px(1.));
+            assert!(image.bounds().size.width > grid.size.width / 4.);
+        }
+        assert!(images[0].bounds().right() < images[1].bounds().left());
+        assert!(images[1].bounds().right() < images[2].bounds().left());
+        assert_eq!(editor.read(cx).undo_steps(), 2);
+        editor.focus_handle(cx).focus(w, cx);
+        w.press("secondary-s", cx);
+    })
+    .unwrap();
+    let id = cx.update(
+        |cx| match editor.read(cx).resource_request(Uuid::nil(), 0, 0).unwrap() {
+            Command::DocumentResource { id, .. } => id,
+            _ => unreachable!(),
+        },
+    );
+    spin(
+        cx,
+        window,
+        |_, cx| matches!(reply(&backend.client, Command::OpenDocument { id: id.clone() }), Reply::Document(saved) if saved.content().body() == editor.read(cx).source() && saved.resources().len() == 3),
+    );
+    let Reply::Document(saved) = reply(&backend.client, Command::OpenDocument { id: id.clone() })
+    else {
+        panic!()
+    };
+    let grouped_source = saved.content().body().to_owned();
+    cx.update_window(window, |_, w, _| w.remove_window())
+        .unwrap();
+    let (window, editor) = cx.update(|cx| {
+        gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
+            cx.new(|cx| DocumentEditor::from_snapshot(saved, w, cx))
+        })
+        .unwrap()
+    });
+    cx.simulate_window_resize(window, size(px(600.), px(1600.)));
+    spin(cx, window, |w, cx| {
+        w.simulate_next_frame(cx);
+        w.try_find("image-grid").is_some() && w.find_all("image-canvas").len() == 3
+    });
+    cx.update_window(window, |_, w, cx| {
+        assert_eq!(editor.read(cx).source(), grouped_source);
+        assert!(w.try_find_by_label("行数").is_none());
+        let grid = w.find("image-grid").bounds();
+        assert!(grid.size.width < px(600.) && grid.size.width > px(450.));
+        w.click("image-grid", cx);
+        assert_eq!(w.find_by_label("宫格布局").selected(), Some(true));
+        assert!(w.try_find_by_label("行数").is_some());
+        w.right_click("image-grid", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| w.try_find_by_label("拆分").is_some());
+    cx.update_window(window, |_, w, cx| click_label(w, "拆分", cx))
+        .unwrap();
+    spin(cx, window, |w, _| {
+        w.try_find("image-grid").is_none() && w.find_all("image-canvas").len() == 3
+    });
+    let split_source = cx.update(|cx| editor.read(cx).source().to_owned());
+    cx.update_window(window, |_, w, cx| {
+        let images = w.find_all("image-canvas");
+        for image in images {
+            let bounds = image.bounds();
+            assert!(bounds.size.width > px(450.) && bounds.size.width < px(600.));
+            assert!((bounds.size.width / bounds.size.height - 1.5).abs() < 0.01);
+        }
+        w.press("secondary-z", cx);
+        assert_eq!(editor.read(cx).source(), grouped_source);
+        w.press("secondary-shift-z", cx);
+        assert_eq!(editor.read(cx).source(), split_source);
+        w.press("secondary-s", cx);
+    })
+    .unwrap();
+    cx.simulate_window_resize(window, size(px(800.), px(1800.)));
+    cx.update_window(window, |_, w, cx| {
+        w.render_frame(cx);
+        for image in w.find_all("image-canvas") {
+            assert!(image.bounds().size.width > px(650.));
+            assert!((image.bounds().size.width / image.bounds().size.height - 1.5).abs() < 0.01);
+        }
+    })
+    .unwrap();
+    spin(
+        cx,
+        window,
+        |_, _| matches!(reply(&backend.client, Command::OpenDocument { id: id.clone() }), Reply::Document(saved) if saved.content().body() == split_source && saved.resources().len() == 3),
+    );
+    cx.update_window(window, |_, w, _| w.remove_window())
+        .unwrap();
+}
+
+#[gpui_kit::test]
+fn image_grid_keyboard_selection_and_escape(cx: &mut TestAppContext) {
+    let (window, _backend, editor) = open_image_document(cx, 3, 120, 80);
+    spin(cx, window, |w, cx| {
+        w.simulate_next_frame(cx);
+        w.find_all("image-canvas").len() == 3
+    });
+    let source = cx.update(|cx| editor.read(cx).source().to_owned());
+    cx.update_window(window, |_, w, cx| {
+        click_label(w, "Image 0", cx);
+        w.press("shift-down", cx);
+        w.press("shift-down", cx);
+        assert_eq!(
+            w.find_all_by_role(Role::Image)
+                .iter()
+                .filter(|image| image.selected() == Some(true))
+                .count(),
+            3
+        );
+        w.press("secondary-alt-g", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| w.try_find_by_label("行数").is_some());
+    cx.update_window(window, |_, w, cx| {
+        w.press("escape", cx);
+        assert!(w.try_find_by_label("行数").is_none());
+        assert_eq!(w.find_by_label("宫格布局").selected(), Some(false));
+        assert!(editor.read(cx).source().contains("core.image.group"));
+        w.press("secondary-z", cx);
+        assert_eq!(editor.read(cx).source(), source);
+    })
+    .unwrap();
+    cx.update_window(window, |_, w, _| w.remove_window())
+        .unwrap();
 }

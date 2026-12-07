@@ -1,4 +1,11 @@
 {
+  "management.capture.sync_required": "请先在「云端同步」中同步目标笔记本。配对码仅可使用一次。",
+  "management.capture.open": "采集设备…",
+  "management.capture.generate_code": "生成一次性配对码",
+  "management.capture.copy_code": "复制配对码",
+  "management.capture.refresh": "刷新设备",
+  "management.capture.choose_notebook": "选择笔记本",
+  "management.capture.load_failed": "无法加载笔记本，请刷新后重试。",
   "management.sync_now": "立即同步",
   "management.sync_completed": "同步完成",
   "management.syncing": "正在同步",
@@ -856,8 +863,8 @@
   "workspace.zoom_in_interface": "放大界面",
   "workspace.zoom_out_interface": "缩小界面",
   "document_editor.math.edit": "编辑公式…",
-  "document_editor.math.inline": "行内公式…",
-  "document_editor.math.block": "公式块…",
+  "document_editor.math.inline": "行内公式",
+  "document_editor.math.block": "公式块",
   "document_editor.math.invalid": "无法显示此公式，请检查 LaTeX 语法或简化公式。",
   "document_editor.math.single_line": "行内公式不能包含换行。",
   "document_editor.math.changed": "文档已更改，请关闭此窗口后重试。",
@@ -873,5 +880,13 @@
   "management.sync.empty": "暂无同步记录",
   "management.sync.progress": "同步进度",
   "management.sync.details": "详情",
-  "management.code": "配对码"
+  "management.code": "配对码",
+  "document_editor.image_group.group": "编组",
+  "document_editor.image_group.grid": "宫格布局",
+  "document_editor.image_group.rows": "行数",
+  "document_editor.image_group.columns": "列数",
+  "document_editor.image_group.apply": "应用",
+  "document_editor.image_group.invalid": "无法编组，请重新选择图片",
+  "document_editor.image_group.capacity": "行列数须为 1–32，且格子数量不能少于图片数量",
+  "document_editor.image_group.split": "拆分"
 }

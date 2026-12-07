@@ -641,6 +641,7 @@ impl DocumentEditor {
                 let Some(save) = &mut this.state.save else {
                     return;
                 };
+                let previous = save.base().clone();
                 match result {
                     Ok(Reply::DocumentSaved(ack)) => {
                         if !save.acknowledge(&ack) {
@@ -665,7 +666,7 @@ impl DocumentEditor {
                 if save.retry_needed() {
                     this.reconcile_save(false, window, cx);
                 } else {
-                    this.images_saved(window, cx);
+                    this.images_saved(&previous, window, cx);
                     this.pump_save(true, window, cx);
                 }
                 cx.notify();
@@ -698,6 +699,10 @@ impl DocumentEditor {
             let result = request(&client, Command::OpenDocument { id }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.saving = false;
+                let Some(previous) = this.state.save.as_ref().map(|save| save.base().clone())
+                else {
+                    return;
+                };
                 if let (Some(save), Ok(Reply::Document(remote))) = (&mut this.state.save, result) {
                     save.reconcile(epoch, remote);
                     if resume {
@@ -705,7 +710,7 @@ impl DocumentEditor {
                     }
                 }
                 if this.state.save.as_ref().is_some_and(|s| !s.retry_needed()) {
-                    this.images_saved(window, cx);
+                    this.images_saved(&previous, window, cx);
                     this.pump_save(true, window, cx);
                 } else {
                     cx.notify();

@@ -14,6 +14,7 @@ pub struct ImageBlock {
     pub alt: String,
     pub title: Option<String>,
     pub width: Option<u32>,
+    pub full_width: bool,
 }
 
 fn identity(value: &str) -> bool {
@@ -32,29 +33,7 @@ pub fn parse(source: &str) -> Option<ImageBlock> {
         {
             return None;
         }
-        let data = d.data()?.as_object()?;
-        let resource = data.get("resourceId")?.as_str()?;
-        if !identity(resource) {
-            return None;
-        }
-        let width = match data.get("width") {
-            None => None,
-            Some(v) => Some(
-                u32::try_from(v.as_u64()?)
-                    .ok()
-                    .filter(|n| (32..=4096).contains(n))?,
-            ),
-        };
-        let string = |key| match data.get(key) {
-            None => Some(None),
-            Some(v) => v.as_str().map(|v| Some(v.to_owned())),
-        };
-        return Some(ImageBlock {
-            resource: resource.into(),
-            alt: string("alt")?.unwrap_or_default(),
-            title: string("title")?,
-            width,
-        });
+        return parse_data(d.data()?);
     }
     let Node::Root(root) = markdown::to_mdast(source, &markdown::ParseOptions::default()).ok()?
     else {
@@ -72,6 +51,37 @@ pub fn parse(source: &str) -> Option<ImageBlock> {
         alt: image.alt.clone(),
         title: image.title.clone(),
         width: None,
+        full_width: false,
+    })
+}
+
+pub(crate) fn parse_data(data: &Value) -> Option<ImageBlock> {
+    let data = data.as_object()?;
+    let resource = data.get("resourceId")?.as_str()?;
+    if !identity(resource) {
+        return None;
+    }
+    let width = match data.get("width") {
+        None => None,
+        Some(v) => Some(
+            u32::try_from(v.as_u64()?)
+                .ok()
+                .filter(|n| (32..=4096).contains(n))?,
+        ),
+    };
+    let string = |key| match data.get(key) {
+        None => Some(None),
+        Some(v) => v.as_str().map(|v| Some(v.to_owned())),
+    };
+    Some(ImageBlock {
+        resource: resource.into(),
+        alt: string("alt")?.unwrap_or_default(),
+        title: string("title")?,
+        width,
+        full_width: match data.get("fullWidth") {
+            None => false,
+            Some(value) => value.as_bool()?,
+        },
     })
 }
 
@@ -105,6 +115,7 @@ pub fn resize(
             .and_then(Value::as_object)
             .ok_or(SourceError::InvalidDirective)?
             .clone();
+        data.remove("fullWidth");
         if let Some(width) = width {
             data.insert("width".into(), json!(width));
         } else {

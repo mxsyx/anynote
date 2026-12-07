@@ -34,7 +34,7 @@ Cloud setup is optional for file export. **复制 Markdown** copies text without
 Use matching versions of the extension, desktop app, and [Cloudflare service](../cloudflare-sync/README.md).
 
 1. Configure the desktop app's cloud sync connection and sync the target notebook.
-2. Generate a one-time pairing code in the desktop app's capture device controls.
+2. Click the cloud button in the desktop sidebar, then open **Backup and restore → Cloud sync → Capture devices…**. Choose a notebook and generate and copy a one-time pairing code.
 3. Open the extension settings, enter the HTTPS Worker root URL and pairing code, and allow access to the service origin.
 4. Refresh the cloud directory and select the import destination.
 5. Return to the capture panel and choose **导入云端**. The capture enters the cloud inbox and is imported into the selected directory on the next desktop sync.

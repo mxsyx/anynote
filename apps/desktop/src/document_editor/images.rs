@@ -42,9 +42,17 @@ struct ImageResize {
     width: u32,
 }
 
+pub(super) enum PreviewSize {
+    Natural(Option<u32>),
+    FullWidth,
+    Cell,
+}
+
 #[derive(Default)]
 pub(super) struct Images {
     pub selected: Option<anynote_editor::model::BlockId>,
+    pub selected_blocks: HashSet<anynote_editor::model::BlockId>,
+    pub grid: Option<super::image_groups::ImageGridEditor>,
     resize: Option<ImageResize>,
     cache: HashMap<Uuid, Entity<ImagePreview>>,
     recent: VecDeque<Uuid>,
@@ -391,7 +399,7 @@ impl DocumentEditor {
         let parsed = anynote_editor::image::parse(&self.source()[leaf.span.clone()])?;
         let resource = Uuid::parse_str(&parsed.resource).ok()?;
         let key = self.keys[ix];
-        let selected = self.images.selected == Some(block);
+        let selected = self.images.selected_blocks.contains(&block);
         let width = self
             .images
             .resize
@@ -402,8 +410,19 @@ impl DocumentEditor {
         let natural_width = self
             .image_dimensions(resource, cx)
             .map_or(320, |(width, _)| width);
+        let full_width = parsed.full_width
+            && !self
+                .images
+                .resize
+                .as_ref()
+                .is_some_and(|drag| drag.block == block);
+        let size = if full_width {
+            PreviewSize::FullWidth
+        } else {
+            PreviewSize::Natural(width)
+        };
         let (image, _) =
-            self.render_resource_preview(resource, parsed.alt.clone(), width, window, cx)?;
+            self.render_resource_preview_sized(resource, parsed.alt.clone(), size, window, cx)?;
         let image_bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let available_bounds = Rc::new(Cell::new(Bounds::<Pixels>::default()));
         let image = div()
@@ -413,20 +432,18 @@ impl DocumentEditor {
             .aria_label(parsed.alt)
             .aria_selected(selected)
             .relative()
-            .w(px(width.unwrap_or(natural_width) as f32))
+            .when(full_width, |image| image.w_full())
+            .when(!full_width, |image| {
+                image.w(px(width.unwrap_or(natural_width) as f32))
+            })
             .max_w_full()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
-                    this.select_image(block, window, cx);
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    this.select_images(block, event.modifiers, window, cx);
                     cx.stop_propagation();
                 }),
             )
-            .when(selected, |image| {
-                image.on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                    this.clear_image_selection(cx);
-                }))
-            })
             .child(image)
             .child(
                 canvas(
@@ -448,47 +465,53 @@ impl DocumentEditor {
                 .inset_0()
                 .size_full(),
             )
-            .when(selected, |image| {
-                image.child(
-                    resize_handle::<(), Self>(("image-resize-handle", key), Axis::Horizontal)
-                        .inside(HandleEdge::Trailing)
-                        .aria_label("Resize image")
-                        .with_appearance(Rc::new(|_, _, cx| {
-                            Some(
-                                div()
-                                    .h_full()
-                                    .flex()
-                                    .items_center()
-                                    .child(
-                                        div()
-                                            .w_1()
-                                            .h_8()
-                                            .max_h_full()
-                                            .rounded(cx.theme().radius_full())
-                                            .bg(cx.theme().primary)
-                                            .ml(rems(-0.125)),
-                                    )
-                                    .into_any_element(),
-                            )
-                        }))
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener({
-                                let available = available_bounds.clone();
-                                move |this, event: &MouseDownEvent, window, cx| {
-                                    this.start_image_resize(
-                                        block,
-                                        event.position,
-                                        (image_bounds.get().size.width, available.get().size.width),
-                                        window,
-                                        cx,
-                                    );
-                                    cx.stop_propagation();
-                                }
-                            }),
-                        ),
-                )
-            })
+            .when(
+                selected && self.images.selected_blocks.len() == 1,
+                |image| {
+                    image.child(
+                        resize_handle::<(), Self>(("image-resize-handle", key), Axis::Horizontal)
+                            .inside(HandleEdge::Trailing)
+                            .aria_label("Resize image")
+                            .with_appearance(Rc::new(|_, _, cx| {
+                                Some(
+                                    div()
+                                        .h_full()
+                                        .flex()
+                                        .items_center()
+                                        .child(
+                                            div()
+                                                .w_1()
+                                                .h_8()
+                                                .max_h_full()
+                                                .rounded(cx.theme().radius_full())
+                                                .bg(cx.theme().primary)
+                                                .ml(rems(-0.125)),
+                                        )
+                                        .into_any_element(),
+                                )
+                            }))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener({
+                                    let available = available_bounds.clone();
+                                    move |this, event: &MouseDownEvent, window, cx| {
+                                        this.start_image_resize(
+                                            block,
+                                            event.position,
+                                            (
+                                                image_bounds.get().size.width,
+                                                available.get().size.width,
+                                            ),
+                                            window,
+                                            cx,
+                                        );
+                                        cx.stop_propagation();
+                                    }
+                                }),
+                            ),
+                    )
+                },
+            )
             .context_menu({
                 let owner = cx.weak_entity();
                 let available = available_bounds.clone();
@@ -542,13 +565,16 @@ impl DocumentEditor {
     ) -> PopupMenu {
         let busy = owner
             .update(cx, |this, cx| {
-                if let Some(block) = block {
+                if let Some(block) =
+                    block.filter(|block| !this.images.selected_blocks.contains(block))
+                {
                     this.select_image(block, window, cx);
                 }
                 this.images.transferring
             })
             .unwrap_or(true);
         let fit_owner = owner.clone();
+        let menu = Self::image_group_menu(menu, owner.clone(), window, cx);
         let width = available_width.as_f32().floor().clamp(32., 4096.) as u32;
         menu.item(
             PopupMenuItem::new(anynote_core::tr!("document_editor.fit_image_width")).on_click(
@@ -642,7 +668,7 @@ impl DocumentEditor {
             .into_any_element()
     }
 
-    fn select_image(
+    pub(super) fn select_image(
         &mut self,
         block: anynote_editor::model::BlockId,
         window: &mut Window,
@@ -667,6 +693,7 @@ impl DocumentEditor {
         self.layout.scroll_to(scroll);
         self.reveal_selection = false;
         self.images.selected = Some(block);
+        self.images.selected_blocks.insert(block);
         self.focus.focus(window, cx);
     }
 
@@ -675,6 +702,9 @@ impl DocumentEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.images.selected_blocks.len() > 1 {
+            return false;
+        }
         let Some(resource) = self
             .images
             .selected
@@ -811,7 +841,10 @@ impl DocumentEditor {
         if self.images.resize.take().is_some() {
             self.layout.remeasure();
         }
-        if self.images.selected.take().is_some() {
+        let grid_selected = self.images.grid.take().is_some();
+        if self.images.selected.take().is_some() || grid_selected {
+            self.layout.remeasure();
+            self.images.selected_blocks.clear();
             cx.notify();
         }
     }
@@ -919,6 +952,7 @@ impl DocumentEditor {
                 .iter()
                 .find(|block| Some(block.span().start) == start)
                 .map(|block| block.id());
+            self.images.selected_blocks.extend(self.images.selected);
         }
         done
     }
@@ -927,6 +961,17 @@ impl DocumentEditor {
         resource: Uuid,
         alt: String,
         width: Option<u32>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(AnyElement, bool)> {
+        self.render_resource_preview_sized(resource, alt, PreviewSize::Natural(width), window, cx)
+    }
+
+    pub(super) fn render_resource_preview_sized(
+        &mut self,
+        resource: Uuid,
+        alt: String,
+        size: PreviewSize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<(AnyElement, bool)> {
@@ -981,11 +1026,17 @@ impl DocumentEditor {
         let (natural_width, natural_height) =
             self.image_dimensions(resource, cx).unwrap_or((320, 200));
         // Persisted image width is document geometry, independent of chrome spacing.
-        let image = div()
-            .relative()
-            .w(px(width.unwrap_or(natural_width) as f32))
-            .max_w_full()
-            .aspect_ratio(natural_width as f32 / natural_height as f32);
+        let image = div().relative();
+        let image = match size {
+            PreviewSize::Cell => image.size_full(),
+            PreviewSize::FullWidth => image
+                .w_full()
+                .aspect_ratio(natural_width as f32 / natural_height as f32),
+            PreviewSize::Natural(width) => image
+                .w(px(width.unwrap_or(natural_width) as f32))
+                .max_w_full()
+                .aspect_ratio(natural_width as f32 / natural_height as f32),
+        };
         let image = if let Some(view) = cache {
             image.child(view)
         } else if saved {
@@ -995,7 +1046,12 @@ impl DocumentEditor {
         };
         Some((image.into_any_element(), saved))
     }
-    pub(super) fn images_saved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn images_saved(
+        &mut self,
+        previous: &anynote_core::document_session::DocumentSnapshot,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(base) = self.state.save.as_ref().map(|s| s.base().clone()) else {
             return;
         };
@@ -1009,11 +1065,115 @@ impl DocumentEditor {
         for id in &released {
             self.images.staged.remove(id);
         }
-        self.images.observations.clear();
-        self.images.recent.clear();
-        self.images.dimensions.clear();
-        for (_, image) in self.images.cache.drain() {
-            image.update(cx, |v, cx| v.close(window, cx));
-        }
+        // A document revision can change without changing its image bytes.
+        let unchanged = |scope: &ImageScope| {
+            scope.document == *previous.id()
+                && scope.document == *base.id()
+                && scope.revision == previous.head()
+                && previous
+                    .resources()
+                    .get(&scope.resource)
+                    .is_some_and(|hash| base.resources().get(&scope.resource) == Some(hash))
+        };
+        self.images.cache.retain(|_, image| {
+            let keep = unchanged(image.read(cx).scope());
+            image.update(cx, |preview, cx| {
+                if keep {
+                    preview.advance_revision(base.head());
+                } else {
+                    preview.close(window, cx);
+                }
+            });
+            keep
+        });
+        self.images
+            .observations
+            .retain(|id, _| self.images.cache.contains_key(id));
+        self.images
+            .recent
+            .retain(|id| self.images.cache.contains_key(id));
+        self.images.dimensions.retain(|_, (scope, _)| {
+            if unchanged(scope) {
+                scope.revision = base.head();
+                true
+            } else {
+                false
+            }
+        });
+    }
+}
+
+#[cfg(all(test, feature = "ui-tests"))]
+mod cache_tests {
+    use super::*;
+    use anynote_core::document_session::{DocumentContent, DocumentId, DocumentSnapshot};
+    use core::prelude::v1::test;
+
+    #[gpui_kit::test]
+    fn save_preserves_only_unchanged_image_dimensions(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        let [unchanged, changed, removed, stale, foreign] = std::array::from_fn(|_| Uuid::new_v4());
+        let previous = DocumentSnapshot::new(
+            DocumentId::new(Uuid::new_v4(), Uuid::new_v4()),
+            1,
+            Uuid::new_v4(),
+            DocumentContent::new("Images".into(), String::new()),
+        )
+        .with_resources(
+            [unchanged, changed, removed, stale, foreign]
+                .into_iter()
+                .map(|id| (id, "a".repeat(64)))
+                .collect(),
+        );
+        let next = DocumentSnapshot::new(
+            previous.id().clone(),
+            2,
+            Uuid::new_v4(),
+            previous.content().clone(),
+        )
+        .with_resources(
+            [unchanged, changed, stale, foreign]
+                .into_iter()
+                .map(|id| (id, if id == changed { "b" } else { "a" }.repeat(64)))
+                .collect(),
+        );
+        let (window, editor) = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |w, cx| {
+                cx.new(|cx| DocumentEditor::from_snapshot(previous.clone(), w, cx))
+            })
+            .unwrap()
+        });
+        cx.update_window(window, |_, w, cx| {
+            editor.update(cx, |editor, cx| {
+                for resource in [unchanged, changed, removed, stale, foreign] {
+                    let mut scope = editor.scope(resource).unwrap();
+                    if resource == stale {
+                        scope.revision = Uuid::new_v4();
+                    }
+                    if resource == foreign {
+                        scope.document = DocumentId::new(Uuid::new_v4(), Uuid::new_v4());
+                    }
+                    editor
+                        .images
+                        .dimensions
+                        .insert(resource, (scope, (640, 120)));
+                }
+                editor
+                    .state
+                    .save
+                    .as_mut()
+                    .unwrap()
+                    .accept_builtin(next.clone(), 0);
+                editor.images_saved(&previous, w, cx);
+                assert_eq!(editor.images.dimensions.len(), 1);
+                assert_eq!(editor.image_dimensions(unchanged, cx), Some((640, 120)));
+                assert_eq!(editor.images.dimensions[&unchanged].0.revision, next.head());
+                for resource in [changed, removed, stale, foreign] {
+                    assert_eq!(editor.image_dimensions(resource, cx), None);
+                }
+            });
+            w.remove_window();
+        })
+        .unwrap();
     }
 }

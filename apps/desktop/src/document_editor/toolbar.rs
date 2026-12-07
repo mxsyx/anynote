@@ -11,16 +11,6 @@ use gpui_kit::component::{
 pub(super) fn commands() -> [(&'static str, &'static str, IconName); 22] {
     [
         (
-            "inlineMath",
-            anynote_core::tr!("document_editor.math.inline"),
-            IconName::Sigma,
-        ),
-        (
-            "math",
-            anynote_core::tr!("document_editor.math.block"),
-            IconName::SquareSigma,
-        ),
-        (
             "callout",
             anynote_core::tr!("document_editor.callout"),
             IconName::MessageSquare,
@@ -89,6 +79,16 @@ pub(super) fn commands() -> [(&'static str, &'static str, IconName); 22] {
             "code",
             anynote_core::tr!("document_editor.code_block"),
             IconName::SquareCode,
+        ),
+        (
+            "inlineMath",
+            anynote_core::tr!("document_editor.math.inline"),
+            IconName::Sigma,
+        ),
+        (
+            "math",
+            anynote_core::tr!("document_editor.math.block"),
+            IconName::SquareSigma,
         ),
         (
             "table",
@@ -400,7 +400,6 @@ impl DocumentEditor {
 
     pub(crate) fn render_toolbar(&self, cx: &mut Context<Self>) -> AnyElement {
         use anynote_core::protocol::text_style::StyleProperty;
-        let focus = self.focus.clone();
         let mut toolbar = Toolbar::new("document-toolbar")
             .gap_0()
             .px_2()
@@ -643,24 +642,7 @@ impl DocumentEditor {
             .flex()
             .min_w_0()
             .overflow_x_scroll()
-            .child(
-                toolbar.content(
-                    icon_button(
-                        "insert-content",
-                        IconName::Plus,
-                        anynote_core::tr!("document_editor.insert_content"),
-                    )
-                    .disabled(self.is_composing())
-                    .dropdown_menu(move |menu, _, _| {
-                        commands().iter().fold(
-                            menu.action_context(focus.clone()),
-                            |menu, (id, label, icon)| {
-                                menu.menu_with_icon(*label, *icon, Box::new(RunCommand::new(*id)))
-                            },
-                        )
-                    }),
-                ),
-            )
+            .child(toolbar)
             .into_any_element()
     }
 }

@@ -37,6 +37,12 @@ impl ManagementView {
             return div();
         };
         let status = job.task().status();
+        let pairing = self.page == Page::Devices
+            && self
+                .devices
+                .as_ref()
+                .is_some_and(|devices| devices.pairing_job == Some(job.task().id()))
+            && status == TaskStatus::Completed;
         let backup = matches!(
             job.operation(),
             Some(
@@ -72,7 +78,7 @@ impl ManagementView {
                     .loading(status.is_active() && value.is_none()),
             );
         }
-        if !backup || status != TaskStatus::Completed {
+        if !pairing && (!backup || status != TaskStatus::Completed) {
             view = view.child(
                 div()
                     .id("management-report-summary")
@@ -91,7 +97,31 @@ impl ManagementView {
             .skip(self.report_page * 15)
             .take(15)
         {
-            view = view.child(div().text_sm().child(format!("{label}：{value}")));
+            if pairing {
+                view = view.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_sm()
+                                .truncate()
+                                .child(format!("{label}：{value}")),
+                        )
+                        .child(
+                            gpui_kit::component::clipboard::Clipboard::new(
+                                "management-copy-pairing",
+                            )
+                            .value(value.clone())
+                            .accessibility_label(anynote_core::tr!("management.capture.copy_code")),
+                        ),
+                );
+            } else {
+                view = view.child(div().text_sm().child(format!("{label}：{value}")));
+            }
         }
         if (!backup || (!status.is_active() && status != TaskStatus::Completed))
             && job.report().lines().len() > 15
@@ -253,6 +283,9 @@ impl Render for ManagementView {
         if self.confirmation.is_some() {
             return self.confirmation_view(window, cx);
         }
+        if self.page == Page::Devices {
+            return self.devices_view(window, cx);
+        }
         let tabs = [
             (
                 "local",
@@ -288,6 +321,7 @@ impl Render for ManagementView {
         let page = match self.page {
             Page::Local => self.targets_view(false, window, cx).into_any_element(),
             Page::Cloud => self.targets_view(true, window, cx).into_any_element(),
+            Page::Devices => unreachable!(),
         };
         self.surface(
             anynote_core::tr!("workspace.backup_and_restore"),

@@ -10,6 +10,7 @@ pub mod source;
 pub mod composition;
 pub mod history;
 pub mod image;
+pub mod image_group;
 pub mod inline;
 pub mod math;
 pub mod selection;

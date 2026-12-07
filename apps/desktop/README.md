@@ -22,6 +22,10 @@ The root `dev`, `desktop`, and `start` npm scripts run the desktop app; `build` 
 
 ## Data and Capabilities
 
+Command/Ctrl-click images to toggle selection, or Shift-click to select a range of images. With multiple images selected, right-click **Group** to create a grid. Click the grid to select it, enter rows and columns inline, and click **Apply**. Groups fill the document width; images follow document order and fit inside each cell without cropping. Right-click a grid and choose **Split** to restore individual images that fill the document width. Grouping, layout changes, and splitting support saving, undo, and redo.
+
+With an image selected, Shift + Up/Down extends the selection. Command/Ctrl + Alt + G creates a grid. Escape clears the selection.
+
 The editor supports LaTeX math: type `$x^2$` for an inline formula, or type `$$` and press Enter to insert a math block. Both are also available in the insert menu. Click a formula to edit its source. Formulas render locally, remain Markdown when saved or copied, and participate in undo/redo. Unsupported expressions retain their source and show an editable error state.
 
 Notebooks use schema v5 SQLite databases and immutable attachments. Existing document content, trash, annotations, and extension business data are preserved. Development builds (including `npm run dev`) default to `.anynote-dev/` at the repository root, while release builds default to `~/Documents/Anynote/`. Set `ANYNOTE_RUST_STATE_DIR` to override the location explicitly. Legacy data is not migrated automatically.

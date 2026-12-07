@@ -7,6 +7,7 @@ mod builtin;
 mod element;
 mod find_replace;
 mod formatting;
+mod image_groups;
 mod images;
 mod input;
 mod link;
@@ -57,6 +58,8 @@ use toolbar::{commands, formatting, icon_button};
 pub struct RunCommand {
     name: String,
 }
+
+actions!(image_group, [GroupImagesAsGrid]);
 impl RunCommand {
     pub fn new(name: impl Into<String>) -> Self {
         Self { name: name.into() }
@@ -70,6 +73,15 @@ impl RunCommand {
 pub fn install_actions(cx: &mut App) {
     crate::board::install_actions(cx);
     cx.bind_keys([
+        KeyBinding::new(
+            if cfg!(target_os = "macos") {
+                "cmd-alt-g"
+            } else {
+                "ctrl-alt-g"
+            },
+            GroupImagesAsGrid,
+            Some("AnyNoteDocument"),
+        ),
         #[cfg(target_os = "macos")]
         KeyBinding::new("cmd-c", kit_input::Copy, Some("AnyNoteDocument")),
         #[cfg(target_os = "macos")]
@@ -427,27 +439,15 @@ impl DocumentEditor {
                     )),
                 |menu, (id, label, icon)| {
                     let hint = match id {
-                        "h1" => (anynote_core::tr!("document_editor.section_heading"), "#"),
-                        "h2" => (
-                            anynote_core::tr!("document_editor.subsection_heading"),
-                            "##",
-                        ),
-                        "h3" => (
-                            anynote_core::tr!("document_editor.third_level_heading"),
-                            "###",
-                        ),
-                        "task" => (
-                            anynote_core::tr!("document_editor.interactive_checkbox"),
-                            "[]",
-                        ),
-                        "code" => (
-                            anynote_core::tr!("document_editor.syntax_highlighted_code"),
-                            "```",
-                        ),
-                        "quote" => (anynote_core::tr!("document_editor.quoted_paragraph"), ">"),
-                        "bullet" => (anynote_core::tr!("document_editor.bulleted_item"), "-"),
-                        "ordered" => (anynote_core::tr!("document_editor.numbered_item"), "1."),
-                        _ => ("", ""),
+                        "h1" => "#",
+                        "h2" => "##",
+                        "h3" => "###",
+                        "task" => "[]",
+                        "code" => "```",
+                        "quote" => ">",
+                        "bullet" => "-",
+                        "ordered" => "1.",
+                        _ => "",
                     };
                     menu.menu_element(Box::new(RunCommand::new(id)), move |_, cx| {
                         div()
@@ -457,27 +457,12 @@ impl DocumentEditor {
                             .gap_3()
                             .py_1()
                             .child(Icon::new(icon).small().text_color(cx.theme().primary))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_1()
-                                    .text_xs()
-                                    .child(label)
-                                    .when(!hint.0.is_empty(), |view| {
-                                        view.child(
-                                            div()
-                                                .text_color(cx.theme().muted_foreground)
-                                                .child(hint.0),
-                                        )
-                                    }),
-                            )
+                            .child(div().flex_1().text_xs().child(label))
                             .child(
                                 div()
                                     .text_xs()
                                     .text_color(cx.theme().muted_foreground)
-                                    .child(hint.1),
+                                    .child(hint),
                             )
                     })
                 },
@@ -905,6 +890,9 @@ impl DocumentEditor {
         if let Some(board) = self.render_board_block(first, key, window, cx) {
             return board;
         }
+        if let Some(group) = self.render_image_group(first, window, cx) {
+            return group;
+        }
         if let Some(image) = self.render_image_block(first, window, cx) {
             return image;
         }
@@ -1299,6 +1287,17 @@ impl Render for DocumentEditor {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .on_action(cx.listener(Self::run))
+            .on_action(cx.listener(|this, _: &GroupImagesAsGrid, window, cx| {
+                let selected = this
+                    .images
+                    .selected_blocks
+                    .iter()
+                    .copied()
+                    .collect::<Vec<_>>();
+                if selected.len() >= 2 {
+                    this.group_images(&selected, window, cx);
+                }
+            }))
             .child(self.render_save_recovery(cx))
             .child(self.render_image_status(cx))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {

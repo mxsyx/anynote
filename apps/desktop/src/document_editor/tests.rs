@@ -739,6 +739,35 @@ fn empty_tasks_compose_cancel_and_commit_without_serializing_a_placeholder() {
 }
 
 #[core::prelude::v1::test]
+fn backspace_after_whiteboard_removes_the_block_and_undo_restores_it() {
+    let board = anynote_core::board::empty(uuid::Uuid::new_v4());
+    for before in ["", "before\n\n"] {
+        for after in ["", "after"] {
+            let original = format!("{before}{board}\n\n{after}");
+            let mut state = DocumentSession::new(original.clone());
+            let board_ix = state
+                .projection
+                .leaves
+                .iter()
+                .position(|leaf| leaf.kind == NodeKind::Atom)
+                .unwrap();
+            let at = state.projection.leaves[board_ix + 1].logical.start;
+            state.select(at, at).unwrap();
+            state.delete(true).unwrap();
+            assert!(!state.editor.document().source().contains("core.whiteboard"));
+            assert_eq!(
+                state.projection.text,
+                format!("{}{after}", if before.is_empty() { "" } else { "before\n" })
+            );
+            state.command("undo").unwrap();
+            assert_eq!(state.editor.document().source(), original);
+            state.command("redo").unwrap();
+            assert!(!state.editor.document().source().contains("core.whiteboard"));
+        }
+    }
+}
+
+#[core::prelude::v1::test]
 fn atom_before_after_delete_and_rich_copy_preserve_source() {
     let original =
         "**strong**\n\n:::anynote{type=\"future.node\" version=\"9\"}\n{\"unknown\":true}\n:::";
@@ -960,6 +989,64 @@ mod ui {
             .unwrap()
         })
     }
+    #[gpui_kit::test]
+    fn whiteboard_click_selects_and_backspace_below_deletes(cx: &mut TestAppContext) {
+        let board = anynote_core::board::empty(uuid::Uuid::new_v4());
+        let source = format!("{board}\n\n");
+        let (handle, editor) = open(cx, &source);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let key = editor.read(cx).keys[0];
+            let target = ("whiteboard-block", key);
+            assert!(window.find(target).bounds().size.height > px(0.));
+            assert!(window.try_find(("edit-board", key)).is_none());
+            window.click(target, cx);
+            assert_eq!(window.find(target).selected(), Some(true));
+            assert_eq!(editor.read(cx).selection(), 0..'\u{fffc}'.len_utf8());
+            assert!(editor.read(cx).board.is_none());
+            assert!(editor.read(cx).focus.is_focused(window));
+            window.press("backspace", cx);
+            assert!(!editor.read(cx).source().contains("core.whiteboard"));
+            window.press(primary("cmd-z"), cx);
+            assert_eq!(editor.read(cx).source(), source);
+            window.click(("whiteboard-block", editor.read(cx).keys[0]), cx);
+            window.press("right", cx);
+            window.press("right", cx);
+            assert_eq!(editor.read(cx).selection(), 4..4);
+            window.press("backspace", cx);
+            assert!(!editor.read(cx).source().contains("core.whiteboard"));
+            assert!(editor.read(cx).error.is_none());
+            window.press(primary("cmd-z"), cx);
+            assert_eq!(editor.read(cx).source(), source);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn whiteboard_double_click_and_enter_open_editing(cx: &mut TestAppContext) {
+        for keyboard in [false, true] {
+            let source = anynote_core::board::empty(uuid::Uuid::new_v4());
+            let (handle, editor) = open(cx, &source);
+            cx.update_window(handle, |_, window, cx| {
+                editor.update(cx, |view, cx| {
+                    view.switch_document(snapshot(&source), window, cx)
+                });
+                window.render_frame(cx);
+                let target = ("whiteboard-block", editor.read(cx).keys[0]);
+                window.click(target, cx);
+                assert!(editor.read(cx).board.is_none());
+                if keyboard {
+                    window.press("enter", cx);
+                } else {
+                    window.double_click(target, cx);
+                }
+                assert!(editor.read(cx).board.is_some());
+                assert_eq!(editor.read(cx).source(), source);
+            })
+            .unwrap();
+        }
+    }
+
     #[gpui_kit::test]
     fn keyboard_navigation_word_delete_and_find_repeat(cx: &mut TestAppContext) {
         let (handle, editor) = open(cx, "alpha 中文 beta alpha");
@@ -1766,23 +1853,27 @@ mod ui {
     }
     #[gpui_kit::test]
     fn narrow_toolbar_scroll_reaches_trailing_commands(cx: &mut TestAppContext) {
-        let (handle, _) = open(cx, "alpha");
+        let (handle, editor) = open(cx, "alpha");
         cx.simulate_window_resize(handle, size(px(480.), px(600.)));
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             let viewport = window.find("document-toolbar-scroll").bounds();
-            let before = window.find("insert-content").bounds();
+            assert!(window.try_find("insert-content").is_none());
+            let before = window.find("find-text").bounds();
             assert!(before.right() > viewport.right());
             window.scroll(
                 "document-toolbar-scroll",
                 ScrollDelta::Pixels(point(px(-2000.), px(0.))),
                 cx,
             );
-            let after = window.find("insert-content").bounds();
+            let after = window.find("find-text").bounds();
             assert!(after.left() >= viewport.left() && after.right() <= viewport.right());
             assert!(after.left() < before.left());
-            window.click("insert-content", cx);
+            window.click("find-text", cx);
+            assert!(editor.read(cx).is_search_visible());
+            assert_eq!(window.find("find-query").focused(), Some(true));
             window.press("escape", cx);
+            assert!(!editor.read(cx).is_search_visible());
             assert_eq!(window.find("document-content").focused(), Some(true));
         })
         .unwrap();

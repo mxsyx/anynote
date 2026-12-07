@@ -4,7 +4,6 @@ import type { Root, Nodes } from "mdast";
 
 const parser = unified().use(remarkParse);
 
-/** Internal citation IDs are not URLs. Preserve code examples and disclose unresolved sources. */
 export function markdownCodeRanges(body: string): [number, number][] {
   const root = parser.parse(body) as Root,
     protectedRanges: [number, number][] = [],
@@ -22,17 +21,20 @@ export function markdownCodeRanges(body: string): [number, number][] {
   return protectedRanges;
 }
 
+/** Internal citation IDs are not URLs; keep literal code examples intact. */
 export function readableCitations(body: string): string {
   const protectedRanges = markdownCodeRanges(body);
   let range = 0;
   return body.replace(
-    /<Cite\s+refs=\{\s*\[[^\]\r\n]*\]\s*\}\s*\/>|\uE200cite\uE202[^\uE201\r\n]+\uE201/g,
+    /<Cite\s+refs=\{\s*\[[^\]\r\n]*\]\s*\}\s*\/>|\uE200cite\uE202[^\uE201\r\n]+\uE201|\uE200genui\uE202\s*\{\s*"citation"\s*:[^\uE200\uE201]*\uE201/g,
     (match: string, offset: number) => {
       while (protectedRanges[range]?.[1] <= offset) range++;
       const protectedRange = protectedRanges[range];
       return protectedRange && protectedRange[0] < offset + match.length
         ? match
-        : "（引用来源见原对话）";
+        : match.startsWith("\uE200genui\uE202")
+          ? ""
+          : "（引用来源见原对话）";
     },
   );
 }

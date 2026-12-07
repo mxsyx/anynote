@@ -1,4 +1,11 @@
 {
+  "management.capture.sync_required": "Sync the notebook in Cloud sync first. Each pairing code can only be used once.",
+  "management.capture.open": "Capture devices…",
+  "management.capture.generate_code": "Generate pairing code",
+  "management.capture.copy_code": "Copy pairing code",
+  "management.capture.refresh": "Refresh devices",
+  "management.capture.choose_notebook": "Choose a notebook",
+  "management.capture.load_failed": "Could not load notebooks. Refresh and try again.",
   "management.sync_now": "Sync now",
   "management.sync_completed": "Sync complete",
   "management.syncing": "Syncing",
@@ -856,8 +863,8 @@
   "workspace.zoom_in_interface": "Zoom in interface",
   "workspace.zoom_out_interface": "Zoom out interface",
   "document_editor.math.edit": "Edit formula…",
-  "document_editor.math.inline": "Inline formula…",
-  "document_editor.math.block": "Math block…",
+  "document_editor.math.inline": "Inline formula",
+  "document_editor.math.block": "Math block",
   "document_editor.math.invalid": "Cannot render this formula. Check the LaTeX syntax or simplify the formula.",
   "document_editor.math.single_line": "Inline formulas must fit on one line.",
   "document_editor.math.changed": "The document changed. Close this dialog and try again.",
@@ -873,5 +880,13 @@
   "management.sync.empty": "No sync records",
   "management.sync.progress": "Sync progress",
   "management.sync.details": "Details",
-  "management.code": "Pairing code"
+  "management.code": "Pairing code",
+  "document_editor.image_group.group": "Group",
+  "document_editor.image_group.grid": "Grid layout",
+  "document_editor.image_group.rows": "Rows",
+  "document_editor.image_group.columns": "Columns",
+  "document_editor.image_group.apply": "Apply",
+  "document_editor.image_group.invalid": "Could not group images. Select them again.",
+  "document_editor.image_group.capacity": "Use 1–32 rows and columns, with enough cells for all images.",
+  "document_editor.image_group.split": "Split"
 }
