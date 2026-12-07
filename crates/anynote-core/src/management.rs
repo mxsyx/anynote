@@ -309,7 +309,7 @@ impl JobDetails {
             connection_save: matches!(operation, Operation::SaveConnection { .. }),
             title: operation.title().into(),
             operation: operation.durable().then(|| operation.clone()),
-            report: Report::new(tr!("management.waiting_for_service")),
+            report: Report::default(),
             cancel_requested: false,
         }
     }

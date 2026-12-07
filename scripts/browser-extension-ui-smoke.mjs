@@ -41,11 +41,12 @@ try {
   const page = await browser.newPage();
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  const states = ["queued", "applied", "synced", "needs-target"];
-  const noteBody = "# 云端笔记\n\n用于侧栏交互验收。";
-  const bodyHash = createHash("sha256").update(noteBody).digest("hex");
   const uploaded = new Map();
   let plan, releaseCommit;
+  let emptyLibrary = true;
+  let treeRequests = 0;
+  let planCount = 0;
+  let failTree = false;
   const commitGate = new Promise((resolve) => {
     releaseCommit = resolve;
   });
@@ -61,7 +62,8 @@ try {
         schemaVersions: [5],
         capabilities: ["browse-sync-v1", "capture-v1"],
       });
-    if (path === "/v1/library/notebooks")
+    if (path === "/v1/library/notebooks") {
+      if (emptyLibrary) return send([]);
       return send([
         {
           notebookId: "book",
@@ -77,7 +79,10 @@ try {
           generationId: "other-generation",
         },
       ]);
+    }
     if (path.endsWith("/tree")) {
+      treeRequests++;
+      if (failTree) return route.fulfill({ status: 503, json: {} });
       const parent = url.searchParams.get("parentId");
       return send({
         nodes:
@@ -89,18 +94,9 @@ try {
         next: null,
       });
     }
-    if (path.endsWith("/notes/note"))
-      return send({ title: "所有权与生命周期", body: noteBody, resources: [] });
-    if (path === "/v1/captures")
-      return send(
-        states.map((status, i) => ({
-          id: `entry-${i}`,
-          status,
-          createdAt: `2026-12-07T0${i}:45:00Z`,
-        })),
-      );
     if (path === "/v1/captures/plan") {
       plan = route.request().postDataJSON();
+      planCount++;
       return send({
         missing: [
           plan.manifest.body.sha256,
@@ -118,20 +114,6 @@ try {
     if (path.endsWith("/commit")) {
       await commitGate;
       return send({ ok: true });
-    }
-    if (path.includes("/objects/"))
-      return route.fulfill({ contentType: "text/plain", body: noteBody });
-    if (/\/v1\/captures\/entry-\d$/.test(path)) {
-      const index = Number(path.at(-1));
-      return send({
-        status: states[index],
-        targetVersion: 1,
-        manifest: {
-          title: "采集笔记",
-          body: { sha256: bodyHash, size: Buffer.byteLength(noteBody) },
-          assets: [],
-        },
-      });
     }
     throw Error(`Unexpected fixture request: ${path}`);
   });
@@ -165,64 +147,26 @@ try {
   await expect(page.locator("#cloud-library")).toBeVisible();
   await expect(page.locator("#cloud-code")).toHaveValue("");
   await expect(page.locator("#cloud-login")).toBeHidden();
-  await page.locator("summary", { hasText: "研究笔记" }).click();
-  await expect(page.locator("#settings-page")).toHaveAttribute(
-    "aria-busy",
-    "false",
-  );
-  await page.locator("summary", { hasText: "Rust" }).click();
-  await expect(page.locator("#cloud-select-target")).toBeEnabled();
-  await page.locator("#cloud-select-target").click();
-  await expect(page.locator("#cloud-target")).toHaveText("研究笔记 / Rust");
-  await page.locator("#cloud-notebook").selectOption("other-book");
-  await expect(page.locator("#settings-page")).toHaveAttribute(
-    "aria-busy",
-    "false",
-  );
-  await expect(page.locator("#cloud-target")).toHaveText("笔记本根目录");
-  await page.locator("#cloud-refresh").click();
-  await expect(page.locator("#settings-page")).toHaveAttribute(
-    "aria-busy",
-    "false",
-  );
-  await expect(page.locator("#cloud-notebook")).toHaveValue("other-book");
-  await page.locator("summary", { hasText: "研究笔记" }).click();
-  await expect(page.locator("#settings-page")).toHaveAttribute(
-    "aria-busy",
-    "false",
-  );
-  await page.locator("summary", { hasText: "Rust" }).click();
-  await page.locator("#cloud-select-target").click();
-  await page.screenshot({ path: join(output, "directory.png") });
-  await page.getByRole("button", { name: "所有权与生命周期" }).click();
-  await expect(page.locator("#cloud-note")).toContainText(noteBody);
-  await expect(page.locator("#cloud-detail")).toBeVisible();
-  await page.locator("#cloud-close-note").click();
-  await expect(page.locator("#cloud-detail")).toBeHidden();
-  await page.locator("#directory-tab").focus();
-  await page.keyboard.press("ArrowRight");
-  await expect(page.locator("#inbox-tab")).toBeFocused();
-  await expect(page.locator("#inbox-tab")).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  await expect(page.locator("#directory-panel")).toBeHidden();
-  await expect(page.locator(".inbox-entry")).toHaveCount(4);
-  await page.screenshot({ path: join(output, "inbox.png") });
-  await page.locator(".inbox-entry").filter({ hasText: "已同步" }).click();
+  await expect(page.getByRole("button", { name: "断开连接" })).toHaveText("");
+  await expect(page.locator("#cloud-disconnect svg")).toHaveCount(1);
   await expect(
-    page.getByRole("button", { name: "清理已同步的采集副本" }),
-  ).toBeVisible();
-  await page.locator("#cloud-close-note").click();
-  await page
-    .locator(".inbox-entry")
-    .filter({ hasText: "需要重新选择目录" })
-    .click();
-  await expect(
-    page.getByRole("button", { name: "改用当前选中的导入目录" }),
-  ).toBeVisible();
-  await page.locator("#directory-tab").click();
-  await expect(page.locator("#cloud-detail")).toBeHidden();
+    page.locator(
+      "#cloud-notebook, #cloud-tree, #cloud-inbox, #cloud-detail, [role=tablist]",
+    ),
+  ).toHaveCount(0);
+  await expect(page.locator("#cloud-empty")).toBeVisible();
+  await expect(page.locator("#cloud-library button")).toHaveCount(2);
+  await expect(page.locator("#status")).toBeHidden({ timeout: 6000 });
+  await page.screenshot({ path: join(output, "settings-empty.png") });
+  emptyLibrary = false;
+  await page.getByRole("button", { name: "刷新", exact: true }).click();
+  await expect(page.locator("#cloud-empty")).toBeHidden();
+  await expect(page.locator("#settings-page")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+  assert.equal(treeRequests, 0);
+  await page.screenshot({ path: join(output, "settings.png") });
   await page.locator("#close-settings").click();
   await worker.evaluate(async () => {
     await chrome.storage.session.set({
@@ -241,6 +185,52 @@ try {
     page.locator("#capture-target, #capture-status, #allow-missing"),
   ).toHaveCount(0);
   await page.locator("#cloud-upload").click();
+  await expect(page.locator("#import-dialog")).toBeVisible();
+  await expect(page.locator("#import-confirm")).toBeEnabled();
+  assert.equal(planCount, 0);
+  await page.locator("#import-cancel").click();
+  await expect(page.locator("#export")).toBeEnabled();
+  assert.equal(planCount, 0);
+  failTree = true;
+  await page.locator("#cloud-upload").click();
+  await expect(page.locator("#import-error")).toContainText("503");
+  await expect(page.locator("#import-confirm")).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#export")).toBeEnabled();
+  failTree = false;
+  await page.locator("#cloud-upload").click();
+  await expect(page.locator("#import-confirm")).toBeEnabled();
+  await page.locator("#import-notebook").selectOption("book");
+  await expect(page.locator("#import-confirm")).toBeEnabled();
+  await page
+    .locator("#import-tree summary")
+    .filter({ hasText: "研究笔记" })
+    .click();
+  await expect(page.locator("#import-target")).toHaveText("研究笔记");
+  await expect(page.locator("#import-fields")).toBeEnabled();
+  await page.locator("#import-notebook").selectOption("other-book");
+  await expect(page.locator("#import-target")).toHaveText("笔记本根目录");
+  await expect(page.locator("#import-confirm")).toBeEnabled();
+  await page
+    .locator("#import-tree summary")
+    .filter({ hasText: "研究笔记" })
+    .click();
+  await expect(page.locator("#import-fields")).toBeEnabled();
+  await page
+    .locator("#import-tree summary")
+    .filter({ hasText: "Rust" })
+    .click();
+  await expect(page.locator("#import-target")).toHaveText("研究笔记 / Rust");
+  await expect(page.locator("#import-fields")).toBeEnabled();
+  for (const width of [320, 360, 400, 480]) {
+    await page.setViewportSize({ width, height: 700 });
+    const bounds = await page.locator("#import-dialog").boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width);
+    await expect(page.locator("#import-confirm")).toBeInViewport();
+  }
+  await page.setViewportSize({ width: 400, height: 860 });
+  await page.screenshot({ path: join(output, "import-directory.png") });
+  await page.locator("#import-confirm").click();
   await expect(page.locator("#export")).toBeDisabled();
   await expect(page.locator("#body")).toBeDisabled();
   await expect.poll(() => plan?.target.parentId).toBe("rust");
@@ -254,6 +244,24 @@ try {
   );
   releaseCommit();
   await expect(page.locator("#status")).toContainText("已保存到云端采集箱");
+  await expect(page.locator("#export")).toBeEnabled();
+  const firstCaptureId = plan.manifest.captureId;
+  await page.locator("#copy").focus();
+  await page.locator("#cloud-upload").click();
+  await expect(page.locator("#import-confirm")).toBeEnabled();
+  await expect(page.locator("#import-target")).toHaveText("笔记本根目录");
+  assert.equal(planCount, 1);
+  await page
+    .locator("#import-tree summary")
+    .filter({ hasText: "研究笔记" })
+    .click();
+  await expect(page.locator("#import-fields")).toBeEnabled();
+  await page.locator("#import-root").click();
+  await expect(page.locator("#import-target")).toHaveText("笔记本根目录");
+  await page.locator("#import-confirm").click();
+  await expect.poll(() => planCount).toBe(2);
+  assert.equal(plan.target.parentId, null);
+  assert.notEqual(plan.manifest.captureId, firstCaptureId);
   await expect(page.locator("#export")).toBeEnabled();
   await page.locator("#title").fill("已编辑的标题");
   await page.locator("#body").fill("# 修改后的正文");
@@ -294,7 +302,7 @@ try {
   await page.screenshot({ path: join(output, "capture.png") });
   await page.locator("#open-settings").click();
   await expect(page.locator("#settings-page")).toBeVisible();
-  await page.locator("#cloud-logout").click();
+  await page.locator("#cloud-disconnect").click();
   await expect(page.locator("#cloud-login")).toBeVisible();
   await page.locator("#close-settings").click();
   await expect(page.locator("#capture-target")).toHaveCount(0);

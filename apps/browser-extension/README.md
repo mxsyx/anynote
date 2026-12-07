@@ -38,12 +38,10 @@ Use matching versions of the extension, desktop app, and [Cloudflare service](..
 1. Configure the desktop app's cloud sync connection.
 2. Click the cloud button in the desktop sidebar, then open **Backup and restore → Capture devices**. Generate and copy a one-time pairing code.
 3. Open the extension settings, enter the HTTPS Worker root URL and pairing code, and allow access to the service origin.
-4. Sync notebooks from the desktop app, refresh the cloud directory in the extension, and select a notebook and import destination.
-5. Return to the capture panel and choose **导入云端**. The capture enters the cloud inbox and is imported into the selected directory on the next desktop sync.
+4. Sync notebooks from the desktop app, click refresh in extension settings to update the available import notebooks.
+5. Return to the capture panel and choose **导入云端**. Select a notebook and directory for each import, then confirm. The capture enters the cloud inbox and is imported into the selected directory on the next desktop sync.
 
-Pairing lets the extension browse all synced notebooks and choose where to save captures; do not enter `APP_TOKEN` or Cloudflare management credentials in the pairing field. Authorization is stored for the current browser session. Signing out clears the local session; revoke the capture device in the desktop app to permanently revoke its access.
-
-Cloud browsing reads the current synchronized notes. Only synchronized capture copies can be cleaned up; their receipts remain, and cleanup does not delete the imported notes.
+Pairing lets the extension import captures into synced notebooks and choose a destination for each import; do not enter `APP_TOKEN` or Cloudflare management credentials in the pairing field. Authorization is stored for the current browser session. Disconnecting clears the local session; revoke the capture device in the desktop app to permanently revoke its access.
 
 ## Verification
 

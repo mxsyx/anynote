@@ -309,6 +309,9 @@ window.addEventListener("pagehide", () => {
 });
 cloudPanel({
   freeze,
+  onImported: () => {
+    delete current.frozen;
+  },
   status,
   openSettings: () => {
     location.hash = "settings";

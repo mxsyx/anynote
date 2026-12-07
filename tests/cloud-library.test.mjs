@@ -1,9 +1,54 @@
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import assert from "node:assert/strict";
 import { randomUUID, createHash } from "node:crypto";
 import worker from "../apps/cloudflare-sync/dist/src/index.js";
 import { D1, R2 } from "./helpers/cloud-adapters.mjs";
 import { libraryNoteSchema } from "../packages/protocol/dist/cloud-capture.js";
+
+test("device credentials last 365 days and the device list excludes expired credentials", async () => {
+  const now = 1800000000000;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  const env = { DB: new D1(), BUCKET: new R2(), APP_TOKEN: "test" };
+  const send = (path, method = "GET", body, token = "test") =>
+    worker.fetch(
+      new Request("https://sync.test" + path, {
+        method,
+        headers: { authorization: `Bearer ${token}` },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      }),
+      env,
+    );
+  try {
+    const pairing = await (await send("/v1/pairings", "POST", {})).json();
+    const device = await (
+      await send("/v1/pairings/redeem", "POST", { code: pairing.code }, "none")
+    ).json();
+    assert.equal(device.expiresAt, now + 365 * 86400000);
+    const list = async () => (await send("/v1/devices")).json();
+    assert.deepEqual(
+      (await list()).map((entry) => entry.id),
+      [device.deviceId],
+    );
+    clock.mockReturnValue(device.expiresAt - 1);
+    assert.equal((await list()).length, 1);
+    assert.equal(
+      (await send("/v1/library/notebooks", "GET", undefined, device.token))
+        .status,
+      200,
+    );
+    clock.mockReturnValue(device.expiresAt);
+    assert.deepEqual(await list(), []);
+    assert.equal(
+      (await send("/v1/library/notebooks", "GET", undefined, device.token))
+        .status,
+      401,
+    );
+    clock.mockReturnValue(device.expiresAt + 1);
+    assert.deepEqual(await list(), []);
+  } finally {
+    clock.mockRestore();
+  }
+});
 
 test("paired devices browse and capture across notebooks while retaining credential and ownership checks", async () => {
   const env = { DB: new D1(), BUCKET: new R2(), APP_TOKEN: "test" },

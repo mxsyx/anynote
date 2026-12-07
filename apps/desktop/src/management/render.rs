@@ -10,7 +10,6 @@ impl ManagementView {
     pub(super) fn action_button(
         &mut self,
         id: impl Into<gpui_kit::ElementId>,
-        label: impl Into<SharedString>,
         operation: Operation,
         cx: &mut Context<Self>,
     ) -> Button {
@@ -18,7 +17,6 @@ impl ManagementView {
         let focus = self.trigger(&format!("{id:?}"), cx);
         Button::new(id)
             .track_focus(&focus)
-            .label(label)
             .disabled(self.busy())
             .on_click(cx.listener(move |this, _, window, cx| {
                 focus.focus(window, cx);
@@ -37,6 +35,9 @@ impl ManagementView {
             return div();
         };
         let status = job.task().status();
+        if job.is_connection_save() && status == TaskStatus::Completed {
+            return div();
+        }
         let pairing = self.page == Page::Devices
             && self
                 .devices
@@ -61,7 +62,7 @@ impl ManagementView {
                     .items_center()
                     .gap_2()
                     .child(job.title().to_owned())
-                    .child(status_tag(status)),
+                    .children((!status.is_active()).then(|| status_tag(status))),
             );
         }
         if !listing_devices && (status.is_active() || job.report().progress().is_some()) {
@@ -83,7 +84,10 @@ impl ManagementView {
                     .loading(status.is_active() && value.is_none()),
             );
         }
-        if !pairing && (!backup || status != TaskStatus::Completed) {
+        if !pairing
+            && (!backup || status != TaskStatus::Completed)
+            && !job.report().summary().is_empty()
+        {
             view = view.child(
                 div()
                     .id("management-report-summary")
@@ -124,6 +128,38 @@ impl ManagementView {
                             .accessibility_label(anynote_core::tr!("management.capture.copy_code")),
                         ),
                 );
+            } else if listing_devices {
+                let mut row = div()
+                    .id(SharedString::from(format!("management-device-{label}")))
+                    .test_support()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_sm()
+                            .child(format!("{label}：{value}")),
+                    );
+                if let Some(action) = job.report().actions().iter().find(|action| {
+                    matches!(action.operation(), Operation::RevokeDevice { device, .. } if device == label)
+                }) {
+                    let identity = serde_json::to_string(action.operation()).unwrap_or_default();
+                    row = row.child(
+                        self.action_button(
+                            SharedString::from(format!("management-result-{identity}")),
+                            action.operation().clone(),
+                            cx,
+                        )
+                        .ghost()
+                        .small()
+                        .icon(gpui_kit::assets::IconName::Trash)
+                        .accessibility_label(action.label().to_owned())
+                        .tooltip(anynote_core::tr!("management.revoke_capture_device")),
+                    );
+                }
+                view = view.child(row);
             } else {
                 view = view.child(div().text_sm().child(format!("{label}：{value}")));
             }
@@ -156,21 +192,7 @@ impl ManagementView {
             );
         }
         let mut actions = div().flex().flex_wrap().gap_2();
-        if job.task().status().is_active() {
-            let id = job.task().id();
-            actions = actions.child(
-                Button::new("management-cancel-backup")
-                    .label(if job.cancel_requested() {
-                        anynote_core::tr!("management.cancelling")
-                    } else {
-                        anynote_core::tr!("shell.cancel")
-                    })
-                    .disabled(job.cancel_requested() || self.submitting)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        this.send(Command::CancelTask { task_id: id }, window, cx)
-                    })),
-            );
-        } else if job.can_retry() {
+        if job.can_retry() {
             let id = job.task().id();
             actions = actions.child(
                 Button::new("management-retry-backup")
@@ -185,23 +207,29 @@ impl ManagementView {
                     })),
             );
         }
-        for action in job
+        let report_actions: Vec<_> = job
             .report()
             .actions()
             .iter()
-            .skip(self.action_page * 8)
-            .take(8)
-        {
+            .filter(|action| {
+                !listing_devices || !matches!(action.operation(), Operation::RevokeDevice { .. })
+            })
+            .collect();
+        for action in report_actions.iter().skip(self.action_page * 8).take(8) {
             let identity = serde_json::to_string(action.operation()).unwrap_or_default();
-            actions = actions.child(self.action_button(
-                SharedString::from(format!("management-result-{identity}")),
-                action.label().to_owned(),
-                action.operation().clone(),
-                cx,
-            ));
+            actions = actions.child(
+                self.action_button(
+                    SharedString::from(format!("management-result-{identity}")),
+                    action.operation().clone(),
+                    cx,
+                )
+                .label(action.label().to_owned()),
+            );
         }
-        view = view.child(actions);
-        if job.report().actions().len() > 8 {
+        if job.can_retry() || !report_actions.is_empty() {
+            view = view.child(actions);
+        }
+        if report_actions.len() > 8 {
             view = view.child(
                 div()
                     .flex()
@@ -218,7 +246,7 @@ impl ManagementView {
                     .child(
                         Button::new("management-actions-next")
                             .label(anynote_core::tr!("management.next_actions_page"))
-                            .disabled((self.action_page + 1) * 8 >= job.report().actions().len())
+                            .disabled((self.action_page + 1) * 8 >= report_actions.len())
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.action_page += 1;
                                 cx.notify();

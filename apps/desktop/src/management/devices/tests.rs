@@ -134,9 +134,10 @@ fn capture_controls_guard_busy_state_and_revoke_requires_confirmation(cx: &mut T
         });
         window.render_frame(cx);
         window.click("management-refresh-devices", cx);
+        let device = Uuid::new_v4().to_string();
         let revoke = Operation::RevokeDevice {
             connection: view.read(cx).devices.as_ref().unwrap().connection.clone(),
-            device: Uuid::new_v4().to_string(),
+            device: device.clone(),
         };
         let button = format!(
             "management-result-{}",
@@ -153,7 +154,11 @@ fn capture_controls_guard_busy_state_and_revoke_requires_confirmation(cx: &mut T
                     connection: view.devices.as_ref().unwrap().connection.clone(),
                 },
             );
-            job.progress(Report::new("1 台采集设备").action("撤销", revoke));
+            job.progress(
+                Report::new("1 台采集设备")
+                    .line(&device, "到期 2000000000000")
+                    .action("撤销", revoke),
+            );
             view.jobs = vec![job];
             view.error.clear();
             cx.notify();
@@ -163,6 +168,17 @@ fn capture_controls_guard_busy_state_and_revoke_requires_confirmation(cx: &mut T
         assert_eq!(
             window.find("management-report-summary").label(),
             Some("1 台采集设备")
+        );
+        let row = window
+            .find(SharedString::from(format!("management-device-{device}")))
+            .bounds();
+        let button_bounds = window.find(SharedString::from(button.clone())).bounds();
+        assert_eq!(button_bounds.center().y, row.center().y);
+        assert_eq!(button_bounds.right(), row.right());
+        assert!(button_bounds.size.width <= button_bounds.size.height);
+        assert_eq!(
+            window.find(SharedString::from(button.clone())).label(),
+            Some("撤销")
         );
         window.click(SharedString::from(button.clone()), cx);
         window.render_frame(cx);

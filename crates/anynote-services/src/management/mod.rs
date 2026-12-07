@@ -243,7 +243,11 @@ fn error_message(e: &CloudError) -> &'static str {
 }
 
 pub fn sync_time(timestamp: u64) -> String {
+    format_time(timestamp, "%Y-%m-%d %H:%M:%S UTC")
+}
+
+fn format_time(timestamp: u64, format: &str) -> String {
     chrono::DateTime::from_timestamp_millis(timestamp as i64)
-        .map(|date| date.format("%Y-%m-%d %H:%M:%S UTC").to_string())
+        .map(|date| date.format(format).to_string())
         .unwrap_or_default()
 }

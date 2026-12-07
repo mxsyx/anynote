@@ -77,17 +77,17 @@ impl Manager<'_> {
                     devices.len()
                 ));
                 for d in devices {
+                    let expires_at = format_time(d.expires_at, "%Y-%m-%d %H:%M:%S");
                     r = r.line(
                         &d.id,
-                        anynote_core::tr!(
-                            "management.capture.device_expires",
-                            if d.revoked == 0 {
-                                anynote_core::tr!("management.available")
-                            } else {
-                                anynote_core::tr!("management.revoked")
-                            },
-                            d.expires_at
-                        ),
+                        if d.revoked == 0 {
+                            anynote_core::tr!("management.capture.device_expires", expires_at)
+                        } else {
+                            anynote_core::tr!(
+                                "management.capture.revoked_device_expires",
+                                expires_at
+                            )
+                        },
                     );
                     if d.revoked == 0 {
                         r = r.action(

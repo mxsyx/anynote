@@ -85,7 +85,7 @@ export async function captureRoutes(
       const hash = await tokenHash(code),
         token = secret(),
         id = crypto.randomUUID(),
-        expires = Date.now() + 30 * 86400000;
+        expires = Date.now() + 365 * 86400000;
       const row = await env.DB.prepare(
         "SELECT * FROM capture_pairings WHERE code_hash=? AND expires_at>?",
       )
@@ -150,8 +150,10 @@ export async function captureRoutes(
       return response(
         (
           await env.DB.prepare(
-            "SELECT id,expires_at AS expiresAt,revoked FROM capture_devices ORDER BY expires_at DESC LIMIT 100",
-          ).all()
+            "SELECT id,expires_at AS expiresAt,revoked FROM capture_devices WHERE expires_at>? ORDER BY expires_at DESC LIMIT 100",
+          )
+            .bind(Date.now())
+            .all()
         ).results,
       );
     }

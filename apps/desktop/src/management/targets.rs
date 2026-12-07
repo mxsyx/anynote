@@ -333,12 +333,14 @@ impl ManagementView {
                 .filter(|action| matches!(action.operation(), Operation::LocalContents { .. }))
                 .enumerate()
             {
-                actions = actions.child(self.action_button(
-                    SharedString::from(format!("management-version-action-{index}")),
-                    action.label().to_owned(),
-                    action.operation().clone(),
-                    cx,
-                ));
+                actions = actions.child(
+                    self.action_button(
+                        SharedString::from(format!("management-version-action-{index}")),
+                        action.operation().clone(),
+                        cx,
+                    )
+                    .label(action.label().to_owned()),
+                );
             }
             view = view.child(actions);
         }

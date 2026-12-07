@@ -152,70 +152,48 @@
                 <h2>Cloudflare 笔记</h2>
                 <span class="badge saved">已连接</span>
               </div>
-              <button id="cloud-logout" class="ghost">退出登录</button>
+              <div class="connection-actions">
+                <button
+                  id="cloud-refresh"
+                  class="icon-button ghost"
+                  data-icon="refresh"
+                  title="刷新"
+                  aria-label="刷新"
+                ></button>
+                <button
+                  id="cloud-disconnect"
+                  class="icon-button ghost"
+                  data-icon="disconnect"
+                  title="断开连接"
+                  aria-label="断开连接"
+                ></button>
+              </div>
             </div>
-            <div class="section-heading notebook-selector">
-              <label for="cloud-notebook">笔记本</label>
-              <select id="cloud-notebook"></select>
-              <button
-                id="cloud-refresh"
-                class="icon-button ghost"
-                data-icon="refresh"
-                title="刷新目录"
-                aria-label="刷新目录"
-              ></button>
-            </div>
           </section>
-          <div class="tabs" role="tablist" aria-label="云端内容">
-            <button
-              id="directory-tab"
-              role="tab"
-              aria-selected="true"
-              aria-controls="directory-panel"
-            >
-              目录</button
-            ><button
-              id="inbox-tab"
-              role="tab"
-              aria-selected="false"
-              aria-controls="inbox-panel"
-              tabindex="-1"
-            >
-              采集箱
-            </button>
-          </div>
-          <section
-            id="directory-panel"
-            role="tabpanel"
-            aria-labelledby="directory-tab"
-          >
-            <div class="target-bar">
-              <p>
-                当前导入目录：<strong id="cloud-target">笔记本根目录</strong>
-              </p>
-              <button id="cloud-root">根目录</button>
-            </div>
-            <ul id="cloud-tree" class="cloud-tree"></ul>
-            <button id="cloud-select-target" class="primary">
-              选为导入目录
-            </button>
-          </section>
-          <section
-            id="inbox-panel"
-            role="tabpanel"
-            aria-labelledby="inbox-tab"
-            hidden
-          >
-            <div id="cloud-inbox" class="inbox-list"></div>
-          </section>
-          <section id="cloud-detail" class="note-detail" hidden>
-            <button id="cloud-close-note" class="ghost" data-icon="back">
-              返回列表
-            </button>
-            <article id="cloud-note"></article>
-          </section>
+          <p id="cloud-empty" class="list-empty" hidden>
+            云端暂无笔记本，请在桌面端同步后刷新。
+          </p>
         </fieldset>
       </main>
+      <dialog id="import-dialog" aria-labelledby="import-heading">
+        <h2 id="import-heading">选择导入目录</h2>
+        <fieldset id="import-fields">
+          <div class="field">
+            <label for="import-notebook">笔记本</label>
+            <select id="import-notebook" autofocus></select>
+          </div>
+          <div class="target-bar">
+            <p id="import-target">笔记本根目录</p>
+            <button id="import-root">根目录</button>
+          </div>
+          <ul id="import-tree" class="cloud-tree"></ul>
+          <p id="import-error" class="field-error" role="alert" hidden></p>
+          <div class="import-actions">
+            <button id="import-cancel">取消</button>
+            <button id="import-confirm" class="primary">导入</button>
+          </div>
+        </fieldset>
+      </dialog>
       <p
         id="status"
         class="notification"

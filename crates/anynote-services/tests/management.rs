@@ -202,6 +202,15 @@ fn cloud_adapter_rechecks_device_permissions() {
         false,
     );
     assert_eq!(o.status(), TaskStatus::Completed);
+    assert_eq!(
+        o.report().lines()[0].1,
+        anynote_core::tr!("management.capture.device_expires", "2033-05-18 03:33:20")
+    );
+    assert!(
+        !o.report().lines()[0]
+            .1
+            .contains(anynote_core::tr!("management.available"))
+    );
     let revoke = o.report().actions()[0].operation().clone();
     let rejected = f.run(revoke.clone(), false);
     assert_eq!(rejected.status(), TaskStatus::Failed);
