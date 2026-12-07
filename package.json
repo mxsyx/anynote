@@ -36,7 +36,8 @@
     "typecheck": "tsc --noEmit",
     "workspace:check": "python3 scripts/check-rust-workspace.py",
     "check": "pnpm run lint && pnpm run typecheck",
-    "cloud:deploy": "pnpm run build:worker && node scripts/cloud-deploy.mjs"
+    "cloud:deploy": "pnpm run build:worker && node scripts/cloud-deploy.mjs",
+    "cloud:deploy:acceptance": "pnpm run build:worker && node scripts/cloud-deploy.mjs --acceptance"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261003.1",

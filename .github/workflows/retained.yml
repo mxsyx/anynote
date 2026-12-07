@@ -1,4 +1,4 @@
-name: Browser and Rust builds
+name: Browser, Worker and Rust builds
 on:
   push:
     branches: [main]
@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        target: [browser]
+        target: [browser, worker]
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v6

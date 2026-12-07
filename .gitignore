@@ -15,6 +15,7 @@ apps/cloudflare-backup/.wrangler/
 apps/cloudflare-backup/.dev.vars*
 
 .cloudflare-acceptance/
+.cloudflare-production/
 
 .build/
 

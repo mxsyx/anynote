@@ -65,4 +65,18 @@ Known plugin features have been migrated to built-in functionality. The new desk
 
 Backup and restore have just two entry points: local and cloud. For local backups, select a directory; for cloud backups, enter a service URL and access token. Each manual backup includes all notebooks and their contents. Progress, cancellation, retries, and restoration are handled within the corresponding entry point. History lists complete backup sets. Restoring a set restores all its notebooks as new notebooks while preserving existing data. Local backup sets are stored independently. Cloud backups require a Worker that supports `backup-sets-v1`; incomplete sets cannot be restored as a whole.
 
-Cloudflare provides backup and restore, not two-way synchronization. The browser extension supports capturing web pages and conversations, as well as browsing cloud content. See the [Worker documentation](apps/cloudflare-backup/README.md) for deployment and service information.
+Cloudflare provides backup and restore, not two-way synchronization. The browser extension supports capturing web pages and conversations, as well as browsing cloud content.
+
+## Self-hosted Cloud Service
+
+Use your own Cloudflare account with R2 enabled. From the repository root, with Node.js ≥24 and the pnpm version specified in `package.json`, run:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec wrangler login
+pnpm run cloud:deploy
+```
+
+Resources default to `anynote`. Existing resources with the same name in your account are reused; missing resources are created. Use `pnpm run cloud:deploy --name my-anynote --location apac` to choose a name and creation location hint, or `--d1-location` and `--r2-location` for separate hints. Existing resources keep their locations.
+
+Enter the service URL and the `APP_TOKEN` from the `secrets.json` path printed by the command in Anynote's cloud backup settings. Keep a secure backup of `.cloudflare-production/`. Custom deployments store their state under `deployments/<name>/`; preserve that state and pass the same `--name` when upgrading. See the [self-hosting guide (Chinese)](apps/cloudflare-backup/README.md) for deployment, upgrades, maintenance, and the separate acceptance environment.

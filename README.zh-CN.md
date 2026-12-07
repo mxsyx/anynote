@@ -65,4 +65,18 @@ Notebook 使用 schema v5 SQLite 与不可变附件；当前正文、回收站�
 
 备份与恢复仅保留本地和云端两个入口：本地选择一个目录，云端填写一个服务地址和访问令牌；每次手动备份全部笔记本及其内容，进度、取消、重试和恢复均在对应入口中完成。历史按整次备份展示，恢复该次备份中的全部笔记本，创建新笔记本并保留现有数据。本地各批次独立保存；云端要求 Worker 支持 `backup-sets-v1`，不完整的批次不可整次恢复。
 
-Cloudflare 提供备份与恢复，不是双向同步；浏览器扩展用于网页/对话采集与云端浏览。部署和服务资料见 [Worker](apps/cloudflare-backup/README.md)。
+Cloudflare 提供备份与恢复，不是双向同步；浏览器扩展用于网页/对话采集与云端浏览。
+
+## 自托管云端服务
+
+准备自己的 Cloudflare 账号并开通 R2，在仓库根目录运行（Node.js ≥24，pnpm 版本见 `package.json`）：
+
+```sh
+pnpm install --frozen-lockfile
+pnpm exec wrangler login
+pnpm run cloud:deploy
+```
+
+默认资源名称为 `anynote`，同账号内的同名资源直接复用，不存在时创建。可运行 `pnpm run cloud:deploy --name my-anynote --location apac` 指定名称和新建区域，也可用 `--d1-location`、`--r2-location` 分别指定；已有资源保留原区域。
+
+部署完成后，将服务地址和终端提示的 `secrets.json` 中的 `APP_TOKEN` 填入 Anynote 的云端备份设置。请安全备份 `.cloudflare-production/`；自定义名称的部署状态保存在其 `deployments/<名称>/` 子目录，升级时保留状态并传入相同 `--name`。部署、升级、维护和独立验收环境的说明见 [自托管指南](apps/cloudflare-backup/README.md)。

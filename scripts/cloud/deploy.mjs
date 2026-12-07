@@ -9,9 +9,63 @@ import {
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
+import { parseArgs } from "node:util";
 import { redact } from "./config.mjs";
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 export const managedDirectory = resolve(repo, ".cloudflare-acceptance");
+export const productionDirectory = resolve(repo, ".cloudflare-production");
+const locations = ["wnam", "enam", "weur", "eeur", "apac", "oc"];
+const defaultName = (target) =>
+  target === "acceptance" ? "anynote-acceptance" : "anynote";
+
+export function parseDeploymentArgs(args) {
+  const { values } = parseArgs({
+    args: args.filter((arg) => arg !== "--"),
+    options: {
+      acceptance: { type: "boolean" },
+      name: { type: "string" },
+      location: { type: "string" },
+      "d1-location": { type: "string" },
+      "r2-location": { type: "string" },
+      help: { type: "boolean", short: "h" },
+    },
+    allowPositionals: false,
+  });
+  return {
+    target: values.acceptance ? "acceptance" : "production",
+    name: values.name,
+    d1Location: values["d1-location"] ?? values.location,
+    r2Location: values["r2-location"] ?? values.location,
+    help: values.help,
+  };
+}
+
+function validateDeploymentOptions({ target, name, d1Location, r2Location }) {
+  if (!["production", "acceptance"].includes(target))
+    throw Error("部署目标必须是 production 或 acceptance");
+  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(name))
+    throw Error(
+      "资源名称须为 3–63 位小写字母、数字或连字符，且不能以连字符开头或结尾。",
+    );
+  for (const [label, location] of [
+    ["D1", d1Location],
+    ["R2", r2Location],
+  ])
+    if (location !== undefined && !locations.includes(location))
+      throw Error(`${label} 区域须为 ${locations.join("、")}`);
+}
+
+export function deploymentDirectory(
+  { target = "production", name = defaultName(target) } = {},
+  base = target === "acceptance" ? managedDirectory : productionDirectory,
+) {
+  validateDeploymentOptions({ target, name });
+  const stateFile = resolve(base, "deployment.json");
+  if (existsSync(stateFile)) {
+    if (JSON.parse(readFileSync(stateFile, "utf8")).name === name) return base;
+  } else if (name === defaultName(target)) return base;
+  return resolve(base, "deployments", name);
+}
 export function privateJson(file, data) {
   writeFileSync(file, JSON.stringify(data, null, 2) + "\n", {
     mode: 0o600,
@@ -19,7 +73,9 @@ export function privateJson(file, data) {
   });
   chmodSync(file, 0o600);
 }
-export function managedCloudConfig(directory = managedDirectory) {
+export function managedCloudConfig(
+  directory = deploymentDirectory({ target: "acceptance" }),
+) {
   const stateFile = resolve(directory, "deployment.json"),
     secretsFile = resolve(directory, "secrets.json");
   if (!existsSync(stateFile) || !existsSync(secretsFile)) return null;
@@ -40,7 +96,7 @@ export function parseJsonOutput(output) {
 }
 export async function wrangler(
   args,
-  { directory = managedDirectory, secret = "" } = {},
+  { directory = managedDirectory, secret = "", accountId } = {},
 ) {
   const cli = resolve(repo, "node_modules/wrangler/bin/wrangler.js");
   return new Promise((done, reject) => {
@@ -48,6 +104,7 @@ export async function wrangler(
       cwd: directory,
       env: {
         ...process.env,
+        ...(accountId ? { CLOUDFLARE_ACCOUNT_ID: accountId } : {}),
         WRANGLER_SEND_METRICS: "false",
         WRANGLER_LOG_PATH: resolve(directory, "wrangler.log"),
         CI: "true",
@@ -80,10 +137,15 @@ export async function wrangler(
   });
 }
 export async function deployCloudflare({
-  directory = managedDirectory,
+  target = "production",
+  name = defaultName(target),
+  d1Location,
+  r2Location,
+  directory = deploymentDirectory({ target, name }),
   run = wrangler,
   onProgress = console.log,
 } = {}) {
+  validateDeploymentOptions({ target, name, d1Location, r2Location });
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const stateFile = resolve(directory, "deployment.json"),
     secretsFile = resolve(directory, "secrets.json"),
@@ -91,6 +153,23 @@ export async function deployCloudflare({
   let state = existsSync(stateFile)
     ? JSON.parse(readFileSync(stateFile, "utf8"))
     : null;
+  if (state && !existsSync(secretsFile))
+    throw Error("部署凭据缺失：请恢复 secrets.json，拒绝自动更换 APP_TOKEN。");
+  if (!state && existsSync(secretsFile))
+    throw Error(
+      "部署状态缺失：请恢复 deployment.json，拒绝将已有凭据绑定到未确认的资源。",
+    );
+  if (state) {
+    const savedTarget =
+      state.target ||
+      (state.name?.startsWith("anynote-backup-acceptance-")
+        ? "acceptance"
+        : null);
+    if (savedTarget !== target)
+      throw Error("部署目录与目标不匹配，请分别使用正式和验收部署目录。");
+    if (state.name !== name)
+      throw Error("部署目录已属于另一资源名称，请使用对应名称的部署目录。");
+  }
   const identity = parseJsonOutput(
     await run(["whoami", "--json"], { directory }),
   );
@@ -104,13 +183,16 @@ export async function deployCloudflare({
       "请选择有授权的 Cloudflare 账号：设置 CLOUDFLARE_ACCOUNT_ID 后重试；单账号无需填写。",
     );
   if (state && state.accountId !== accountId)
-    throw Error("已保存的验收部署属于另一账号，请使用另一部署目录。");
+    throw Error("已保存的部署属于另一账号，请切换回原 Cloudflare 账号。");
   state ||= {
     format: "anynote.cloudflare-deployment.v1",
     accountId,
-    name: "anynote-backup-acceptance-" + randomBytes(4).toString("hex"),
+    name,
     status: "creating",
   };
+  state.target = target;
+  state.d1Location = d1Location ?? state.d1Location;
+  state.r2Location = r2Location ?? state.r2Location;
   privateJson(stateFile, state);
   let secrets;
   if (existsSync(secretsFile))
@@ -121,7 +203,8 @@ export async function deployCloudflare({
   }
   if (!secrets.APP_TOKEN)
     throw Error("自动生成的 secrets.json 缺少 APP_TOKEN，拒绝部署。");
-  const execute = (args) => run(args, { directory, secret: secrets.APP_TOKEN });
+  const execute = (args) =>
+    run(args, { directory, secret: secrets.APP_TOKEN, accountId });
   try {
     // Write only our generated config; source/production settings are not mutated.
     const config = {
@@ -149,13 +232,20 @@ export async function deployCloudflare({
     );
     let db = databases.find((db) => db.name === state.name);
     if (!db) {
-      await execute(["d1", "create", state.name, "--config", configFile]);
+      await execute([
+        "d1",
+        "create",
+        state.name,
+        ...(state.d1Location ? ["--location", state.d1Location] : []),
+        "--config",
+        configFile,
+      ]);
       databases = parseJsonOutput(
         await execute(["d1", "list", "--json", "--config", configFile]),
       );
       db = databases.find((db) => db.name === state.name);
-    }
-    if (!db?.uuid) throw Error("未找到刚创建的 D1 数据库 UUID");
+    } else onProgress("复用 D1：" + state.name + "（保留原区域）");
+    if (!db?.uuid) throw Error("未找到同名 D1 数据库的 UUID");
     state.databaseId = db.uuid;
     privateJson(stateFile, state);
     onProgress("检查/创建 R2：" + state.name);
@@ -166,19 +256,20 @@ export async function deployCloudflare({
       "--config",
       configFile,
     ]);
-    if (
-      !buckets
-        .split(/\r?\n/)
-        .some((line) => line.trim().match(/^name:\s*(.*)$/)?.[1] === state.name)
-    )
+    const bucketExists = buckets
+      .split(/\r?\n/)
+      .some((line) => line.trim().match(/^name:\s*(.*)$/)?.[1] === state.name);
+    if (!bucketExists)
       await execute([
         "r2",
         "bucket",
         "create",
         state.name,
+        ...(state.r2Location ? ["--location", state.r2Location] : []),
         "--config",
         configFile,
       ]);
+    else onProgress("复用 R2：" + state.name + "（保留原区域）");
     state.bucketName = state.name;
     privateJson(stateFile, state);
     config.d1_databases = [
@@ -233,4 +324,39 @@ export async function deployCloudflare({
     privateJson(stateFile, state);
     throw Error(state.error);
   }
+}
+
+export async function verifyCloudflare({ endpoint, token }, request = fetch) {
+  const get = (path, authenticated) =>
+    request(new URL(path, endpoint), {
+      headers: authenticated ? { Authorization: `Bearer ${token}` } : {},
+      signal: AbortSignal.timeout(15000),
+      redirect: "error",
+    });
+  const unauthorized = await get("/v1/capabilities", false);
+  if (unauthorized.status !== 401)
+    throw Error(`Worker 鉴权检查失败：预期 401，收到 ${unauthorized.status}`);
+  const capabilities = await get("/v1/capabilities", true);
+  if (!capabilities.ok)
+    throw Error(`Worker 能力检查失败：HTTP ${capabilities.status}`);
+  const data = await capabilities.json();
+  for (const capability of [
+    "sqlite-assets-v1",
+    "transfer-resume-v1",
+    "backup-sets-v1",
+    "maintenance-recovery-v1",
+  ])
+    if (
+      !Array.isArray(data.capabilities) ||
+      !data.capabilities.includes(capability)
+    )
+      throw Error(`Worker 缺少能力：${capability}`);
+  const backups = await get("/v1/backups", true);
+  if (!backups.ok)
+    throw Error(`Worker 备份列表检查失败：HTTP ${backups.status}`);
+  const listing = await backups.json();
+  if (!Array.isArray(listing.backups) || !Array.isArray(listing.warnings))
+    throw Error("Worker 备份列表响应格式错误");
+  if (listing.warnings.length)
+    throw Error("Worker 备份列表存在异常，请在客户端检查已有备份。");
 }
