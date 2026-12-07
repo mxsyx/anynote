@@ -198,7 +198,7 @@ impl Projection {
                 && !document
                     .blocks()
                     .iter()
-                    .any(|b| b.span().start < caret && caret < b.span().end)
+                    .any(|b| b.span().start <= caret && caret < b.span().end)
             {
                 let row_ix = result
                     .rows

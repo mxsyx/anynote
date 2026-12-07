@@ -201,6 +201,7 @@
   "document_editor.clear_formatting": "清除格式",
   "document_editor.close_find_and_replace": "关闭查找替换",
   "document_editor.code_block": "代码块",
+  "document_editor.code_language": "代码语言",
   "document_editor.collapse_block": "收起折叠块",
   "document_editor.collapsible_block": "折叠块",
   "document_editor.complete_task": "完成任务",

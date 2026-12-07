@@ -4,9 +4,11 @@ use gpui_kit::component::FocusableExt;
 mod accessibility;
 mod boards;
 mod builtin;
+mod code;
 mod element;
 mod find_replace;
 mod formatting;
+mod grid_picker;
 mod image_groups;
 mod images;
 mod input;
@@ -117,6 +119,7 @@ pub struct DocumentEditor {
     dragging_selection: bool,
     drag_position: Option<Point<Pixels>>,
     slash: Option<Entity<PopupMenu>>,
+    slash_dismiss: Option<Subscription>,
     slash_first: Option<String>,
     slash_start: Option<usize>,
     search: Entity<InputState>,
@@ -187,6 +190,7 @@ impl DocumentEditor {
             dragging_selection: false,
             drag_position: None,
             slash: None,
+            slash_dismiss: None,
             slash_first: None,
             slash_start: None,
             search: cx.new(|cx| {
@@ -430,15 +434,31 @@ impl DocumentEditor {
         self.slash_first = matching.first().map(|(name, _, _)| (*name).into());
         self.slash_start = Some(leaf.logical.start + slash);
         let focus = self.focus.clone();
+        let table_menu = matching
+            .iter()
+            .any(|(id, _, _)| *id == "table")
+            .then(|| self.table_submenu(window, cx));
         self.slash = Some(PopupMenu::build(window, cx, move |menu, window, _| {
             matching.iter().copied().fold(
                 menu.action_context(focus.clone())
                     .min_w(window.rem_size() * 18.),
                 |menu, (id, label, icon)| {
+                    if id == "table" {
+                        return menu.item(
+                            gpui_kit::component::menu::PopupMenuItem::submenu(
+                                label,
+                                table_menu.as_ref().unwrap().clone(),
+                            )
+                            .icon(icon),
+                        );
+                    }
                     let hint = match id {
                         "h1" => "#",
                         "h2" => "##",
                         "h3" => "###",
+                        "h4" => "####",
+                        "h5" => "#####",
+                        "h6" => "######",
                         "task" => "[]",
                         "code" => "```",
                         "quote" => ">",
@@ -465,6 +485,13 @@ impl DocumentEditor {
                 },
             )
         }));
+        self.slash_dismiss = self.slash.as_ref().map(|menu| {
+            cx.subscribe_in(menu, window, |this, _, _: &DismissEvent, _, cx| {
+                this.slash = None;
+                this.slash_first = None;
+                cx.notify();
+            })
+        });
     }
 
     fn run(&mut self, action: &RunCommand, window: &mut Window, cx: &mut Context<Self>) {
@@ -694,6 +721,7 @@ impl DocumentEditor {
             },
             NodeKind::Code { language } if !composing => BlockNode::CodeBlock(
                 CodeBlock::from_code(leaf.text.clone(), language.clone())
+                    .language_label(false)
                     .with_leaf_key(self.keys[ix]),
             ),
             _ => BlockNode::Paragraph(paragraph),
@@ -871,6 +899,7 @@ impl DocumentEditor {
         let first = row.leaves.start;
         let leaf = self.state.projection.leaves[first].clone();
         let key = self.keys[first];
+        let task_group = self.state.task_group(first);
         if self.state.composing_leaf(first) && matches!(leaf.kind, NodeKind::Atom | NodeKind::Rule)
         {
             return div()
@@ -902,7 +931,7 @@ impl DocumentEditor {
                 window.viewport_size().width < window.rem_size() * 70.,
                 |view| view.px_6(),
             )
-            .when(leaf.task.is_some(), |view| view.py_1())
+            .when(task_group.is_some(), |view| view.py_1())
             .when(row.table.is_some(), |view| view.py_0())
             .w_full()
             .when(leaf.indent > 0, |div| {
@@ -974,9 +1003,10 @@ impl DocumentEditor {
                 .items_stretch()
                 .w_full()
                 .min_w(rems(12. * *columns as f32))
-                .when(row_ix + 1 < *row_count, |view| {
-                    view.border_b_1().border_color(cx.theme().border)
-                });
+                .border_x_1()
+                .border_b_1()
+                .border_color(cx.theme().border)
+                .when(*row_ix == 0, |view| view.border_t_1());
             for (column, leaf_ix) in row.leaves.enumerate() {
                 cells = cells.child(
                     div()
@@ -985,8 +1015,9 @@ impl DocumentEditor {
                         .min_w_0()
                         .px_3()
                         .py_3()
-                        .when(column == 0, |view| view.pl_0())
-                        .when(column + 1 == *columns, |view| view.pr_0())
+                        .when(column + 1 < *columns, |view| {
+                            view.border_r_1().border_color(cx.theme().border)
+                        })
                         .child(self.render_leaf(leaf_ix, window, cx)),
                 );
             }
@@ -1034,29 +1065,19 @@ impl DocumentEditor {
                                 .border_color(cx.theme().border)
                                 .rounded_t(cx.theme().radius)
                                 .bg(cx.theme().muted)
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(cx.theme().primary)
-                                        .child(match &leaf.kind {
-                                            NodeKind::Code { language } => language
-                                                .clone()
-                                                .filter(|s| !s.is_empty())
-                                                .unwrap_or_else(|| {
-                                                    anynote_core::tr!("document_editor.plain_text")
-                                                        .into()
-                                                }),
-                                            _ => String::new(),
-                                        }),
-                                )
+                                .child(self.code_language_menu(
+                                    key,
+                                    match &leaf.kind {
+                                        NodeKind::Code { language } => language.as_deref(),
+                                        _ => None,
+                                    },
+                                ))
                                 .child(
                                     icon_button(
                                         ("copy-code", key),
                                         IconName::Copy,
                                         anynote_core::tr!("document_editor.copy_code"),
                                     )
-                                    .label(anynote_core::tr!("document_editor.copy_code"))
                                     .disabled(self.is_composing())
                                     .on_click(cx.listener(
                                         move |this, _, window, cx| {
@@ -1111,19 +1132,10 @@ impl DocumentEditor {
                 ),
             );
         }
-        if leaf.task.is_some() {
-            let is_peer = |candidate: &projection::Leaf| {
-                candidate.task.is_some()
-                    && candidate.id.block == leaf.id.block
-                    && candidate.indent == leaf.indent
-            };
-            let first_in_group = first == 0 || !is_peer(&self.state.projection.leaves[first - 1]);
-            let last_in_group = self
-                .state
-                .projection
-                .leaves
-                .get(first + 1)
-                .is_none_or(|next| !is_peer(next));
+        if task_group.is_some() {
+            let is_peer = |ix| self.state.task_group(ix) == task_group;
+            let first_in_group = first == 0 || !is_peer(first - 1);
+            let last_in_group = !is_peer(first + 1);
             let mut card = div()
                 .id(("task-card", key))
                 .test_support()
@@ -1149,14 +1161,11 @@ impl DocumentEditor {
                         .rounded_b(cx.theme().radius_lg)
                 });
             if first_in_group {
-                let group = self.state.projection.leaves[first..]
-                    .iter()
-                    .take_while(|candidate| is_peer(candidate));
-                let (total, completed) = group.fold((0, 0), |(total, done), task| {
-                    (
-                        total + 1,
-                        done + usize::from(task.task.as_ref().is_some_and(|(_, checked)| *checked)),
-                    )
+                let group = (first..self.state.projection.leaves.len())
+                    .take_while(|ix| is_peer(*ix))
+                    .filter_map(|ix| self.state.projection.leaves[ix].task.as_ref());
+                let (total, completed) = group.fold((0, 0), |(total, done), (_, checked)| {
+                    (total + 1, done + usize::from(*checked))
                 });
                 card = card.child(
                     div()
@@ -1277,6 +1286,7 @@ impl Render for DocumentEditor {
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
             .on_action(cx.listener(Self::run))
+            .on_action(cx.listener(Self::set_code_language))
             .on_action(cx.listener(|this, _: &GroupImagesAsGrid, window, cx| {
                 let selected = this
                     .images

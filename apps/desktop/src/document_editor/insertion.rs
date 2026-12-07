@@ -1,3 +1,4 @@
+use super::grid_picker::GridPicker;
 use super::*;
 use gpui_kit::{
     base::{
@@ -9,11 +10,11 @@ use gpui_kit::{
 
 pub(super) fn install_actions(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("up", SelectUp, Some("InsertTable")),
-        KeyBinding::new("down", SelectDown, Some("InsertTable")),
-        KeyBinding::new("left", SelectLeft, Some("InsertTable")),
-        KeyBinding::new("right", SelectRight, Some("InsertTable")),
-        KeyBinding::new("enter", Confirm { secondary: false }, Some("InsertTable")),
+        KeyBinding::new("up", SelectUp, Some("GridPicker")),
+        KeyBinding::new("down", SelectDown, Some("GridPicker")),
+        KeyBinding::new("left", SelectLeft, Some("GridPicker")),
+        KeyBinding::new("right", SelectRight, Some("GridPicker")),
+        KeyBinding::new("enter", Confirm { secondary: false }, Some("GridPicker")),
     ]);
 }
 
@@ -23,11 +24,7 @@ pub(super) enum InsertionPopup {
 }
 
 pub(super) struct TablePicker {
-    focus: FocusHandle,
-    rows: usize,
-    columns: usize,
-    generation: u64,
-    range: std::ops::Range<usize>,
+    grid: Entity<GridPicker>,
 }
 
 impl DocumentEditor {
@@ -57,8 +54,8 @@ impl DocumentEditor {
             ),
             InsertionPopup::Table(picker) => (
                 "table-popup",
-                picker.focus.clone(),
-                self.render_table_picker(picker, cx),
+                picker.grid.focus_handle(cx),
+                picker.grid.clone().into_any_element(),
             ),
         };
         Some(
@@ -88,134 +85,55 @@ impl DocumentEditor {
         )
     }
 
+    fn table_picker(&self, cx: &mut Context<Self>) -> Entity<GridPicker> {
+        let generation = self.state.editor.document().generation();
+        let range = self
+            .slash_start
+            .map_or_else(|| self.state.range(), |start| start..self.state.head);
+        let owner = cx.weak_entity();
+        cx.new(|cx| {
+            GridPicker::new(
+                "table",
+                anynote_core::tr!("document_editor.table"),
+                (3, 3),
+                1,
+                move |rows, columns, window, cx| {
+                    let _ = owner.update(cx, |this, cx| {
+                        if this.is_composing()
+                            || this.state.editor.document().generation() != generation
+                        {
+                            return;
+                        }
+                        let result = this
+                            .state
+                            .select(range.start, range.end)
+                            .and_then(|_| this.state.insert_table(rows, columns));
+                        this.insertion_popup = None;
+                        this.changed(result, window, cx);
+                        this.focus.focus(window, cx);
+                    });
+                },
+                cx,
+            )
+        })
+    }
+
+    pub(super) fn table_submenu(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<PopupMenu> {
+        let picker = self.table_picker(cx);
+        PopupMenu::build(window, cx, move |menu, window, cx| {
+            GridPicker::menu(menu, picker, window, cx)
+        })
+    }
+
     pub(super) fn open_table_picker(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         if self.is_composing() {
             return;
         }
-        let range = self
-            .slash_start
-            .take()
-            .map_or_else(|| self.state.range(), |start| start..self.state.head);
-        self.show_insertion_popup(
-            InsertionPopup::Table(TablePicker {
-                focus: cx.focus_handle(),
-                rows: 3,
-                columns: 3,
-                generation: self.state.editor.document().generation(),
-                range,
-            }),
-            cx,
-        );
-    }
-
-    fn insert_selected_table(
-        &mut self,
-        rows: usize,
-        columns: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(InsertionPopup::Table(picker)) = &self.insertion_popup else {
-            return;
-        };
-        if self.state.editor.document().generation() != picker.generation {
-            self.close_insertion_popup(window, cx);
-            return;
-        }
-        let range = picker.range.clone();
-        let result = self
-            .state
-            .select(range.start, range.end)
-            .and_then(|_| self.state.insert_table(rows, columns));
-        self.insertion_popup = None;
-        self.changed(result, window, cx);
-        self.focus.focus(window, cx);
-    }
-
-    fn move_table_selection(&mut self, rows: isize, columns: isize, cx: &mut Context<Self>) {
-        if let Some(InsertionPopup::Table(picker)) = &mut self.insertion_popup {
-            picker.rows = picker.rows.saturating_add_signed(rows).clamp(1, 10);
-            picker.columns = picker.columns.saturating_add_signed(columns).clamp(1, 10);
-            cx.notify();
-        }
-        cx.stop_propagation();
-    }
-
-    fn render_table_picker(&self, picker: &TablePicker, cx: &mut Context<Self>) -> AnyElement {
-        let (rows, columns) = (picker.rows, picker.columns);
-        div()
-            .id("table-picker")
-            .role(Role::Group)
-            .aria_label(format!(
-                "{} {columns} × {rows}",
-                anynote_core::tr!("document_editor.table")
-            ))
-            .test_support()
-            .track_focus(&picker.focus)
-            .flex()
-            .flex_col()
-            .gap_0p5()
-            .key_context("InsertTable")
-            .on_action(
-                cx.listener(|this, _: &SelectUp, _, cx| this.move_table_selection(-1, 0, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &SelectDown, _, cx| this.move_table_selection(1, 0, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &SelectLeft, _, cx| this.move_table_selection(0, -1, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &SelectRight, _, cx| this.move_table_selection(0, 1, cx)),
-            )
-            .on_action(cx.listener(|this, _: &Confirm, window, cx| {
-                if let Some(InsertionPopup::Table(picker)) = &this.insertion_popup {
-                    this.insert_selected_table(picker.rows, picker.columns, window, cx);
-                }
-                cx.stop_propagation();
-            }))
-            .child(
-                div()
-                    .id("table-dimensions")
-                    .test_support()
-                    .text_sm()
-                    .text_center()
-                    .mb_2()
-                    .child(format!("{columns} × {rows}")),
-            )
-            .children((1..=10).map(|row| {
-                div().flex().gap_0p5().children((1..=10).map(|column| {
-                    div()
-                        .id(SharedString::from(format!("table-hover-{row}-{column}")))
-                        .on_hover(cx.listener(move |this, hovered, _, cx| {
-                            if *hovered
-                                && let Some(InsertionPopup::Table(picker)) =
-                                    &mut this.insertion_popup
-                            {
-                                picker.rows = row;
-                                picker.columns = column;
-                                cx.notify();
-                            }
-                        }))
-                        .child(
-                            Button::new(SharedString::from(format!("table-cell-{row}-{column}")))
-                                .small()
-                                .size_5()
-                                .p_0()
-                                .rounded_none()
-                                .ghost()
-                                .bg(if row <= rows && column <= columns {
-                                    cx.theme().primary
-                                } else {
-                                    cx.theme().muted
-                                })
-                                .accessibility_label(format!("{column} × {row}"))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.insert_selected_table(row, column, window, cx)
-                                })),
-                        )
-                }))
-            }))
-            .into_any_element()
+        let grid = self.table_picker(cx);
+        self.show_insertion_popup(InsertionPopup::Table(TablePicker { grid }), cx);
     }
 }

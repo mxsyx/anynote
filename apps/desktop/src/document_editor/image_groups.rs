@@ -1,3 +1,4 @@
+use super::grid_picker::GridPicker;
 use super::*;
 use anynote_editor::{
     image_group::{self, ImageGroupLayout},
@@ -9,9 +10,6 @@ use uuid::Uuid;
 
 pub(super) struct ImageGridEditor {
     block: BlockId,
-    rows: Entity<InputState>,
-    columns: Entity<InputState>,
-    error: Option<SharedString>,
 }
 
 #[derive(IntoElement)]
@@ -134,7 +132,7 @@ impl DocumentEditor {
     pub(super) fn image_group_menu(
         menu: PopupMenu,
         owner: WeakEntity<Self>,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<PopupMenu>,
     ) -> PopupMenu {
         let selected = owner
@@ -149,16 +147,79 @@ impl DocumentEditor {
         if selected.len() < 2 {
             return menu;
         }
-        menu.item(
-            PopupMenuItem::new(anynote_core::tr!("document_editor.image_group.group")).on_click(
-                move |_, window, cx| {
-                    let _ = owner.update(cx, |this, cx| {
-                        this.group_images(&selected, window, cx);
-                    });
-                },
-            ),
+        menu.submenu(
+            anynote_core::tr!("document_editor.image_group.group"),
+            window,
+            cx,
+            move |menu, window, cx| {
+                Self::image_grid_menu(menu, owner.clone(), selected.clone(), None, window, cx)
+            },
         )
         .separator()
+    }
+
+    fn image_grid_menu(
+        menu: PopupMenu,
+        owner: WeakEntity<Self>,
+        selected: Vec<BlockId>,
+        existing: Option<BlockId>,
+        window: &mut Window,
+        cx: &mut Context<PopupMenu>,
+    ) -> PopupMenu {
+        let Some((generation, rows, columns, count)) = owner
+            .read_with(cx, |this, _| {
+                let document = this.state.editor.document();
+                let group = existing
+                    .and_then(|id| document.block(id))
+                    .and_then(|block| image_group::parse(&this.source()[block.span()]));
+                let count = group
+                    .as_ref()
+                    .map_or(selected.len(), |group| group.images().len());
+                let ImageGroupLayout::Grid { rows, columns } = group.as_ref().map_or(
+                    ImageGroupLayout::Grid {
+                        rows: count.div_ceil(2) as u16,
+                        columns: 2,
+                    },
+                    |group| group.layout(),
+                );
+                (
+                    document.generation(),
+                    rows as usize,
+                    columns as usize,
+                    count,
+                )
+            })
+            .ok()
+        else {
+            return menu;
+        };
+        let picker = cx.new(|cx| {
+            GridPicker::new(
+                "image-grid",
+                anynote_core::tr!("document_editor.image_group.grid"),
+                (rows, columns),
+                count,
+                move |rows, columns, window, cx| {
+                    let _ = owner.update(cx, |this, cx| {
+                        if this.state.editor.document().generation() == generation {
+                            this.apply_image_group(
+                                &selected,
+                                existing,
+                                ImageGroupLayout::Grid {
+                                    rows: rows as u16,
+                                    columns: columns as u16,
+                                },
+                                window,
+                                cx,
+                            );
+                            this.focus.focus(window, cx);
+                        }
+                    });
+                },
+                cx,
+            )
+        });
+        GridPicker::menu(menu, picker, window, cx)
     }
 
     pub(super) fn group_images(
@@ -227,7 +288,7 @@ impl DocumentEditor {
         {
             return;
         }
-        let Some(group) = self
+        let Some(_) = self
             .state
             .editor
             .document()
@@ -236,49 +297,12 @@ impl DocumentEditor {
         else {
             return;
         };
-        let ImageGroupLayout::Grid { rows, columns } = group.layout();
         self.select_image(block, window, cx);
         self.images.selected = None;
         self.images.selected_blocks.clear();
-        self.images.grid = Some(ImageGridEditor {
-            block,
-            rows: cx.new(|cx| InputState::new(window, cx).default_value(rows.to_string())),
-            columns: cx.new(|cx| InputState::new(window, cx).default_value(columns.to_string())),
-            error: None,
-        });
+        self.images.grid = Some(ImageGridEditor { block });
         self.layout.remeasure();
         cx.notify();
-    }
-
-    fn apply_image_grid_inputs(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(grid) = self.images.grid.as_ref() else {
-            return;
-        };
-        let block = grid.block;
-        let count = self
-            .state
-            .editor
-            .document()
-            .block(block)
-            .and_then(|block| image_group::parse(&self.source()[block.span()]))
-            .map_or(0, |group| group.images().len());
-        let layout = grid
-            .rows
-            .read(cx)
-            .value()
-            .parse::<u16>()
-            .ok()
-            .zip(grid.columns.read(cx).value().parse::<u16>().ok())
-            .map(|(rows, columns)| ImageGroupLayout::Grid { rows, columns })
-            .filter(|layout| layout.fits(count));
-        let Some(layout) = layout else {
-            self.images.grid.as_mut().unwrap().error =
-                Some(anynote_core::tr!("document_editor.image_group.capacity").into());
-            self.layout.remeasure();
-            cx.notify();
-            return;
-        };
-        self.apply_image_group(&[], Some(block), layout, window, cx);
     }
 
     fn split_image_grid(&mut self, block: BlockId, window: &mut Window, cx: &mut Context<Self>) {
@@ -368,42 +392,19 @@ impl DocumentEditor {
                     cx.stop_propagation();
                 }),
             );
-        let controls = self
-            .images
-            .grid
-            .as_ref()
-            .filter(|grid| grid.block == block)
-            .map(|grid| {
-                div()
-                    .w_full()
-                    .pb_2()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(anynote_core::tr!("document_editor.image_group.rows"))
-                            .child(div().w_16().child(
-                                Input::new(&grid.rows).aria_label(anynote_core::tr!(
-                                    "document_editor.image_group.rows"
-                                )),
-                            ))
-                            .child(anynote_core::tr!("document_editor.image_group.columns"))
-                            .child(div().w_16().child(Input::new(&grid.columns).aria_label(
-                                anynote_core::tr!("document_editor.image_group.columns"),
-                            )))
-                            .child(
-                                Button::new(("apply-image-grid", key))
-                                    .label(anynote_core::tr!("document_editor.image_group.apply"))
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.apply_image_grid_inputs(window, cx)
-                                    })),
-                            ),
-                    )
-                    .when_some(grid.error.clone(), |view, error| {
-                        view.child(div().text_color(cx.theme().danger).child(error))
-                    })
-            });
+        let owner = cx.weak_entity();
+        let controls = selected.then(|| {
+            div().w_full().pb_2().child(
+                Button::new(("image-grid-layout", key))
+                    .small()
+                    .label(format!("{columns} × {rows}"))
+                    .accessibility_label("Image grid layout")
+                    .dropdown_caret(true)
+                    .dropdown_menu(move |menu, window, cx| {
+                        Self::image_grid_menu(menu, owner.clone(), vec![], Some(block), window, cx)
+                    }),
+            )
+        });
         let owner = cx.weak_entity();
         Some(
             div()

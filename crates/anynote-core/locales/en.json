@@ -201,6 +201,7 @@
   "document_editor.clear_formatting": "Clear formatting",
   "document_editor.close_find_and_replace": "Close find and replace",
   "document_editor.code_block": "Code block",
+  "document_editor.code_language": "Code language",
   "document_editor.collapse_block": "Collapse block",
   "document_editor.collapsible_block": "Collapsible block",
   "document_editor.complete_task": "Complete task",

@@ -1,6 +1,132 @@
 use super::*;
 
 #[core::prelude::v1::test]
+fn code_fence_enter_creates_an_editable_block_and_round_trips() {
+    for (prefix, language) in [
+        ("```", None),
+        ("```rust", Some("rust")),
+        ("```python", Some("python")),
+    ] {
+        for source in [
+            "",
+            "> paragraph",
+            "- paragraph",
+            "before\n\nparagraph\n\nafter",
+        ] {
+            let mut state = DocumentSession::new(source.into());
+            let leaf = state
+                .projection
+                .leaves
+                .iter()
+                .find(|leaf| leaf.text == "paragraph")
+                .unwrap_or(&state.projection.leaves[0]);
+            state.select(leaf.logical.start, leaf.logical.end).unwrap();
+            state.replace("").unwrap();
+            for ch in prefix.chars() {
+                state.replace(&ch.to_string()).unwrap();
+            }
+            let before = state.editor.document().source().to_owned();
+            state.enter().unwrap();
+            let ix = state.projection.at(state.head).0;
+            assert_eq!(
+                state.projection.leaves[ix].kind,
+                NodeKind::Code {
+                    language: language.map(str::to_owned)
+                }
+            );
+            assert!(state.projection.leaves[ix].text.is_empty());
+            state.command("undo").unwrap();
+            assert_eq!(state.editor.document().source(), before);
+            state.command("redo").unwrap();
+            state.replace("fn main() { // 中文🦀").unwrap();
+            state.enter().unwrap();
+            state.replace("}").unwrap();
+            assert_eq!(
+                state.projection.leaves[ix].text,
+                "fn main() { // 中文🦀\n}",
+                "prefix={prefix:?}, input={source:?}, saved={:?}",
+                state.editor.document().source()
+            );
+            let saved = state.editor.document().source().to_owned();
+            let reopened = DocumentSession::new(saved.clone());
+            assert_eq!(
+                reopened.projection.text, state.projection.text,
+                "prefix={prefix:?}, input={source:?}, saved={saved:?}"
+            );
+            assert_eq!(
+                reopened.projection.leaves[ix].kind,
+                state.projection.leaves[ix].kind
+            );
+            if source.starts_with("before") {
+                assert_eq!(reopened.projection.leaves.first().unwrap().text, "before");
+                assert_eq!(reopened.projection.leaves.last().unwrap().text, "after");
+            }
+        }
+    }
+}
+
+#[core::prelude::v1::test]
+fn code_fence_requires_a_complete_paragraph_at_the_caret() {
+    for (text, at) in [
+        ("```rust", 3),
+        ("text ```rust", 12),
+        ("```rust extra", 13),
+        ("````", 4),
+    ] {
+        let mut state = DocumentSession::new(String::new());
+        state.replace(text).unwrap();
+        state
+            .select(at.min(text.len()), at.min(text.len()))
+            .unwrap();
+        state.enter().unwrap();
+        assert!(
+            state
+                .projection
+                .leaves
+                .iter()
+                .all(|leaf| !matches!(leaf.kind, NodeKind::Code { .. }))
+        );
+    }
+}
+
+#[core::prelude::v1::test]
+fn code_language_switch_preserves_text_selection_and_history() {
+    let mut state =
+        DocumentSession::new("before\n\n```rust\nfn main() { /* 中文 */ }\n```\n\nafter".into());
+    let leaf = &state.projection.leaves[1];
+    let start = leaf.logical.start;
+    state.select(start + 3, start + 7).unwrap();
+    let text = state.projection.text.clone();
+    let source = state.editor.document().source().to_owned();
+    for language in [Some("python"), None, Some("rust")] {
+        state
+            .set_code_language(1, language.map(str::to_owned))
+            .unwrap();
+        assert_eq!(state.projection.text, text);
+        assert_eq!(state.range(), start + 3..start + 7);
+        assert_eq!(
+            state.projection.leaves[1].kind,
+            NodeKind::Code {
+                language: language.map(str::to_owned)
+            }
+        );
+        let reopened = DocumentSession::new(state.editor.document().source().to_owned());
+        assert_eq!(
+            reopened.projection.leaves[1].kind,
+            state.projection.leaves[1].kind
+        );
+    }
+    for _ in 0..3 {
+        state.command("undo").unwrap();
+    }
+    assert_eq!(state.editor.document().source(), source);
+    for _ in 0..3 {
+        state.command("redo").unwrap();
+    }
+    assert_eq!(state.projection.text, text);
+}
+
+#[core::prelude::v1::test]
 fn math_typing_atomic_delete_paste_and_reopen() {
     let mut state = DocumentSession::new(String::new());
     for ch in "中文 $x^2$ tail".chars() {
@@ -957,7 +1083,7 @@ fn formatting_breaks_typing_history() {
 mod ui {
     use super::*;
     use core::prelude::v1::test;
-    use gpui_kit::test::{TestEventExt, TestWindowExt};
+    use gpui_kit::test::{TestEventExt, TestQueryExt, TestWindowExt};
     fn primary(mac: &'static str) -> &'static str {
         if cfg!(target_os = "macos") {
             return mac;
@@ -994,13 +1120,27 @@ mod ui {
         let (handle, editor) = open(cx, "");
         cx.update_window(handle, |_, window, cx| {
             window.input("/table", cx);
-            window.press("enter", cx);
-            window.render_frame(cx);
-            assert!(window.try_find("table-picker").is_some());
-            let target = window.find("table-cell-4-5").bounds().center();
+            assert!(window.try_find("table-picker").is_none());
+            let target = window.find_by_label("表格").bounds().center();
             window.pointer_move(target, None, cx);
-            assert_eq!(window.find("table-picker").label(), Some("表格 5 × 4"));
-            window.click("table-cell-4-5", cx);
+            assert!(window.find_all_by_role(Role::Menu).len() >= 2);
+            let target = window.find("table-cell-3-3").bounds().center();
+            window.pointer_move(target, None, cx);
+            assert_eq!(window.find("table-picker").label(), Some("表格 3 × 3"));
+            for row in 1..=4 {
+                for column in 1..=4 {
+                    assert_eq!(
+                        window.find(format!("table-cell-{row}-{column}")).checked(),
+                        Some(row <= 3 && column <= 3)
+                    );
+                }
+            }
+            window.click("table-cell-3-3", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
             let view = editor.read(cx);
             assert_eq!(
                 view.state
@@ -1009,7 +1149,7 @@ mod ui {
                     .iter()
                     .filter(|leaf| leaf.kind == NodeKind::Cell)
                     .count(),
-                20
+                9
             );
             assert_eq!(
                 view.state
@@ -1018,10 +1158,12 @@ mod ui {
                     .iter()
                     .filter(|row| row.table.is_some())
                     .count(),
-                4
+                3
             );
             assert!(!view.source().contains("/table"));
             assert!(view.focus.is_focused(window));
+            assert!(window.try_find("table-picker").is_none());
+            assert!(window.find_all_by_role(Role::Menu).is_empty());
             window.press(primary("cmd-z"), cx);
             assert_eq!(editor.read(cx).text(), "/table");
         })
@@ -1034,20 +1176,34 @@ mod ui {
         cx.update_window(handle, |_, window, cx| {
             window.input("/table", cx);
             window.press("enter", cx);
-            window.render_frame(cx);
-            window.press("escape", cx);
-            assert_eq!(editor.read(cx).text(), "/table");
-            assert!(editor.read(cx).focus.is_focused(window));
-            window.dispatch_action(Box::new(RunCommand::new("table")), cx);
         })
         .unwrap();
         cx.run_until_parked();
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             assert!(window.try_find("table-picker").is_some());
+            window.press("escape", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(editor.read(cx).text(), "/table");
+            assert!(editor.read(cx).focus.is_focused(window));
+            assert!(window.try_find("table-picker").is_none());
+            window.dispatch_action(Box::new(RunCommand::new("table")), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
             window.press("left", cx);
             window.press("up", cx);
             window.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, _, cx| {
             assert_eq!(
                 editor
                     .read(cx)
@@ -1638,6 +1794,64 @@ mod ui {
     }
 
     #[gpui_kit::test]
+    fn code_fence_and_language_menu_support_native_input(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, "");
+        cx.update_window(handle, |_, window, cx| {
+            window.input("```rust", cx);
+            window.press("enter", cx);
+            window.input("fn main() {}", cx);
+            assert_eq!(editor.read(cx).text(), "fn main() {}");
+            let key = editor.read(cx).keys[0];
+            window.click(("code-language", key), cx);
+            let item = window.within("popup-menu").find_by_label("Python");
+            window
+                .within("popup-menu")
+                .click(item.path().last().unwrap().clone(), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(
+                editor.read(cx).state.projection.leaves[0].kind,
+                NodeKind::Code {
+                    language: Some("python".into())
+                }
+            );
+            assert!(editor.read(cx).focus.is_focused(window));
+            assert_eq!(editor.read(cx).state.head, "fn main() {}".len());
+            let key = editor.read(cx).keys[0];
+            window.click(("code-language", key), cx);
+            window.press("escape", cx);
+            assert!(editor.read(cx).focus.is_focused(window));
+            assert_eq!(editor.read(cx).text(), "fn main() {}");
+            window.press(primary("cmd-z"), cx);
+            assert_eq!(
+                editor.read(cx).state.projection.leaves[0].kind,
+                NodeKind::Code {
+                    language: Some("rust".into())
+                }
+            );
+            let key = editor.read(cx).keys[0];
+            window.click(("code-language", key), cx);
+            window.press("down", cx);
+            window.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(
+                editor.read(cx).state.projection.leaves[0].kind,
+                NodeKind::Code { language: None }
+            );
+            window.input(" // still editing", cx);
+            assert_eq!(editor.read(cx).text(), "fn main() {} // still editing");
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
     fn native_enter_and_prefix_conversion_keep_blank_rows(cx: &mut TestAppContext) {
         let (handle, editor) = open(cx, "Hello");
         cx.update_window(handle, |_, window, cx| {
@@ -2117,6 +2331,49 @@ mod ui {
             assert_eq!(view.undo_steps(), 0);
             assert!(!view.geometry.borrow().leaves.is_empty());
             assert!(view.caret_bounds(window).is_some());
+            window.remove_window();
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn pending_task_stays_inside_the_card_until_committed_or_exited(cx: &mut TestAppContext) {
+        use gpui_kit::test::TestQueryExt;
+        let source = "- [ ] 111111\n- [ ] 222";
+        let (handle, editor) = open(cx, source);
+        cx.update_window(handle, |_, window, cx| {
+            editor.update(cx, |view, cx| {
+                let end = view.state.projection.text.len();
+                let result = view.state.select(end, end);
+                view.changed(result, window, cx);
+                view.focus.focus(window, cx);
+            });
+            window.press("enter", cx);
+            window.render_frame(cx);
+            let keys = editor.read(cx).keys.clone();
+            let previous = window.try_find(("task-card", keys[1])).unwrap().bounds();
+            let pending = window.try_find(("task-card", keys[2])).unwrap().bounds();
+            assert_eq!(previous.left(), pending.left());
+            assert_eq!(previous.right(), pending.right());
+            assert!((previous.bottom() - pending.top()).abs() < px(0.01));
+            assert!(window.try_find(("task-progress", keys[2])).is_none());
+            assert!(window.try_find_by_label("已完成 0 / 2").is_some());
+            assert_eq!(editor.read(cx).source(), source);
+
+            window.input("3", cx);
+            window.render_frame(cx);
+            assert!(window.try_find_by_label("已完成 0 / 3").is_some());
+            window.press(primary("cmd-z"), cx);
+            window.render_frame(cx);
+            assert_eq!(editor.read(cx).source(), source);
+
+            window.press("enter", cx);
+            window.press("enter", cx);
+            window.render_frame(cx);
+            let key = *editor.read(cx).keys.last().unwrap();
+            assert!(window.try_find(("pending-task", key)).is_none());
+            assert!(window.try_find(("task-card", key)).is_none());
+            assert!(window.try_find_by_label("已完成 0 / 2").is_some());
             window.remove_window();
         })
         .unwrap();
@@ -3018,8 +3275,17 @@ mod ui {
             window.press("enter", cx);
             window.input("/table", cx);
             window.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
             window.render_frame(cx);
             window.click("table-cell-3-2", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(window, |_, window, cx| {
+            window.render_frame(cx);
             window.click("row", cx);
             assert!(editor.read(cx).source().contains("[x]"));
             assert_eq!(

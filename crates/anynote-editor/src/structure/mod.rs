@@ -20,6 +20,15 @@ use crate::{
 use std::ops::Range;
 use tree::{Caret, render};
 
+/// Recognize a complete opening code fence typed as a paragraph.
+pub fn code_fence_language(prefix: &str) -> Option<&str> {
+    let language = prefix.strip_prefix("```")?;
+    language
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '+' | '#' | '.'))
+        .then_some(language)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StructureError {
     Edit(EditError),
@@ -265,6 +274,14 @@ impl<'a> Structure<'a> {
                     vec![item],
                 );
                 caret_path.extend([0, 0]);
+            }
+            _ if code_fence_language(prefix).is_some() => {
+                let language = code_fence_language(prefix).unwrap();
+                node.code = node.text();
+                node.runs.clear();
+                node.kind = NodeKind::Code {
+                    language: (!language.is_empty()).then(|| language.to_ascii_lowercase()),
+                };
             }
             _ => return Err(StructureError::Unsupported),
         }

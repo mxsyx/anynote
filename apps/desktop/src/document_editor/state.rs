@@ -3,7 +3,7 @@ use anynote_core::protocol::text_style::StyleProperty;
 use anynote_editor::{
     history::HistoryBudget,
     inline::{Format, InlineContent, Mark, Marks},
-    model::Document,
+    model::{BlockId, Document},
     selection::{Affinity, Position, Selection, TextRange, TextUnit, deletion_range},
     structure::{CellAddress, ListStyle, NodeKind, Structure},
     transaction::{EditKind, Editor, Patch, Transaction},
@@ -61,6 +61,18 @@ impl DocumentSession {
     }
     pub fn range(&self) -> Range<usize> {
         self.anchor.min(self.head)..self.anchor.max(self.head)
+    }
+    pub fn task_group(&self, ix: usize) -> Option<(Option<BlockId>, usize)> {
+        let leaf = self.projection.leaves.get(ix)?;
+        if leaf.task.is_some() {
+            return Some((leaf.id.block, leaf.indent));
+        }
+        if self.pending_task.is_some() && ix == self.projection.at(self.head).0 {
+            // An unwritten task belongs to the list it will be inserted into.
+            let block = self.pending_after.as_ref().unwrap_or(&leaf.id).block;
+            return Some((block, leaf.indent));
+        }
+        None
     }
     pub fn select(&mut self, anchor: usize, head: usize) -> Result<()> {
         let text = &self.projection.text;
@@ -520,6 +532,16 @@ impl DocumentSession {
         }
         let (ix, at) = self.projection.at(self.head);
         let leaf = &self.projection.leaves[ix];
+        if leaf.kind == NodeKind::Paragraph
+            && at == leaf.text.len()
+            && anynote_editor::structure::code_fence_language(&leaf.text).is_some()
+        {
+            let tx = self
+                .structure(leaf)?
+                .input_rule(&leaf.id.path, &leaf.text, self.millis())
+                .map_err(error)?;
+            return self.apply(tx);
+        }
         if matches!(leaf.kind, NodeKind::Code { .. } | NodeKind::Cell) {
             return self.replace("\n");
         }
@@ -614,6 +636,26 @@ impl DocumentSession {
 
     pub fn insert_table(&mut self, rows: usize, columns: usize) -> Result<()> {
         self.command_with_table_size("table", (rows, columns))
+    }
+
+    pub fn set_code_language(&mut self, ix: usize, language: Option<String>) -> Result<()> {
+        if self.composition.is_some() {
+            return Err(anynote_core::tr!("document_editor.finish_the_current_input_first").into());
+        }
+        let leaf = &self.projection.leaves[ix];
+        let NodeKind::Code { language: current } = &leaf.kind else {
+            return Ok(());
+        };
+        if *current == language {
+            return Ok(());
+        }
+        let (anchor, head) = (self.anchor, self.head);
+        let tx = self
+            .structure(leaf)?
+            .set_text_kind(&leaf.id.path, NodeKind::Code { language }, self.millis())
+            .map_err(error)?;
+        self.apply(tx)?;
+        self.select(anchor, head)
     }
 
     fn command_with_table_size(&mut self, name: &str, table_size: (usize, usize)) -> Result<()> {

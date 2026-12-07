@@ -2371,6 +2371,7 @@ impl Paragraph {
 #[derive(Debug, Clone)]
 pub struct CodeBlock {
     lang: Option<SharedString>,
+    language_label: bool,
     meta: Option<SharedString>,
     state: Arc<Mutex<InlineState>>,
     highlight_cache: Arc<Mutex<Option<CachedCodeBlockHighlights>>>,
@@ -2396,6 +2397,7 @@ impl std::fmt::Debug for CachedCodeBlockHighlights {
 impl PartialEq for CodeBlock {
     fn eq(&self, other: &Self) -> bool {
         self.lang == other.lang
+            && self.language_label == other.language_label
             && self.meta == other.meta
             && self.code() == other.code()
             && self.span == other.span
@@ -2406,6 +2408,13 @@ impl CodeBlock {
     /// Get the language of the code block.
     pub fn lang(&self) -> Option<SharedString> {
         self.lang.clone()
+    }
+
+    /// Hide the built-in label when the host supplies its own language control.
+    /// The language remains available for highlighting and Markdown export.
+    pub fn language_label(mut self, visible: bool) -> Self {
+        self.language_label = visible;
+        self
     }
 
     /// The rest of the fence's info string after the language, when any.
@@ -2457,6 +2466,7 @@ impl CodeBlock {
 
         Self {
             lang,
+            language_label: true,
             meta: None,
             state,
             highlight_cache: Arc::new(Mutex::new(None)),
@@ -2582,7 +2592,9 @@ impl CodeBlock {
         // the scrolled content so it holds its corner.
         let lang_label = self
             .lang()
-            .filter(|lang| !lang.is_empty() && node_cx.code_block_actions.is_none())
+            .filter(|lang| {
+                self.language_label && !lang.is_empty() && node_cx.code_block_actions.is_none()
+            })
             .map(|lang| {
                 div()
                     .absolute()

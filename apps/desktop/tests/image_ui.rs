@@ -1041,7 +1041,12 @@ fn image_grid_inline_edit_split_save_and_undo(cx: &mut TestAppContext) {
     spin(cx, window, |w, _| w.try_find_by_label("编组").is_some());
     cx.update_window(window, |_, w, cx| click_label(w, "编组", cx))
         .unwrap();
-    spin(cx, window, |w, _| w.try_find_by_label("行数").is_some());
+    spin(cx, window, |w, _| w.try_find("image-grid-picker").is_some());
+    cx.update_window(window, |_, w, cx| w.click("image-grid-cell-1-2", cx))
+        .unwrap();
+    spin(cx, window, |w, _| {
+        w.try_find_by_label("Image grid layout").is_some()
+    });
     cx.update_window(window, |_, w, cx| {
         let document = anynote_editor::model::Document::new(editor.read(cx).source().to_owned());
         let group =
@@ -1082,18 +1087,17 @@ fn image_grid_inline_edit_split_save_and_undo(cx: &mut TestAppContext) {
         w.press("secondary-alt-g", cx);
     })
     .unwrap();
-    spin(cx, window, |w, _| w.try_find_by_label("行数").is_some());
+    spin(cx, window, |w, _| {
+        w.try_find_by_label("Image grid layout").is_some()
+    });
     cx.update_window(window, |_, w, cx| {
         let grouped = editor.read(cx).source().to_owned();
-        click_label(w, "行数", cx);
-        w.press("secondary-a", cx);
-        w.input("1", cx);
-        click_label(w, "应用", cx);
+        click_label(w, "Image grid layout", cx);
+        w.render_frame(cx);
+        assert_eq!(w.find("image-grid-cell-1-2").disabled(), Some(true));
+        w.click("image-grid-cell-1-2", cx);
         assert_eq!(editor.read(cx).source(), grouped);
-        click_label(w, "列数", cx);
-        w.press("secondary-a", cx);
-        w.input("3", cx);
-        click_label(w, "应用", cx);
+        w.click("image-grid-cell-1-3", cx);
     })
     .unwrap();
     spin(cx, window, |w, cx| {
@@ -1146,12 +1150,12 @@ fn image_grid_inline_edit_split_save_and_undo(cx: &mut TestAppContext) {
     });
     cx.update_window(window, |_, w, cx| {
         assert_eq!(editor.read(cx).source(), grouped_source);
-        assert!(w.try_find_by_label("行数").is_none());
+        assert!(w.try_find_by_label("Image grid layout").is_none());
         let grid = w.find("image-grid").bounds();
         assert!(grid.size.width < px(600.) && grid.size.width > px(450.));
         w.click("image-grid", cx);
         assert_eq!(w.find_by_label("宫格布局").selected(), Some(true));
-        assert!(w.try_find_by_label("行数").is_some());
+        assert!(w.try_find_by_label("Image grid layout").is_some());
         w.right_click("image-grid", cx);
     })
     .unwrap();
@@ -1216,10 +1220,12 @@ fn image_grid_keyboard_selection_and_escape(cx: &mut TestAppContext) {
         w.press("secondary-alt-g", cx);
     })
     .unwrap();
-    spin(cx, window, |w, _| w.try_find_by_label("行数").is_some());
+    spin(cx, window, |w, _| {
+        w.try_find_by_label("Image grid layout").is_some()
+    });
     cx.update_window(window, |_, w, cx| {
         w.press("escape", cx);
-        assert!(w.try_find_by_label("行数").is_none());
+        assert!(w.try_find_by_label("Image grid layout").is_none());
         assert_eq!(w.find_by_label("宫格布局").selected(), Some(false));
         assert!(editor.read(cx).source().contains("core.image.group"));
         w.press("secondary-z", cx);

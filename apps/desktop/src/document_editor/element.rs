@@ -613,7 +613,14 @@ impl DocumentEditor {
             if key == "enter"
                 && let Some(name) = self.slash_first.clone()
             {
-                self.run(&RunCommand::new(name), window, cx);
+                if name == "table" {
+                    let menu = self.slash.as_ref().unwrap();
+                    menu.focus_handle(cx).focus(window, cx);
+                    window.dispatch_action(Box::new(gpui_kit::base::actions::SelectDown), cx);
+                    window.dispatch_action(Box::new(gpui_kit::base::actions::SelectRight), cx);
+                } else {
+                    self.run(&RunCommand::new(name), window, cx);
+                }
                 cx.stop_propagation();
                 return;
             }
