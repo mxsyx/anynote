@@ -63,9 +63,6 @@ test("conversation capture normalizes formulas for both public roles", () => {
       },
     ],
   });
-  assert.equal(
-    converted.body,
-    `## 用户\n\n解释 $a$\n\n---\n\n## ChatGPT\n\n$$\n${formula}\n$$`,
-  );
+  assert.equal(converted.body, `解释 $a$\n\n---\n\n$$\n${formula}\n$$`);
   assert.deepEqual(converted.missing, []);
 });

@@ -70,7 +70,7 @@ test("conversation capture filters assistant citations and preserves user text",
   });
   assert.equal(
     result.body,
-    `## 用户\n\n解释这个标记：${citation}\n\n---\n\n## ChatGPT\n\nGitHub 账号是 [tianyicui](https://github.com/tianyicui)。`,
+    `解释这个标记：${citation}\n\n---\n\nGitHub 账号是 [tianyicui](https://github.com/tianyicui)。`,
   );
   assert.deepEqual(result.missing, []);
 });
