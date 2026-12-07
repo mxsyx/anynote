@@ -62,3 +62,25 @@ test("rejects raster images over the pixel and edge budget", () => {
     null,
   );
 });
+
+test("reads GIF87a and GIF89a dimensions and enforces the raster budget", () => {
+  for (const signature of ["GIF87a", "GIF89a"]) {
+    const bytes = Buffer.alloc(13);
+    bytes.write(signature);
+    bytes.writeUInt16LE(287, 6);
+    bytes.writeUInt16LE(226, 8);
+    assert.equal(imageMime(bytes), "image/gif");
+    assert.deepEqual(imageSize(bytes), { width: 287, height: 226 });
+    assert.equal(imageBudgetError(bytes), null);
+    assert.equal(imageSize(bytes.subarray(0, 12)), null);
+    bytes.writeUInt16LE(0, 6);
+    assert.equal(imageSize(bytes), null);
+    bytes.writeUInt16LE(20_000, 6);
+    assert.match(imageBudgetError(bytes), /边长/);
+    bytes.writeUInt16LE(8000, 6);
+    bytes.writeUInt16LE(8000, 8);
+    assert.match(imageBudgetError(bytes), /像素/);
+  }
+  assert.equal(imageMime(Buffer.from("GIF90a")), null);
+  assert.equal(imageMime(Buffer.from("GIF89")), null);
+});

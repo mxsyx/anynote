@@ -64,6 +64,10 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     !sender.url?.startsWith("https://chatgpt.com/")
   )
     return;
+  // Capture discovers media hosts asynchronously, so request optional access in the click gesture.
+  const mediaPermission = chrome.permissions
+    .request({ origins: ["https://*/*", "http://*/*"] })
+    .catch(() => false);
   void chrome.sidePanel.open({ tabId: sender.tab.id }).catch(() => {});
   void chrome.scripting
     .executeScript({
@@ -77,6 +81,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
           result[0]?.error?.message || "网页接口不可用，请在侧栏查看说明",
         );
       const converted = conversationMarkdown(result[0].result);
+      await mediaPermission;
       await store({
         kind: "chatgpt",
         ...converted,

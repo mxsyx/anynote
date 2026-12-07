@@ -90,32 +90,6 @@ impl CloudClient {
             .await?;
         Ok(())
     }
-    pub async fn pending_capture_acks(
-        &self,
-        notebook: &str,
-        lineage: &str,
-        cancel: &CancellationToken,
-    ) -> CloudResult<Vec<String>> {
-        ensure(
-            valid_uuid(notebook) && valid_uuid(lineage),
-            "CAPTURE_IDENTITY",
-        )?;
-        self.capture_capability(cancel).await?;
-        let ids: Vec<String> = serde_json::from_value(
-            self.json(
-                Method::POST,
-                "/v1/captures/pending-acks",
-                Some(json!({"notebookId":notebook,"lineageId":lineage})),
-                cancel,
-            )
-            .await?,
-        )?;
-        ensure(
-            ids.len() <= 20 && ids.iter().all(|s| valid_uuid(s)),
-            "CAPTURE_ACK_IDS",
-        )?;
-        Ok(ids)
-    }
 }
 
 #[derive(Deserialize)]
@@ -142,7 +116,7 @@ fn import_error(e: crate::importer::ImportError) -> CloudError {
 }
 
 /// Execute on a service worker: ZIP work and the storage queue waits are blocking.
-/// The transfer lease excludes a second consumer for this connection/writer identity.
+/// The transfer lease excludes a second consumer for this connection/notebook identity.
 pub async fn consume_captures(
     client: &CloudClient,
     session: &TransferSession,
@@ -151,15 +125,10 @@ pub async fn consume_captures(
     temporary_root: &Path,
     cancel: &CancellationToken,
 ) -> CloudResult<usize> {
-    session.bind(client, Direction::Upload)?;
+    session.bind(client)?;
     ensure(valid_uuid(local_notebook), "CAPTURE_IDENTITY")?;
-    ensure(session.pending()?.is_none(), "PENDING_UNRESOLVED")?;
     client.capture_capability(cancel).await?;
     let identity = session.identity();
-    let writer = identity
-        .writer
-        .as_ref()
-        .ok_or_else(|| CloudError::new("TRANSFER_WRITER"))?;
     let mut seen = Vec::new();
     for _ in 0..20 {
         check(cancel)?;
@@ -169,8 +138,8 @@ pub async fn consume_captures(
                 Method::POST,
                 "/v1/captures/claim",
                 Some(json!({
-                    "notebookId":identity.notebook_id,"lineageId":identity.lineage_id,
-                    "deviceId":writer.device_id,"writerEpoch":writer.epoch,"exclude":seen
+                    "notebookId":identity.notebook_id,"lineageId":identity.notebook_id,
+                    "exclude":seen
                 })),
                 cancel,
             )

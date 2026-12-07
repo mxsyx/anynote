@@ -201,6 +201,7 @@ pub(super) fn mime_for_name(name: &str) -> &'static str {
         "png" => "image/png",
         "jpg" | "jpeg" => "image/jpeg",
         "webp" => "image/webp",
+        "gif" => "image/gif",
         "pdf" => "application/pdf",
         "mp4" | "m4v" => "video/mp4",
         "webm" => "video/webm",
@@ -217,7 +218,7 @@ pub(super) fn mime_for_name(name: &str) -> &'static str {
 }
 fn validate_mime(mime: &str, kind: &MediaKind) -> ImportResult<()> {
     let valid = match kind {
-        MediaKind::Image => ["image/png", "image/jpeg", "image/webp"].contains(&mime),
+        MediaKind::Image => ["image/png", "image/jpeg", "image/webp", "image/gif"].contains(&mime),
         MediaKind::Video => {
             ["video/mp4", "video/webm", "video/ogg", "video/quicktime"].contains(&mime)
         }

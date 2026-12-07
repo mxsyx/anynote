@@ -17,7 +17,7 @@
     "build:browser": "node scripts/build-browser-extension.mjs",
     "build:worker": "node scripts/build-worker.mjs",
     "cloud:check": "pnpm run build:worker",
-    "test:browser": "pnpm run build:browser && node scripts/browser-capture-smoke.mjs",
+    "test:browser": "pnpm run build:browser && node scripts/browser-capture-smoke.mjs && node scripts/browser-extension-ui-smoke.mjs",
     "test:retained": "node scripts/test-retained.mjs",
     "test:retained:builds": "python3 scripts/check-retained-builds.py",
     "test:network": "node scripts/rust-network-acceptance.mjs",

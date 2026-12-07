@@ -2,8 +2,14 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { randomUUID } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { randomUUID, createHash } from "node:crypto";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  writeFileSync,
+  readdirSync,
+} from "node:fs";
 import { resolve, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../apps/cloudflare-backup/dist/src/index.js";
@@ -53,7 +59,7 @@ const connection = {
   allowInsecure: true,
 };
 let sequence = 0;
-async function run(device, operation = "sync") {
+async function run(device, operation = "sync", extra = {}) {
   const input = join(root, `input-${sequence++}.json`);
   writeFileSync(
     input,
@@ -63,6 +69,7 @@ async function run(device, operation = "sync") {
       dataRoot: join(root, device, "data"),
       notebook,
       connection,
+      ...extra,
     }),
   );
   const child = spawn(resolve("target/debug/examples/cloud_probe"), [input], {
@@ -137,25 +144,115 @@ try {
   title("a", "A conflict");
   title("b", "B conflict");
   assert.deepEqual(await run("a"), { ok: true });
-  assert.equal((await run("b")).error, "SYNC_CONFLICT");
+  let conflict = (await run("b")).ok.conflict;
+  assert.ok(conflict.plan);
   assert.equal(readTitle("b"), "B conflict");
   assert.equal(readTitle("a"), "A conflict");
-  // Converge the conflicting record explicitly, then verify cloud CRUD reaches both replicas.
-  {
-    const db = database("b");
-    const row = JSON.parse(
-      env.DB.db
-        .prepare(
-          "SELECT row_json FROM sync_records WHERE notebook_id=? AND table_name='nodes' AND record_key=?",
-        )
-        .get(notebook, JSON.stringify([note])).row_json,
+  // A stale decision must not overwrite an edit made after the prompt.
+  title("b", "B newer conflict");
+  assert.equal(
+    (
+      await run("b", "sync-resolve", {
+        plan: conflict.plan,
+        resolution: "use_cloud",
+      })
+    ).error,
+    "SYNC_PLAN_CHANGED",
+  );
+  conflict = (await run("b")).ok.conflict;
+  assert.deepEqual(
+    await run("b", "sync-resolve", {
+      plan: conflict.plan,
+      resolution: "use_cloud",
+    }),
+    { ok: true },
+  );
+  assert.equal(readTitle("b"), "A conflict");
+  for (const resolution of ["keep_local", "keep_both"]) {
+    title("a", "Cloud " + resolution);
+    title("b", "Local " + resolution);
+    assert.deepEqual(await run("a"), { ok: true });
+    conflict = (await run("b")).ok.conflict;
+    assert.deepEqual(
+      await run("b", "sync-resolve", { plan: conflict.plan, resolution }),
+      { ok: true },
     );
-    db.prepare(
-      "UPDATE nodes SET title=?,revision=?,updated_at=? WHERE id=?",
-    ).run(row.title, row.revision, row.updated_at, note);
-    db.close();
+    assert.deepEqual(await run("a"), { ok: true });
+    assert.equal(
+      readTitle("b"),
+      (resolution === "keep_local" ? "Local " : "Cloud ") + resolution,
+    );
+    assert.equal(readTitle("a"), readTitle("b"));
+    if (resolution === "keep_both") {
+      const copies = readdirSync(join(root, "b", "data")).filter(
+        (id) => /^[0-9a-f-]{36}$/.test(id) && id !== notebook,
+      );
+      assert.equal(copies.length, 1);
+      const db = new DatabaseSync(
+        join(root, "b", "data", copies[0], "notebook.sqlite"),
+      );
+      assert.equal(
+        db.prepare("SELECT title FROM nodes WHERE id=?").get(note).title,
+        "Local keep_both",
+      );
+      db.close();
+      assert.deepEqual(await run("b", "sync", { notebook: copies[0] }), {
+        ok: true,
+      });
+      assert.deepEqual(
+        await run("a", "sync-download", { notebook: copies[0] }),
+        { ok: true },
+      );
+      assert.equal(
+        (await run("b", "sync-resolve", { plan: conflict.plan, resolution }))
+          .error,
+        "SYNC_PLAN_CHANGED",
+      );
+      assert.equal(
+        readdirSync(join(root, "b", "data")).filter((id) =>
+          /^[0-9a-f-]{36}$/.test(id),
+        ).length,
+        2,
+      );
+    }
   }
-  assert.deepEqual(await run("b"), { ok: true });
+  // Real note saves include revision bodies and head pointers, not only titles.
+  for (const resolution of ["keep_local", "use_cloud", "keep_both"]) {
+    assert.deepEqual(
+      await run("a", "edit", { note, body: "Cloud body " + resolution }),
+      { ok: true },
+    );
+    assert.deepEqual(
+      await run("b", "edit", { note, body: "Local body " + resolution }),
+      { ok: true },
+    );
+    assert.deepEqual(await run("a"), { ok: true });
+    const plan = (await run("b")).ok.conflict.plan;
+    if (resolution === "use_cloud") loseCommit = true;
+    const resolved = await run("b", "sync-resolve", { plan, resolution });
+    if (resolution === "use_cloud") {
+      assert.equal(resolved.error, "HTTP_503");
+      assert.deepEqual(
+        await run("b"),
+        { ok: true },
+        "retry must retain the accepted cloud version after a lost response",
+      );
+    } else assert.deepEqual(resolved, { ok: true });
+    assert.deepEqual(await run("a"), { ok: true });
+    for (const device of ["a", "b"]) {
+      const db = database(device);
+      assert.equal(
+        db
+          .prepare(
+            "SELECT r.body FROM notes n JOIN note_revisions r ON r.id=n.head_revision_id WHERE n.node_id=?",
+          )
+          .get(note).body,
+        (resolution === "keep_local" ? "Local body " : "Cloud body ") +
+          resolution,
+      );
+      db.close();
+    }
+  }
   const path = `/v1/notebooks/${notebook}/notes/${note}`;
   const current = await worker.fetch(
     new Request("https://local.test" + path, {
@@ -217,14 +314,128 @@ try {
     );
     db.close();
   }
+  const send = async (path, method = "GET", body, token = env.APP_TOKEN) =>
+    worker.fetch(
+      new Request("https://local.test" + path, {
+        method,
+        headers: { Authorization: `Bearer ${token}` },
+        body:
+          body === undefined
+            ? undefined
+            : body instanceof Uint8Array
+              ? body
+              : JSON.stringify(body),
+      }),
+      env,
+    );
+  const pairing = await (
+    await send("/v1/pairings", "POST", {
+      notebookId: notebook,
+      lineageId: notebook,
+    })
+  ).json();
+  const device = await (
+    await send("/v1/pairings/redeem", "POST", { code: pairing.code }, "none")
+  ).json();
+  const content = Buffer.from("Captured through sync"),
+    captureId = randomUUID();
+  const hash = createHash("sha256").update(content).digest("hex");
+  const manifest = {
+    format: "anynote.capture",
+    version: 1,
+    captureId,
+    title: "Sync capture",
+    source: {
+      kind: "selection",
+      url: "https://example.com/",
+      capturedAt: new Date().toISOString(),
+    },
+    body: { path: "content.md", sha256: hash, size: content.length },
+    assets: [],
+    missing: [],
+    complete: true,
+  };
+  const planned = await send(
+    "/v1/captures/plan",
+    "POST",
+    {
+      manifest,
+      target: {
+        notebookId: notebook,
+        lineageId: notebook,
+        observedGenerationId: notebook,
+        parentId: null,
+      },
+    },
+    device.token,
+  );
+  assert.equal(planned.status, 200, await planned.text());
+  assert.equal(
+    (
+      await send(
+        `/v1/captures/${captureId}/objects/${hash}`,
+        "PUT",
+        content,
+        device.token,
+      )
+    ).status,
+    200,
+  );
+  const committed = await send(
+    `/v1/captures/${captureId}/commit`,
+    "POST",
+    {},
+    device.token,
+  );
+  assert.equal(committed.status, 200, await committed.text());
+  assert.deepEqual(await run("a", "consume"), { ok: 1 });
+  assert.equal(
+    (await send(`/v1/captures/${captureId}`, "DELETE", undefined, device.token))
+      .status,
+    409,
+    "receipt cannot be cleared before synchronization",
+  );
+  assert.deepEqual(await run("a"), { ok: true });
+  assert.equal(
+    (
+      await (
+        await send(
+          `/v1/captures/${captureId}/status`,
+          "GET",
+          undefined,
+          device.token,
+        )
+      ).json()
+    ).status,
+    "synced",
+  );
+  assert.deepEqual(await run("b"), { ok: true });
+  assert.deepEqual(
+    await run("b", "consume"),
+    { ok: 0 },
+    "another device does not import a synchronized capture twice",
+  );
+  const copied = database("b");
+  assert.equal(
+    copied
+      .prepare("SELECT count(*) AS n FROM nodes WHERE title='Sync capture'")
+      .get().n,
+    1,
+  );
+  copied.close();
+  assert.equal(
+    (await send(`/v1/captures/${captureId}`, "DELETE", undefined, device.token))
+      .status,
+    200,
+  );
   assert.ok(
     [...env.BUCKET.objects.keys()].every((key) =>
-      key.startsWith(`objects/${notebook}/`),
+      /^objects\/[0-9a-f-]{36}\/[0-9a-f]{64}$/.test(key),
     ),
   );
   assert.ok(env.BUCKET.objects.size > 0, "attachment transfer is covered");
   console.log(
-    "PASS two Rust replicas: initial discovery, bidirectional updates, unchanged deduplication, lost response with later edits, conflicts, cloud CRUD, deletion and attachment transfer",
+    "PASS two Rust replicas: initial discovery, bidirectional updates, unchanged deduplication, lost response with later edits, all conflict choices, stale choices, accepted cloud response loss, capture receipts, cloud CRUD, deletion and attachment transfer",
   );
 } finally {
   server.close();

@@ -75,6 +75,10 @@ pub enum WorkspaceCommand {
         parent: Option<Uuid>,
         path: std::path::PathBuf,
     },
+    ExportMarkdown {
+        id: DocumentId,
+        path: std::path::PathBuf,
+    },
     Preferences,
     SetPreferences(Preferences),
 }

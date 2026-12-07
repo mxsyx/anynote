@@ -144,6 +144,26 @@ impl Backend {
                                         ),
                                     })
                                 }
+                                C::ExportMarkdown { id, path } => {
+                                    let ticket = queue.submit(move |catalog| {
+                                        let reader = catalog.notebook(&id.notebook().to_string())?.read();
+                                        Ok(anynote_services::open_export::export_note_markdown(
+                                            &reader,
+                                            &id.note().to_string(),
+                                            &path,
+                                            &Default::default(),
+                                        ))
+                                    }).map_err(storage)?;
+                                    tokio::task::spawn_blocking(move || ticket.wait())
+                                        .await
+                                        .map_err(|_| ServiceError::new(ErrorCode::Storage))?
+                                        .map_err(storage)?
+                                        .map_err(|error| match error {
+                                            anynote_services::archive::ArchiveError::Storage(error) => storage(error),
+                                            _ => ServiceError::new(ErrorCode::Storage),
+                                        })?;
+                                    Ok(R::Done)
+                                }
                                 C::Import { book, parent, path } => {
                                     tokio::task::spawn_blocking(move || {
                                         use anynote_services::importer::*;

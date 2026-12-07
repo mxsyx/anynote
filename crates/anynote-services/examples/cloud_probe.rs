@@ -28,12 +28,44 @@ async fn run(input: Value) -> CloudResult<Value> {
     if op == "stringify" {
         return Ok(json!(stringify(&input["value"])?));
     }
-    if op == "manifest" {
-        let m = Manifest::parse(string("bytes")?.as_bytes())?;
-        return Ok(json!({"bytes":String::from_utf8_lossy(m.bytes()),"hash":m.hash()}));
-    }
     let root = Path::new(string("root")?);
     std::fs::create_dir_all(root)?;
+    if op == "init" {
+        let queue = WriteQueue::open(Path::new(string("dataRoot")?), 2)?;
+        let (book, note) = queue
+            .submit(|catalog| {
+                let book = catalog.create_notebook("Sync acceptance")?;
+                let note = catalog
+                    .notebook(&book.id)?
+                    .create_node(&CreateNode::note("Acceptance", "Initial"), &[])?;
+                Ok((book.id, note.node.id))
+            })?
+            .wait()?;
+        return Ok(json!({"notebook":book,"note":note}));
+    }
+    if op == "edit" {
+        let queue = WriteQueue::open(Path::new(string("dataRoot")?), 2)?;
+        let book = string("notebook")?.to_owned();
+        let note = string("note")?.to_owned();
+        let body = string("body")?.to_owned();
+        queue
+            .submit(move |catalog| {
+                let book = catalog.notebook(&book)?;
+                let revision = book.read().note(&note)?.node.revision;
+                book.save_note(
+                    &note,
+                    revision,
+                    &NotePatch {
+                        title: None,
+                        body: Some(body),
+                    },
+                    &[],
+                )?;
+                Ok(())
+            })?
+            .wait()?;
+        return Ok(json!(true));
+    }
     let connection: RecoveryConnection = serde_json::from_value(input["connection"].clone())?;
     let client = CloudClient::new(
         connection,
@@ -50,46 +82,34 @@ async fn run(input: Value) -> CloudResult<Value> {
     if op == "test" {
         return Ok(json!({"capabilities":client.test(&cancel).await?.capabilities}));
     }
-    if op == "discover" {
-        return Ok(serde_json::to_value(
-            client.discover(input["cursor"].as_str(), &cancel).await?,
-        )?);
-    }
-    if op == "sync" || op == "sync-download" {
+    if op == "sync" || op == "sync-download" || op == "sync-resolve" {
         let queue = WriteQueue::open(Path::new(string("dataRoot")?), 2)?;
-        if op == "sync" {
-            synchronize_notebook(&client, &queue, root, string("notebook")?, &cancel).await?;
+        if op == "sync" || op == "sync-resolve" {
+            let outcome = if op == "sync-resolve" {
+                resolve_sync_conflict(
+                    &client,
+                    &queue,
+                    root,
+                    string("notebook")?,
+                    &cancel,
+                    string("plan")?,
+                    serde_json::from_value(input["resolution"].clone())?,
+                )
+                .await?
+            } else {
+                synchronize_notebook(&client, &queue, root, string("notebook")?, &cancel).await?
+            };
+            if let SyncOutcome::Conflict(conflict) = outcome {
+                return Ok(json!({"conflict":conflict}));
+            }
         } else {
             download_synced_notebook(&client, &queue, root, string("notebook")?, &cancel).await?;
         }
         return Ok(json!(true));
     }
-    let identity: TransferIdentity = serde_json::from_value(input["identity"].clone())?;
-    let mut session = TransferSession::open(root, identity)?;
-    if op == "pair" {
-        return Ok(serde_json::to_value(
-            client
-                .pair_capture_device(
-                    &session.identity().notebook_id,
-                    &session.identity().lineage_id,
-                    &cancel,
-                )
-                .await?,
-        )?);
-    }
-    if op == "devices" {
-        return Ok(serde_json::to_value(
-            client.capture_devices(&cancel).await?,
-        )?);
-    }
-    if op == "revoke" {
-        client
-            .revoke_capture_device(string("device")?, &cancel)
-            .await?;
-        return Ok(json!(true));
-    }
     if op == "consume" {
         let queue = WriteQueue::open(Path::new(string("dataRoot")?), 2)?;
+        let session = sync_session(&client, root, string("notebook")?)?;
         return Ok(json!(
             consume_captures(
                 &client,
@@ -102,78 +122,5 @@ async fn run(input: Value) -> CloudResult<Value> {
             .await?
         ));
     }
-    if op == "cursor" {
-        return Ok(serde_json::to_value(session.cursor()?)?);
-    }
-    if op == "prepare-manifest" {
-        let m = Manifest::parse(string("bytes")?.as_bytes())?;
-        prepare_manifest(
-            &mut session,
-            &m,
-            Path::new(string("objects")?),
-            &Cancellation::default(),
-        )?;
-        return Ok(json!({"generationId":m.data().generation_id}));
-    }
-    if op == "prepare" {
-        let caps = client.test(&cancel).await?;
-        let pending = if caps.has("capture-v1") {
-            client
-                .pending_capture_acks(
-                    &session.identity().notebook_id,
-                    &session.identity().lineage_id,
-                    &cancel,
-                )
-                .await?
-        } else {
-            Vec::new()
-        };
-        let notebook = string("notebook")?.to_owned();
-        let data_root = Path::new(string("dataRoot")?).to_owned();
-        let queue = WriteQueue::open(&data_root, 2)?;
-        let temp = data_root.clone();
-        let mut frozen = queue
-            .submit(move |s| s.capture_snapshot(&notebook, &temp, &Cancellation::default()))?
-            .wait()?;
-        let manifest = prepare_upload_with_projection(
-            &mut session,
-            &mut frozen,
-            input["head"].as_str().unwrap_or(""),
-            input["createdAt"]
-                .as_str()
-                .unwrap_or("2026-11-08T12:00:00.000Z"),
-            UploadProjection {
-                backup_set: None,
-                browse: caps.has("browse-snapshot-v1"),
-                captures: caps.has("capture-v1").then_some(&pending),
-            },
-            &Cancellation::default(),
-        )?;
-        return Ok(
-            json!({"generationId":manifest.data().generation_id,"bytes":String::from_utf8_lossy(manifest.bytes())}),
-        );
-    }
-    if op == "resume" {
-        return Ok(serde_json::to_value(
-            resume_upload(&client, &mut session, &cancel).await?,
-        )?);
-    }
-    if op == "abandon" {
-        return Ok(serde_json::to_value(
-            abandon_upload(&client, &mut session, &cancel).await?,
-        )?);
-    }
-    if op == "restore" {
-        return Ok(serde_json::to_value(
-            restore(
-                &client,
-                &mut session,
-                string("generation")?,
-                Path::new(string("destination")?),
-                &cancel,
-            )
-            .await?,
-        )?);
-    }
-    Err(CloudError::new("PROBE_OPERATION"))
+    Err(CloudError::new("PROBE_INPUT"))
 }

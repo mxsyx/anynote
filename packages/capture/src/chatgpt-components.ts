@@ -370,10 +370,17 @@ export function convertComponents(body: string, groups: ImageGroup[] = []) {
       group?.incomplete ||
       images.length !== group?.images.length
     ) {
-      value += "\n\n> 图片组未完整解析，请在原对话加载图片后重新采集。";
+      const reason = !groups.length
+        ? `正文包含 ${imageTags.length} 个图片组，但未从这条消息的页面区域读取到图片组。`
+        : groups.length !== imageTags.length
+          ? `正文包含 ${imageTags.length} 个图片组，页面识别到 ${groups.length} 个，无法确定对应关系。`
+          : !images.length
+            ? "已定位图片组，但未取得可用的图片地址。"
+            : "部分图片地址不可用，已保留能够读取的图片。";
+      value += `\n\n> 图片组未完整解析：${reason}`;
       missing.push({
         name: `图片组 ${index + 1}`,
-        reason: "未能将组件与已加载图片完整对应，未使用搜索词替代原图。",
+        reason,
       });
     }
     edits.push({

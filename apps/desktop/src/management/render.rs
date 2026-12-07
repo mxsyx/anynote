@@ -41,9 +41,8 @@ impl ManagementView {
             job.operation(),
             Some(
                 Operation::LocalBackup { .. }
-                    | Operation::BackupCloudAll { .. }
                     | Operation::SyncCloudAll { .. }
-                    | Operation::CloudBackup { .. }
+                    | Operation::ResolveSync { .. }
             )
         );
         view = view.child(
@@ -64,7 +63,11 @@ impl ManagementView {
             });
             view = view.child(
                 Progress::new("management-backup-progress")
-                    .accessibility_label(anynote_core::tr!("management.backup_progress"))
+                    .accessibility_label(if self.page == Page::Cloud {
+                        anynote_core::tr!("management.sync.progress")
+                    } else {
+                        anynote_core::tr!("management.backup_progress")
+                    })
                     .value(value.unwrap_or(0.))
                     .loading(status.is_active() && value.is_none()),
             );

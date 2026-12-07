@@ -7,109 +7,257 @@
     <link rel="icon" href="/icons/icon32.png" />
   </head>
   <body>
-    <header>
-      <span class="brand"
-        ><img
-          src="/icons/icon128.png"
-          width="28"
-          height="28"
-          alt=""
-        />AnyNote</span
-      >
-      <button
-        id="open-settings"
-        data-icon="settings"
-        aria-label="设置"
-        title="设置"
-      >
-        设置
-      </button>
-      <button id="close-settings" data-icon="back" hidden>返回采集</button>
-    </header>
-    <main>
-      <div id="capture-page">
-        <label
-          >采集记录<select id="tasks">
-            <option value="">尚无采集</option>
-          </select></label
+    <div class="panel-shell">
+      <header class="app-header">
+        <a class="brand" id="brand" href="#capture" aria-label="AnyNote 采集">
+          <img src="/icons/icon128.png" width="20" height="20" alt="" />AnyNote
+        </a>
+        <button
+          id="open-settings"
+          class="icon-button ghost"
+          data-icon="settings"
+          aria-label="设置"
+          title="设置"
+        ></button>
+        <button
+          id="close-settings"
+          class="ghost back-button"
+          data-icon="back"
+          hidden
         >
-        <section id="capture" hidden>
-          <label>标题<input id="title" maxlength="240" /></label>
-          <p id="source" class="source"></p>
-          <label
-            >Markdown<textarea id="body" spellcheck="false"></textarea>
-          </label>
-          <section>
-            <div class="section-heading">
-              <h2>媒体文件</h2>
-              <button data-icon="download" id="download">下载媒体</button>
+          返回采集
+        </button>
+        <h1 id="settings-title" hidden>设置</h1>
+      </header>
+      <main id="capture-page" class="page">
+        <section id="empty-state" class="empty-state">
+          <div class="empty-content">
+            <span class="empty-icon" data-icon="inbox"></span>
+            <h1>还没有采集内容</h1>
+            <div class="instruction-row">
+              <span data-icon="selection"></span>
+              <div>
+                <h2>网页选区</h2>
+                <p>选中文字，右键选择「采集到 AnyNote」</p>
+              </div>
             </div>
-            <ul id="media"></ul>
+            <div class="instruction-row">
+              <span data-icon="chat"></span>
+              <div>
+                <h2>ChatGPT 对话</h2>
+                <p>在对话页点击「采集对话」</p>
+              </div>
+            </div>
+          </div>
+          <footer class="empty-footer">
+            <button id="empty-settings">设置云端</button>
+            <p class="hint">也可以直接导出采集包</p>
+          </footer>
+        </section>
+        <section id="capture" class="capture-layout" hidden>
+          <div class="capture-scroll">
+            <div class="field">
+              <label for="tasks">采集记录</label>
+              <div class="record-selector">
+                <select id="tasks">
+                  <option value="">尚无采集</option></select
+                ><button
+                  id="delete-task"
+                  class="icon-button"
+                  data-icon="trash"
+                  aria-label="删除记录"
+                  title="删除记录"
+                ></button>
+              </div>
+            </div>
+            <div class="field title-field">
+              <input id="title" maxlength="240" aria-label="标题" />
+              <div class="source-row">
+                <span data-icon="link"></span>
+                <p id="source" class="source"></p>
+              </div>
+            </div>
+            <div class="field editor-field">
+              <div class="section-heading">
+                <label for="body">正文</label
+                ><button
+                  id="copy"
+                  class="ghost"
+                  data-icon="copy"
+                  title="复制 Markdown 不包含附件"
+                >
+                  复制 Markdown
+                </button>
+              </div>
+              <textarea id="body" spellcheck="false"></textarea>
+            </div>
+            <section class="media-section">
+              <div class="section-heading">
+                <button
+                  id="toggle-media"
+                  class="ghost disclosure-button"
+                  aria-expanded="true"
+                  aria-controls="media"
+                >
+                  <span id="media-chevron" data-icon="chevron"></span
+                  >媒体文件</button
+                ><button
+                  id="download"
+                  class="ghost accent"
+                  data-icon="download"
+                >
+                  下载媒体
+                </button>
+              </div>
+              <ul id="media" class="media-list"></ul>
+            </section>
+          </div>
+          <footer class="capture-footer">
+            <div class="save-actions">
+              <button id="cloud-upload">导入云端</button
+              ><button
+                id="export"
+                class="primary"
+                title="在桌面端通过「导入网页 → 采集包」打开"
+              >
+                导出 .anyclip
+              </button>
+            </div>
+          </footer>
+        </section>
+      </main>
+      <main id="settings-page" class="page settings-page" hidden>
+        <section id="cloud-login" class="pairing-page">
+          <h2>连接云端</h2>
+          <form id="cloud-form" novalidate>
+            <fieldset id="pairing-fields">
+              <div class="field">
+                <label for="cloud-endpoint">Worker 地址</label
+                ><input
+                  id="cloud-endpoint"
+                  type="url"
+                  inputmode="url"
+                  placeholder="https://your-worker.workers.dev"
+                  autocomplete="url"
+                  aria-describedby="endpoint-error"
+                />
+                <p id="endpoint-error" class="field-error" hidden></p>
+              </div>
+              <div class="field">
+                <label for="cloud-code">一次性配对码</label>
+                <div class="password-input">
+                  <input
+                    id="cloud-code"
+                    type="password"
+                    placeholder="粘贴一次性配对码"
+                    autocomplete="off"
+                    spellcheck="false"
+                    aria-describedby="code-error"
+                  /><button
+                    id="toggle-code"
+                    class="icon-button ghost"
+                    type="button"
+                    data-icon="eye"
+                    aria-label="显示配对码"
+                    aria-pressed="false"
+                  ></button>
+                </div>
+                <p id="code-error" class="field-error" hidden></p>
+              </div>
+              <button id="cloud-connect" class="primary" type="submit">
+                配对登录
+              </button>
+            </fieldset>
+          </form>
+          <details class="pairing-help">
+            <summary>如何获取配对码</summary>
+            <p>
+              在桌面端打开笔记本，进入「应用 → 备份与恢复」（macOS
+              为「Anynote」菜单），在 Cloudflare 目标中选择「采集设备 →
+              生成一次性配对码」。
+            </p>
+            <p>尚无目标时，先添加目标并完成一次备份。</p>
+          </details>
+          <p class="hint">授权仅在本次浏览器会话有效。</p>
+        </section>
+        <fieldset id="cloud-library" class="cloud-library" hidden>
+          <section class="connection-card">
+            <div class="section-heading">
+              <div class="connection-title">
+                <h2>Cloudflare 笔记</h2>
+                <span class="badge saved">已连接</span>
+              </div>
+              <button id="cloud-logout" class="ghost">退出登录</button>
+            </div>
+            <div class="section-heading">
+              <p id="cloud-time" class="hint"></p>
+              <button
+                id="cloud-refresh"
+                class="icon-button ghost"
+                data-icon="refresh"
+                title="刷新目录"
+                aria-label="刷新目录"
+              ></button>
+            </div>
           </section>
-          <label class="check"
-            ><input
-              id="allow-missing"
-              type="checkbox"
-            />允许保留未下载媒体的缺失说明</label
-          >
-          <div class="actions">
-            <button data-icon="trash" id="delete-task">删除记录</button>
-            <button data-icon="copy" id="copy">复制 Markdown</button
-            ><button data-icon="upload" id="cloud-upload">导入云端</button
-            ><button data-icon="archive" id="export" class="primary">
-              导出 .anyclip
+          <div class="tabs" role="tablist" aria-label="云端内容">
+            <button
+              id="directory-tab"
+              role="tab"
+              aria-selected="true"
+              aria-controls="directory-panel"
+            >
+              目录</button
+            ><button
+              id="inbox-tab"
+              role="tab"
+              aria-selected="false"
+              aria-controls="inbox-panel"
+              tabindex="-1"
+            >
+              采集箱
             </button>
           </div>
-          <p id="capture-status" role="status" aria-live="polite"></p>
-          <p class="hint">
-            采集包包含已保存文件；普通 Markdown
-            复制不携带附件。文件导入：桌面端“导入网页 → 采集包”。
-          </p>
-        </section>
-      </div>
-      <div id="settings-page" hidden>
-        <h1>设置</h1>
-        <section class="cloud">
-          <h2>Cloudflare 笔记</h2>
-          <div id="cloud-login">
-            <p class="hint">
-              桌面端先打开一本 Notebook，再进入顶部菜单“应用 →
-              备份与恢复”（macOS 为“Anynote”菜单）。在页面下方“远端备份”的
-              Cloudflare 目标卡片中，点击“采集设备 → 生成一次性配对码”。
-            </p>
-            <p class="hint">
-              尚无目标时，先点击“添加目标”并完成一次备份。“设置 →
-              从云端恢复”用于恢复已有备份，不生成配对码。
-            </p>
-            <label
-              >Worker 地址<input
-                id="cloud-endpoint"
-                type="url"
-                placeholder="https://your-worker.workers.dev" /></label
-            ><label
-              >配对码<input
-                id="cloud-code"
-                type="password"
-                autocomplete="off" /></label
-            ><button data-icon="login" id="cloud-connect">配对登录</button>
-          </div>
-          <div id="cloud-library" hidden>
-            <div class="actions">
-              <button data-icon="refresh" id="cloud-refresh">刷新目录</button
-              ><button data-icon="folder" id="cloud-root">选根目录</button
-              ><button data-icon="logout" id="cloud-logout">退出登录</button>
+          <section
+            id="directory-panel"
+            role="tabpanel"
+            aria-labelledby="directory-tab"
+          >
+            <div class="target-bar">
+              <p>
+                当前导入目录：<strong id="cloud-target">笔记本根目录</strong>
+              </p>
+              <button id="cloud-root">根目录</button>
             </div>
-            <p id="cloud-time" class="hint"></p>
-            <p id="cloud-target"></p>
-            <ul id="cloud-tree"></ul>
-            <h3>采集箱</h3>
-            <div id="cloud-inbox"></div>
+            <ul id="cloud-tree" class="cloud-tree"></ul>
+            <button id="cloud-select-target" class="primary">
+              选为导入目录
+            </button>
+          </section>
+          <section
+            id="inbox-panel"
+            role="tabpanel"
+            aria-labelledby="inbox-tab"
+            hidden
+          >
+            <div id="cloud-inbox" class="inbox-list"></div>
+          </section>
+          <section id="cloud-detail" class="note-detail" hidden>
+            <button id="cloud-close-note" class="ghost" data-icon="back">
+              返回列表
+            </button>
             <article id="cloud-note"></article>
-          </div>
-        </section>
-      </div>
-      <p id="status" role="status" aria-live="polite"></p>
-    </main>
+          </section>
+        </fieldset>
+      </main>
+      <p
+        id="status"
+        class="notification"
+        hidden
+        role="status"
+        aria-live="polite"
+      ></p>
+    </div>
     <script type="module" src="/src/panel.js"></script>
   </body>
 </html>

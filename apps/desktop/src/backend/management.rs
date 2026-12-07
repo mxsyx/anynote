@@ -16,14 +16,27 @@ pub(super) fn load(store: &RuntimeState, tasks: &TaskHistory) -> ServiceResult<V
         Some(bytes) => match serde_json::from_slice(&bytes) {
             Ok(jobs) => jobs,
             Err(_) => {
+                // Retired cloud operations must not erase unrelated local task history.
+                let readable = serde_json::from_slice::<Vec<serde_json::Value>>(&bytes)
+                    .ok()
+                    .map(|rows| {
+                        rows.into_iter()
+                            .filter_map(|row| serde_json::from_value::<JobDetails>(row).ok())
+                            .collect::<Vec<_>>()
+                    });
                 // Unreadable presentation history must not block access to notebooks.
                 // Preserve it for diagnosis without replaying any recorded operation.
                 if store.read("management.jobs.damaged.v1")?.is_none() {
                     store.write("management.jobs.damaged.v1", &bytes)?;
                 }
-                store.write(KEY, b"[]")?;
-                eprintln!("backend: unreadable management history preserved; task reports reset");
-                Vec::new()
+                let jobs = readable.unwrap_or_default();
+                store.write(
+                    KEY,
+                    &serde_json::to_vec(&jobs)
+                        .map_err(|_| ServiceError::new(ErrorCode::Storage))?,
+                )?;
+                eprintln!("backend: retired or unreadable management reports preserved separately");
+                jobs
             }
         },
         None => Vec::new(),

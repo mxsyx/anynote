@@ -9,17 +9,11 @@ import {
 import { localizeBody } from "@anynote/capture/markdown.js";
 import { resourceIds } from "@anynote/protocol/markdown.js";
 import {
-  browseSchema,
   captureTargetSchema,
-  captureAcksSchema,
   libraryNoteSchema,
 } from "@anynote/protocol/cloud-capture.js";
-import type {
-  SnapshotManifest,
-  WorkerEnv,
-  SqlRow,
-} from "@anynote/types/runtime.js";
-import { gate, state, usable } from "./maintenance.js";
+import type { WorkerEnv, SqlRow } from "@anynote/types/runtime.js";
+import { libraryTree, libraryNote } from "./library.js";
 
 const uuid = z.string().uuid(),
   number = z.number().int().nonnegative().safe();
@@ -67,58 +61,6 @@ function secret() {
 }
 async function tokenHash(value: string) {
   return sha256(new TextEncoder().encode(value));
-}
-
-async function manifest(
-  env: WorkerEnv,
-  generation: SqlRow,
-): Promise<SnapshotManifest> {
-  const object = await dataStore(env).get(
-    `manifests/${generation.notebook_id}/${generation.id}.json`,
-  );
-  if (!object) fail("备份清单不可用", 409);
-  const data = new Uint8Array(await object.arrayBuffer());
-  if ((await sha256(data)) !== generation.manifest_hash)
-    fail("备份清单校验失败", 409);
-  return JSON.parse(new TextDecoder().decode(data));
-}
-async function objectJson(
-  env: WorkerEnv,
-  book: string,
-  descriptor: { hash: string; size: number },
-) {
-  const object = await dataStore(env).get(`objects/${book}/${descriptor.hash}`);
-  if (!object || object.size !== descriptor.size) fail("浏览对象不可用", 409);
-  const data = new Uint8Array(await object.arrayBuffer());
-  if ((await sha256(data)) !== descriptor.hash) fail("浏览对象校验失败", 409);
-  return JSON.parse(new TextDecoder().decode(data));
-}
-
-/** These writes are appended to the existing generation publication transaction. */
-export async function captureAcknowledgments(
-  env: WorkerEnv,
-  m: SnapshotManifest,
-) {
-  if (!m.captureAcks) return [];
-  const values = captureAcksSchema.parse(
-    await objectJson(env, m.notebookId, m.captureAcks),
-  );
-  return values.map((ack) =>
-    env.DB.prepare(
-      "UPDATE captures SET status='backedUp',backed_up_generation=?,claim_id=NULL,claim_until=0 WHERE id=? AND digest=? AND notebook_id=? AND lineage_id=? AND status='applied' AND note_id=? AND applied_seq=? AND applied_seq<=? AND writer_id=? AND writer_epoch=?",
-    ).bind(
-      m.generationId,
-      ack.captureId,
-      ack.digest,
-      m.notebookId,
-      m.lineageId,
-      ack.noteId,
-      ack.appliedSeq,
-      m.snapshotSeq,
-      m.deviceId,
-      m.writerEpoch,
-    ),
-  );
 }
 
 /** Device credentials are intentionally accepted only by these narrowly scoped routes. */
@@ -197,7 +139,7 @@ export async function captureRoutes(
       return response({
         protocolVersion: 1,
         schemaVersions: [5],
-        capabilities: ["capture-v1", "browse-snapshot-v1"],
+        capabilities: ["capture-v1", "browse-sync-v1"],
       });
     if (path === "/v1/pairings" && request.method === "POST") {
       if (!admin) fail("需要桌面授权", 403);
@@ -207,12 +149,12 @@ export async function captureRoutes(
         .parse(await json(request, 1024));
       if (
         !(await env.DB.prepare(
-          "SELECT 1 FROM branches WHERE notebook_id=? AND lineage_id=? AND head!=''",
+          "SELECT 1 FROM sync_records WHERE notebook_id=? AND table_name='notebook_meta' AND row_json IS NOT NULL AND notebook_id=?",
         )
           .bind(p.notebookId, p.lineageId)
           .first())
       )
-        fail("请先完成一次云备份", 409);
+        fail("请先完成一次同步", 409);
       await env.DB.prepare("DELETE FROM capture_pairings WHERE expires_at<=?")
         .bind(Date.now())
         .run();
@@ -244,7 +186,7 @@ export async function captureRoutes(
     if (path === "/v1/library/notebooks" && request.method === "GET") {
       const rows = (
         await env.DB.prepare(
-          "SELECT b.notebook_id AS notebookId,b.lineage_id AS lineageId,g.id AS generationId,g.created_at AS publishedAt FROM branches b JOIN generations g ON g.id=b.head WHERE g.status='committed' AND (? IS NULL OR (b.notebook_id=? AND b.lineage_id=?)) ORDER BY g.created_at DESC LIMIT 100",
+          "SELECT notebook_id AS notebookId,notebook_id AS lineageId,notebook_id AS generationId,json_extract(row_json,'$.name') AS name FROM sync_records WHERE table_name='notebook_meta' AND row_json IS NOT NULL AND (? IS NULL OR (notebook_id=? AND notebook_id=?)) ORDER BY notebook_id LIMIT 100",
         )
           .bind(
             device?.notebook_id ?? null,
@@ -262,49 +204,23 @@ export async function captureRoutes(
       const [, book, lineage, generationId, route, noteId, resourceId] =
         library;
       scope(book, lineage);
-      const generation = await env.DB.prepare(
-        "SELECT * FROM generations WHERE id=? AND notebook_id=? AND lineage_id=? AND status='committed'",
-      )
-        .bind(generationId, book, lineage)
-        .first();
-      if (!generation || !(await usable(env, generation)))
-        fail("备份版本不可用，请刷新", 409);
-      await state(env, book);
-      const guard = crypto.randomUUID(),
-        pin = `browse.${device?.id || "admin"}.${generationId}`;
-      await env.DB.batch([
-        gate(
-          env,
-          book,
-          guard,
-          "NOT EXISTS(SELECT 1 FROM retired_generations WHERE id=?)",
-          [generationId],
-        ),
-        env.DB.prepare(
-          "INSERT INTO restore_pins VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET expires_at=excluded.expires_at",
-        ).bind(pin, book, generationId, Date.now() + 15 * 60000),
-        env.DB.prepare("DELETE FROM transaction_guard WHERE id=?").bind(guard),
-      ]);
-      const m = await manifest(env, generation);
-      if (!m.browse) fail("此备份没有浏览数据，请从桌面发布新备份", 409);
-      const browse = browseSchema.parse(m.browse);
+      if (generationId !== book || lineage !== book)
+        fail("同步目录已变化，请刷新", 409);
       const parent = url.searchParams.get("parentId") || "root",
         page = Number(url.searchParams.get("page") || 0);
-      if (
-        route === "tree" &&
-        ((parent !== "root" && !uuid.safeParse(parent).success) ||
+      if (route === "tree") {
+        if (
+          (parent !== "root" && !uuid.safeParse(parent).success) ||
           !Number.isSafeInteger(page) ||
-          page < 0)
-      )
-        fail("目录分页无效");
-      const key =
-          route === "tree" ? `tree/${parent}/${page}` : `note/${noteId}`,
-        entry = browse.objects.find((o) => o.path === key);
-      if (!entry) {
-        if (route === "tree") return response({ nodes: [], next: null });
-        fail("笔记不存在", 404);
+          page < 0
+        )
+          fail("目录分页无效");
+        return response(
+          await libraryTree(env, book, parent === "root" ? null : parent, page),
+        );
       }
-      const value = await objectJson(env, book, entry);
+      const value = await libraryNote(env, book, noteId);
+      if (!value) fail("笔记不存在", 404);
       if (!resourceId) return response(value);
       const note = libraryNoteSchema.parse(value),
         resource = note.resources.find((r) => r.id === resourceId);
@@ -332,17 +248,16 @@ export async function captureRoutes(
         .strict()
         .parse(await json(request));
       scope(p.target.notebookId, p.target.lineageId);
-      const generation = await env.DB.prepare(
-        "SELECT * FROM generations WHERE id=? AND notebook_id=? AND lineage_id=? AND status='committed'",
-      )
-        .bind(
-          p.target.observedGenerationId,
-          p.target.notebookId,
-          p.target.lineageId,
+      if (
+        p.target.observedGenerationId !== p.target.notebookId ||
+        p.target.lineageId !== p.target.notebookId ||
+        !(await env.DB.prepare(
+          "SELECT 1 FROM sync_records WHERE notebook_id=? AND table_name='notebook_meta' AND row_json IS NOT NULL",
         )
-        .first();
-      if (!generation || !(await usable(env, generation)))
-        fail("目录版本已失效，请刷新", 409);
+          .bind(p.target.notebookId)
+          .first())
+      )
+        fail("同步目录已失效，请刷新", 409);
       const digest = await captureDigest(p.manifest),
         prior = await env.DB.prepare("SELECT * FROM captures WHERE id=?")
           .bind(p.manifest.captureId)
@@ -362,7 +277,7 @@ export async function captureRoutes(
         .bind(p.target.notebookId)
         .first();
       if (!prior && count!.count >= 100)
-        fail("云端采集箱已满，请清理已备份的采集副本", 409);
+        fail("云端采集箱已满，请清理已同步的采集副本", 409);
       const guard = crypto.randomUUID();
       await env.DB.batch([
         env.DB.prepare(
@@ -437,32 +352,26 @@ export async function captureRoutes(
       );
     }
     if (path === "/v1/captures/claim" && request.method === "POST") {
-      if (!admin) fail("需要当前桌面 writer", 403);
+      if (!admin) fail("需要桌面授权", 403);
       const p = z
         .object({
           notebookId: uuid,
           lineageId: uuid,
-          deviceId: uuid,
-          writerEpoch: number,
           exclude: z.array(uuid).max(100).default([]),
         })
         .strict()
         .parse(await json(request, 8192));
       const claimId = crypto.randomUUID();
       const row = await env.DB.prepare(
-        "UPDATE captures SET claim_id=?,claim_until=?,writer_id=?,writer_epoch=? WHERE id=(SELECT c.id FROM captures c JOIN branches b ON b.notebook_id=c.notebook_id AND b.lineage_id=c.lineage_id WHERE c.notebook_id=? AND c.lineage_id=? AND c.id NOT IN (SELECT value FROM json_each(?)) AND c.status IN ('queued','applied') AND (c.claim_until<? OR c.writer_epoch!=b.writer_epoch OR c.writer_id!=b.writer_id) AND b.writer_id=? AND b.writer_epoch=? ORDER BY c.created_at LIMIT 1) RETURNING *",
+        "UPDATE captures SET claim_id=?,claim_until=? WHERE id=(SELECT id FROM captures WHERE notebook_id=? AND lineage_id=? AND id NOT IN (SELECT value FROM json_each(?)) AND status='queued' AND claim_until<? ORDER BY created_at LIMIT 1) RETURNING *",
       )
         .bind(
           claimId,
           Date.now() + 20 * 60000,
-          p.deviceId,
-          p.writerEpoch,
           p.notebookId,
           p.lineageId,
           JSON.stringify(p.exclude),
           Date.now(),
-          p.deviceId,
-          p.writerEpoch,
         )
         .first();
       return response(
@@ -491,9 +400,9 @@ export async function captureRoutes(
       const m = captureManifestSchema.parse(JSON.parse(row.manifest_json));
       const descriptor = [m.body, ...m.assets].find((a) => a.sha256 === hash);
       if (!operation && request.method === "DELETE") {
-        if (row.status !== "backedUp") fail("只能清理已备份的采集副本", 409);
+        if (row.status !== "synced") fail("只能清理已同步的采集副本", 409);
         await env.DB.prepare(
-          "UPDATE captures SET cleared=2 WHERE id=? AND status='backedUp'",
+          "UPDATE captures SET cleared=2 WHERE id=? AND status='synced'",
         )
           .bind(id)
           .run();
@@ -567,7 +476,7 @@ export async function captureRoutes(
         return response({ id, status: "queued" });
       }
       if (operation === "ack" && request.method === "POST") {
-        if (!admin) fail("需要当前桌面 writer", 403);
+        if (!admin) fail("需要桌面授权", 403);
         const p = z
           .object({
             claimId: uuid,
@@ -581,7 +490,7 @@ export async function captureRoutes(
         if (!p.needsTarget && (!p.noteId || p.appliedSeq === undefined))
           fail("归入回执不完整");
         const result = await env.DB.prepare(
-          "UPDATE captures SET status=?,note_id=?,applied_seq=?,claim_until=0 WHERE id=? AND claim_id=? AND target_version=? AND claim_until>? AND status IN ('queued','applied') AND EXISTS(SELECT 1 FROM branches WHERE notebook_id=captures.notebook_id AND lineage_id=captures.lineage_id AND writer_id=captures.writer_id AND writer_epoch=captures.writer_epoch) RETURNING id",
+          "UPDATE captures SET status=?,note_id=?,applied_seq=?,claim_until=0 WHERE id=? AND claim_id=? AND target_version=? AND claim_until>? AND status IN ('queued','applied') RETURNING id",
         )
           .bind(
             p.needsTarget ? "needs-target" : "applied",

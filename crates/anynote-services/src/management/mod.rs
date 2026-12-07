@@ -40,16 +40,9 @@ struct LocalTarget {
     name: String,
     target: crate::local_backup::Target,
 }
-#[derive(Clone, Serialize, Deserialize)]
-struct CloudTarget {
-    id: String,
-    name: String,
-    identity: TransferIdentity,
-}
 #[derive(Default, Serialize, Deserialize)]
 struct Settings {
     local: Option<LocalTarget>,
-    cloud: Vec<CloudTarget>,
 }
 const SETTINGS: &str = "management.settings.v2";
 struct Manager<'a> {
@@ -97,14 +90,6 @@ impl Manager<'_> {
             .local
             .iter()
             .find(|t| t.target.id == id)
-            .cloned()
-            .ok_or_else(|| CloudError::new("TARGET_NOT_FOUND"))
-    }
-    fn cloud(&self, id: &str) -> CloudResult<CloudTarget> {
-        self.settings
-            .cloud
-            .iter()
-            .find(|t| t.id == id)
             .cloned()
             .ok_or_else(|| CloudError::new("TARGET_NOT_FOUND"))
     }
@@ -190,9 +175,6 @@ pub fn execute(
             .map(|b| serde_json::from_slice(&b))
             .transpose()?
             .unwrap_or_default();
-        if settings.cloud.len() > 1000 {
-            return Err(CloudError::new("TARGET_LIMIT"));
-        }
         let mut manager = Manager {
             directory,
             queue,
@@ -228,16 +210,6 @@ fn error_message(e: &CloudError) -> &'static str {
             anynote_core::tr!("management.sync_conflict")
         }
         "SYNC_UNSUPPORTED" => anynote_core::tr!("management.sync_unsupported"),
-        "BACKUP_SETS_UNSUPPORTED" => {
-            anynote_core::tr!("management.this_cloud_service_does_not_support_full_backups_yet")
-        }
-        "BACKUP_SET_INCOMPLETE" => {
-            anynote_core::tr!("management.this_backup_is_incomplete_and_cannot_be_fully_restored")
-        }
-        "BACKUP_SET_NOT_FOUND" => anynote_core::tr!("management.backup_not_found_refresh_the_list"),
-        "BACKUP_SET_INVALID" | "BACKUP_DISCOVERY_INCOMPLETE" => {
-            anynote_core::tr!("management.could_not_fully_read_or_verify_the_backup_check")
-        }
         "CANCELLED" => {
             anynote_core::tr!("management.task_cancelled_committed_results_are_preserved")
         }
@@ -268,4 +240,10 @@ fn error_message(e: &CloudError) -> &'static str {
             "management.operation_incomplete_check_the_destination_permissions_and_error_code"
         ),
     }
+}
+
+pub fn sync_time(timestamp: u64) -> String {
+    chrono::DateTime::from_timestamp_millis(timestamp as i64)
+        .map(|date| date.format("%Y-%m-%d %H:%M:%S UTC").to_string())
+        .unwrap_or_default()
 }

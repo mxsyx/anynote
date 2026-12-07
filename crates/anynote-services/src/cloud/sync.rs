@@ -15,6 +15,11 @@ struct Mutation {
     row: Option<Value>,
     position: usize,
 }
+#[derive(Default, Serialize, Deserialize)]
+struct PendingSync {
+    mutations: Vec<Mutation>,
+    local: Vec<NotebookRecord>,
+}
 #[derive(Deserialize)]
 struct Changes {
     changes: Vec<SyncRecord>,
@@ -22,7 +27,7 @@ struct Changes {
     until: u64,
     more: bool,
 }
-type RecordMap = BTreeMap<(String, String), SyncRecord>;
+pub(super) type RecordMap = BTreeMap<(String, String), SyncRecord>;
 async fn changes(
     client: &CloudClient,
     book: &str,
@@ -63,16 +68,13 @@ async fn changes(
     }
     Ok((records, cursor))
 }
-fn session(client: &CloudClient, root: &Path, book: &str) -> CloudResult<TransferSession> {
+pub fn sync_session(client: &CloudClient, root: &Path, book: &str) -> CloudResult<TransferSession> {
     TransferSession::open(
         root,
         TransferIdentity {
             connection_id: client.connection.id.clone(),
             endpoint: client.connection.endpoint.clone(),
             notebook_id: book.into(),
-            lineage_id: book.into(),
-            direction: Direction::Download,
-            writer: None,
         },
     )
 }
@@ -96,7 +98,7 @@ async fn download_assets(
         let destination = checked_local_path(root, &path)?;
         // A content hash is immutable; verify existing bytes before reusing them.
         if destination.exists()
-            && super::restore::hash_file(&destination, Some(size), cancel)
+            && super::download::hash_file(&destination, Some(size), cancel)
                 .is_ok_and(|actual| actual == hash)
         {
             continue;
@@ -107,7 +109,7 @@ async fn download_assets(
             sha256: hash.into(),
             mime_type: None,
         };
-        let cached = super::restore::download_asset(
+        let cached = super::download::download_asset(
             client,
             session,
             "sync",
@@ -203,6 +205,10 @@ async fn push(
     result
 }
 
+mod conflict;
+use anynote_core::management::SyncResolution;
+pub use conflict::{SyncConflict, SyncOutcome};
+
 /// Three-way record merge. Conflicts preserve both copies and leave the local cursor unchanged.
 pub async fn synchronize_notebook(
     client: &CloudClient,
@@ -210,7 +216,38 @@ pub async fn synchronize_notebook(
     state_root: &Path,
     book: &str,
     cancel: &CancellationToken,
-) -> CloudResult<()> {
+) -> CloudResult<SyncOutcome> {
+    synchronize(client, queue, state_root, book, cancel, None).await
+}
+
+pub async fn resolve_sync_conflict(
+    client: &CloudClient,
+    queue: &WriteQueue,
+    state_root: &Path,
+    book: &str,
+    cancel: &CancellationToken,
+    plan: &str,
+    resolution: SyncResolution,
+) -> CloudResult<SyncOutcome> {
+    synchronize(
+        client,
+        queue,
+        state_root,
+        book,
+        cancel,
+        Some((plan, resolution)),
+    )
+    .await
+}
+
+async fn synchronize(
+    client: &CloudClient,
+    queue: &WriteQueue,
+    state_root: &Path,
+    book: &str,
+    cancel: &CancellationToken,
+    resolution: Option<(&str, SyncResolution)>,
+) -> CloudResult<SyncOutcome> {
     ensure(
         client.test(cancel).await?.has("record-sync-v1"),
         "SYNC_UNSUPPORTED",
@@ -228,7 +265,7 @@ pub async fn synchronize_notebook(
             Ok((catalog.notebook(&id)?.sync_snapshot(&key)?, root))
         })?
         .wait()?;
-    let transfer = session(client, state_root, book)?;
+    let transfer = sync_session(client, state_root, book)?;
     let (incoming, _) = changes(client, book, snapshot.cursor, cancel).await?;
     let mut baseline: RecordMap = snapshot
         .baseline
@@ -238,43 +275,86 @@ pub async fn synchronize_notebook(
         .collect();
     let mut remote = baseline.clone();
     remote.extend(incoming);
-    // A lost response may have committed our previous cut before local acknowledgement.
-    for pending in transfer
-        .read_with_limit::<Vec<Mutation>>("sync.pending", SNAPSHOT_BYTES)?
-        .unwrap_or_default()
-    {
-        let key = (pending.table, pending.key);
-        if let Some(current) = remote.get(&key)
-            && current.row == pending.row
-        {
-            baseline.insert(key, current.clone());
-        }
-    }
-    let local: BTreeMap<_, _> = snapshot
+    let mut local: BTreeMap<_, _> = snapshot
         .records
         .iter()
         .map(|r| ((r.table.clone(), r.key.clone()), r.row.clone()))
         .collect();
+    // Recover accepted choices as well as uploads after a lost commit response.
+    let pending = transfer
+        .read_with_limit::<PendingSync>("sync.pending", SNAPSHOT_BYTES)?
+        .unwrap_or_default();
+    let previous: BTreeMap<_, _> = pending
+        .local
+        .iter()
+        .map(|r| ((r.table.clone(), r.key.clone()), &r.row))
+        .collect();
+    for pending in pending.mutations {
+        let key = (pending.table, pending.key);
+        if let Some(current) = remote.get(&key)
+            && current.row == pending.row
+        {
+            if local.get(&key) == previous.get(&key).copied() {
+                if let Some(row) = &current.row {
+                    local.insert(key.clone(), row.clone());
+                } else {
+                    local.remove(&key);
+                }
+            }
+            baseline.insert(key, current.clone());
+        }
+    }
+    let conflicts = conflict::conflicting_keys(&baseline, &local, &remote);
+    let fingerprint = conflict::fingerprint(&snapshot.records, &remote)?;
+    let choice = if let Some((plan, choice)) = resolution {
+        ensure(fingerprint == plan, "SYNC_PLAN_CHANGED")?;
+        Some(choice)
+    } else {
+        None
+    };
+    if !conflicts.is_empty() && choice.is_none() {
+        return Ok(SyncOutcome::Conflict(SyncConflict::new(
+            fingerprint,
+            &conflicts,
+            &local,
+            &remote,
+        )));
+    }
+    if choice == Some(SyncResolution::KeepBoth) {
+        conflict::preserve_local(queue, &snapshot.records, &root, book, &fingerprint, cancel)?;
+    }
     let keys: std::collections::BTreeSet<_> = local.keys().chain(remote.keys()).cloned().collect();
     let mut mutations = Vec::new();
     for key in keys {
         let before = baseline.get(&key).and_then(|r| r.row.as_ref());
         let here = local.get(&key);
         let there = remote.get(&key).and_then(|r| r.row.as_ref());
-        if here != before && there != before && here != there {
-            return Err(CloudError::new("SYNC_CONFLICT"));
-        }
-        if here != before && here != there {
+        let use_cloud = conflicts.contains(&key) && choice != Some(SyncResolution::KeepLocal);
+        if use_cloud || (here != before && here != there) {
             mutations.push(Mutation {
                 table: key.0.clone(),
                 key: key.1.clone(),
                 base_version: remote.get(&key).map_or(0, |r| r.version),
-                row: here.cloned(),
+                row: if use_cloud {
+                    there.cloned()
+                } else {
+                    here.cloned()
+                },
                 position: mutations.len(),
             });
         }
     }
-    let pending = serde_json::to_vec(&mutations)?;
+    let mutation_keys: std::collections::BTreeSet<_> =
+        mutations.iter().map(|m| (&m.table, &m.key)).collect();
+    let pending = serde_json::to_vec(&PendingSync {
+        mutations: mutations.clone(),
+        local: snapshot
+            .records
+            .iter()
+            .filter(|r| mutation_keys.contains(&(&r.table, &r.key)))
+            .cloned()
+            .collect(),
+    })?;
     ensure(pending.len() as u64 <= SNAPSHOT_BYTES, "SYNC_BUDGET")?;
     transfer.write_bytes("sync.pending.json", &pending)?;
     drop(pending);
@@ -293,7 +373,7 @@ pub async fn synchronize_notebook(
         if cached.exists() {
             fs::remove_file(&cached)?;
         }
-        super::restore::copy_checked(&source, &cached, size, hash, cancel)?;
+        super::download::copy_checked(&source, &cached, size, hash, cancel)?;
         let path = format!("/v1/notebooks/{book}/assets/{hash}");
         if size <= OBJECT_BYTES {
             client
@@ -305,7 +385,7 @@ pub async fn synchronize_notebook(
                 )
                 .await?;
         } else {
-            super::upload::multipart(client, &transfer, "sync", &path, hash, size, cancel).await?;
+            super::upload::multipart(client, &transfer, &path, hash, size, cancel).await?;
         }
     }
     push(client, book, &mutations, cancel).await?;
@@ -321,8 +401,8 @@ pub async fn synchronize_notebook(
                 .apply_sync(&connection, &snapshot.records, &records, cursor)
         })?
         .wait()?;
-    transfer.write("sync.pending", &Vec::<Mutation>::new())?;
-    Ok(())
+    transfer.write("sync.pending", &PendingSync::default())?;
+    Ok(SyncOutcome::Completed)
 }
 
 /// Discover and publish a new replica under the remote UUID, unlike backup restore.
@@ -340,7 +420,7 @@ pub async fn download_synced_notebook(
     let stage = tempfile::Builder::new()
         .prefix(".anynote-sync-")
         .tempdir_in(&root)?;
-    let transfer = session(client, state_root, book)?;
+    let transfer = sync_session(client, state_root, book)?;
     let (remote, cursor) = changes(client, book, 0, cancel).await?;
     ensure(!remote.is_empty(), "NOTEBOOK_NOT_FOUND")?;
     download_assets(client, &transfer, book, stage.path(), &remote, cancel).await?;

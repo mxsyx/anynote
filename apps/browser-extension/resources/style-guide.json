@@ -1,0 +1,175 @@
+{
+  "sourceProject": "16379395574068606041",
+  "screens": ["capture", "empty", "pairing", "cloud"],
+  "tokens": {
+    "colors": {
+      "surface-container-highest": "#e4e1e6",
+      "on-secondary-container": "#fffbff",
+      "surface-tint": "#4d44e3",
+      "on-background": "#1b1b1e",
+      "inverse-primary": "#c3c0ff",
+      "on-secondary": "#ffffff",
+      "on-error": "#ffffff",
+      "on-tertiary": "#ffffff",
+      "tertiary-fixed-dim": "#4edea3",
+      "surface-variant": "#e4e1e6",
+      "on-primary-fixed": "#0f0069",
+      "outline-variant": "#c7c4d8",
+      "on-secondary-fixed-variant": "#5516be",
+      "secondary-fixed-dim": "#d0bcff",
+      "on-secondary-fixed": "#23005c",
+      "secondary-container": "#8455ef",
+      "background": "#fbf8fc",
+      "inverse-on-surface": "#f3f0f4",
+      "primary-fixed": "#e2dfff",
+      "surface-container-lowest": "#ffffff",
+      "surface-container-high": "#eae7eb",
+      "surface-bright": "#fbf8fc",
+      "on-tertiary-container": "#67f4b7",
+      "on-surface-variant": "#464555",
+      "tertiary": "#005338",
+      "surface-container": "#f0edf1",
+      "on-primary-container": "#dad7ff",
+      "outline": "#777587",
+      "secondary": "#6b38d4",
+      "tertiary-container": "#006e4b",
+      "on-tertiary-fixed-variant": "#005236",
+      "error-container": "#ffdad6",
+      "inverse-surface": "#303033",
+      "surface-container-low": "#f6f2f7",
+      "on-tertiary-fixed": "#002113",
+      "secondary-fixed": "#e9ddff",
+      "error": "#ba1a1a",
+      "primary-container": "#4f46e5",
+      "surface-dim": "#dcd9dd",
+      "on-surface": "#1b1b1e",
+      "on-primary": "#ffffff",
+      "primary": "#3525cd",
+      "surface": "#fbf8fc",
+      "on-error-container": "#93000a",
+      "on-primary-fixed-variant": "#3323cc",
+      "tertiary-fixed": "#6ffbbe",
+      "primary-fixed-dim": "#c3c0ff"
+    },
+    "borderRadius": {
+      "DEFAULT": "0.125rem",
+      "lg": "0.25rem",
+      "xl": "0.5rem",
+      "full": "0.75rem"
+    },
+    "spacing": {
+      "space-xs": "0.25rem",
+      "space-sm": "0.5rem",
+      "space-lg": "1.25rem",
+      "margin": "1rem",
+      "gutter-desktop": "1.5rem",
+      "gutter": "1rem",
+      "margin-desktop": "2rem",
+      "space-md": "0.75rem",
+      "space-xl": "2rem"
+    },
+    "fontFamily": {
+      "label-shortcut": ["JetBrains Mono"],
+      "display-lg": ["Inter"],
+      "code-block": ["JetBrains Mono"],
+      "body-md": ["Inter"],
+      "label-tag": ["JetBrains Mono"],
+      "headline-sm": ["Inter"],
+      "body-lg": ["Inter"],
+      "code-inline": ["JetBrains Mono"],
+      "body-sm": ["Inter"],
+      "headline-md": ["Inter"],
+      "headline-lg": ["Inter"]
+    },
+    "fontSize": {
+      "label-shortcut": [
+        "0.6875rem",
+        {
+          "lineHeight": "0.875rem",
+          "letterSpacing": "0.04em",
+          "fontWeight": "500"
+        }
+      ],
+      "display-lg": [
+        "2.25rem",
+        {
+          "lineHeight": "2.75rem",
+          "letterSpacing": "-0.025em",
+          "fontWeight": "600"
+        }
+      ],
+      "code-block": [
+        "0.8125rem",
+        {
+          "lineHeight": "1.5rem",
+          "letterSpacing": "0em",
+          "fontWeight": "400"
+        }
+      ],
+      "body-md": [
+        "0.9375rem",
+        {
+          "lineHeight": "1.5rem",
+          "letterSpacing": "0em",
+          "fontWeight": "400"
+        }
+      ],
+      "label-tag": [
+        "0.75rem",
+        {
+          "lineHeight": "1rem",
+          "letterSpacing": "0.02em",
+          "fontWeight": "500"
+        }
+      ],
+      "headline-sm": [
+        "1.125rem",
+        {
+          "lineHeight": "1.625rem",
+          "letterSpacing": "-0.01em",
+          "fontWeight": "600"
+        }
+      ],
+      "body-lg": [
+        "1.0625rem",
+        {
+          "lineHeight": "1.75rem",
+          "letterSpacing": "-0.005em",
+          "fontWeight": "400"
+        }
+      ],
+      "code-inline": [
+        "0.875rem",
+        {
+          "lineHeight": "1.25rem",
+          "letterSpacing": "0em",
+          "fontWeight": "400"
+        }
+      ],
+      "body-sm": [
+        "0.8125rem",
+        {
+          "lineHeight": "1.25rem",
+          "letterSpacing": "0em",
+          "fontWeight": "400"
+        }
+      ],
+      "headline-md": [
+        "1.375rem",
+        {
+          "lineHeight": "1.875rem",
+          "letterSpacing": "-0.015em",
+          "fontWeight": "600"
+        }
+      ],
+      "headline-lg": [
+        "1.75rem",
+        {
+          "lineHeight": "2.25rem",
+          "letterSpacing": "-0.02em",
+          "fontWeight": "600"
+        }
+      ]
+    }
+  }
+}

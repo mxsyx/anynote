@@ -6,6 +6,7 @@ import {
 } from "@anynote/protocol/image-safety.js";
 import { readAsset } from "./store.js";
 import { icon } from "./icons.js";
+import { bindTabs, statusBadge } from "./components.js";
 import { sha256, validateCapture } from "@anynote/capture/format.js";
 import { requireCloudCapabilities } from "@anynote/protocol/cloud-capabilities.js";
 
@@ -14,6 +15,37 @@ let session,
   book,
   parentId = null;
 export function cloudPanel({ freeze, status, setBusy, openSettings }) {
+  let cloudBusy = false;
+  let selectedTarget = { id: null, path: "笔记本根目录" };
+  function closeNote() {
+    $("cloud-detail").hidden = true;
+    $("cloud-note").replaceChildren();
+  }
+  const selectTab = bindTabs([$("directory-tab"), $("inbox-tab")], closeNote);
+  $("cloud-close-note").onclick = closeNote;
+  $("toggle-code").onclick = () => {
+    const visible = $("cloud-code").type === "password";
+    $("cloud-code").type = visible ? "text" : "password";
+    $("toggle-code").setAttribute("aria-pressed", String(visible));
+    $("toggle-code").setAttribute(
+      "aria-label",
+      visible ? "隐藏配对码" : "显示配对码",
+    );
+  };
+  function targetChanged(target) {
+    parentId = target.id;
+    $("cloud-target").textContent = target.path;
+  }
+  function selectTarget(target, summary) {
+    selectedTarget = target;
+    for (const row of $("cloud-tree").querySelectorAll("summary"))
+      row.setAttribute("aria-current", String(row === summary));
+    $("cloud-select-target").disabled = false;
+  }
+  $("cloud-select-target").onclick = () => {
+    targetChanged(selectedTarget);
+    status("导入目录已更新。");
+  };
   async function call(path, { method = "GET", body, bytes } = {}) {
     if (!session) throw Error("请先配对登录云端");
     const response = await fetch(session.endpoint + path, {
@@ -45,10 +77,21 @@ export function cloudPanel({ freeze, status, setBusy, openSettings }) {
     return b;
   }
   async function run(fn) {
+    if (cloudBusy) return;
+    cloudBusy = true;
+    $("pairing-fields").disabled = true;
+    $("cloud-library").disabled = true;
+    $("settings-page").setAttribute("aria-busy", "true");
     try {
       await fn();
     } catch (error) {
       status(error.message);
+    } finally {
+      cloudBusy = false;
+      $("pairing-fields").disabled = false;
+      $("cloud-library").disabled = false;
+      $("settings-page").setAttribute("aria-busy", "false");
+      $("cloud-connect").textContent = "配对登录";
     }
   }
   async function bounded(response, max) {
@@ -108,7 +151,11 @@ export function cloudPanel({ freeze, status, setBusy, openSettings }) {
           "download",
         ),
       );
-      if (["image/png", "image/jpeg", "image/webp"].includes(resource.mime))
+      if (
+        ["image/png", "image/jpeg", "image/webp", "image/gif"].includes(
+          resource.mime,
+        )
+      )
         attachments.append(
           button(
             "预览图片",
@@ -136,35 +183,47 @@ export function cloudPanel({ freeze, status, setBusy, openSettings }) {
         );
     }
     $("cloud-note").replaceChildren(heading, body, attachments);
+    $("cloud-detail").hidden = false;
   }
-  async function tree(container, parent = null, page = 0) {
+  async function tree(container, parent = null, page = 0, ancestors = []) {
     const value = await json(
       `${base()}/tree?parentId=${parent || "root"}&page=${page}`,
     );
+    if (!value.nodes.length && page === 0) {
+      const empty = document.createElement("li");
+      empty.className = "list-empty";
+      empty.textContent = "暂无笔记";
+      container.append(empty);
+    }
     for (const node of value.nodes) {
       const row = document.createElement("li");
       if (node.kind === "folder") {
         const detail = document.createElement("details"),
           summary = document.createElement("summary"),
-          children = document.createElement("ul");
+          children = document.createElement("ul"),
+          path = [...ancestors, node.title];
         summary.append(icon("folder"), document.createTextNode(node.title));
-        detail.append(
-          summary,
-          button(
-            "选为导入目录",
-            async () => {
-              parentId = node.id;
-              $("cloud-target").textContent = `导入到：${node.title}`;
-            },
-            "check",
-          ),
-          children,
-        );
+        summary.onclick = (event) => {
+          if (cloudBusy) {
+            event.preventDefault();
+            return;
+          }
+          selectTarget({ id: node.id, path: path.join(" / ") }, summary);
+        };
+        detail.append(summary, children);
         detail.ontoggle = () => {
           if (detail.open && !detail.dataset.loaded)
             void run(async () => {
-              await tree(children, node.id);
-              detail.dataset.loaded = "true";
+              detail.dataset.loaded = "loading";
+              try {
+                await tree(children, node.id, 0, path);
+                detail.dataset.loaded = "true";
+              } catch (error) {
+                delete detail.dataset.loaded;
+                children.replaceChildren();
+                detail.open = false;
+                throw error;
+              }
             });
         };
         row.append(detail);
@@ -181,12 +240,14 @@ export function cloudPanel({ freeze, status, setBusy, openSettings }) {
       const more = button(
         "更多",
         async () => {
+          await tree(container, parent, value.next, ancestors);
           more.remove();
-          await tree(container, parent, value.next);
         },
         "more",
       );
-      container.append(more);
+      const row = document.createElement("li");
+      row.append(more);
+      container.append(row);
     }
   }
   async function inbox() {
@@ -196,134 +257,190 @@ export function cloudPanel({ freeze, status, setBusy, openSettings }) {
     const labels = {
       uploading: "上传中",
       queued: "待桌面归入",
-      applied: "已归入，等待备份",
-      backedUp: "已备份",
+      applied: "已归入，等待同步",
+      synced: "已同步",
       "needs-target": "需要重新选择目录",
     };
-    for (const entry of entries)
-      container.append(
-        button(
-          `${new Date(entry.createdAt).toLocaleString()} · ${labels[entry.status] || entry.status}`,
-          async () => {
-            const value = await json(`/v1/captures/${entry.id}`);
-            if (value.cleared === 2) {
-              $("cloud-note").replaceChildren(
-                button(
-                  "重试清理采集副本",
-                  async () => {
-                    await json(`/v1/captures/${entry.id}`, {
-                      method: "DELETE",
-                    });
-                    await inbox();
-                    $("cloud-note").replaceChildren();
-                  },
-                  "refresh",
-                ),
-              );
-              return;
-            }
-            if (value.cleared === 1) {
-              const path = `${base()}/notes/${value.noteId}`;
-              await showNote(await json(path), path);
-              return;
-            }
-            if (value.status === "uploading")
-              throw Error("尚未提交完整，请从原采集记录重试上传");
-            const response = await call(
-                `/v1/captures/${entry.id}/objects/${value.manifest.body.sha256}`,
+    if (!entries.length) {
+      const empty = document.createElement("p");
+      empty.className = "list-empty";
+      empty.textContent = "采集箱为空";
+      container.append(empty);
+    }
+    for (const entry of entries) {
+      const item = button(
+        `${new Date(entry.createdAt).toLocaleString()} · ${labels[entry.status] || entry.status}`,
+        async () => {
+          const value = await json(`/v1/captures/${entry.id}`);
+          if (value.cleared === 2) {
+            $("cloud-detail").hidden = false;
+            $("cloud-note").replaceChildren(
+              button(
+                "重试清理采集副本",
+                async () => {
+                  await json(`/v1/captures/${entry.id}`, {
+                    method: "DELETE",
+                  });
+                  await inbox();
+                  $("cloud-note").replaceChildren();
+                },
+                "refresh",
               ),
-              bytes = await bounded(response, value.manifest.body.size);
-            if ((await sha256(bytes)) !== value.manifest.body.sha256)
-              throw Error("正文校验失败");
-            await showNote(
-              {
-                title: value.manifest.title,
-                body: new TextDecoder().decode(bytes),
-                resources: value.manifest.assets.map((a) => ({
-                  ...a,
-                  id: a.sha256,
-                  hash: a.sha256,
-                })),
-              },
-              `/v1/captures/${entry.id}`,
-              true,
             );
-            if (value.status === "backedUp")
-              $("cloud-note").append(
-                button(
-                  "清理已备份的采集副本",
-                  async () => {
-                    if (
-                      !confirm(
-                        "清理采集箱中的正文和媒体副本？正式笔记与备份不受影响。",
-                      )
+            return;
+          }
+          if (value.cleared === 1) {
+            const path = `${base()}/notes/${value.noteId}`;
+            await showNote(await json(path), path);
+            return;
+          }
+          if (value.status === "uploading")
+            throw Error("尚未提交完整，请从原采集记录重试上传");
+          const response = await call(
+              `/v1/captures/${entry.id}/objects/${value.manifest.body.sha256}`,
+            ),
+            bytes = await bounded(response, value.manifest.body.size);
+          if ((await sha256(bytes)) !== value.manifest.body.sha256)
+            throw Error("正文校验失败");
+          await showNote(
+            {
+              title: value.manifest.title,
+              body: new TextDecoder().decode(bytes),
+              resources: value.manifest.assets.map((a) => ({
+                ...a,
+                id: a.sha256,
+                hash: a.sha256,
+              })),
+            },
+            `/v1/captures/${entry.id}`,
+            true,
+          );
+          if (value.status === "synced")
+            $("cloud-note").append(
+              button(
+                "清理已同步的采集副本",
+                async () => {
+                  if (
+                    !confirm(
+                      "清理采集箱中的正文和媒体副本？正式笔记与同步不受影响。",
                     )
-                      return;
-                    await json(`/v1/captures/${entry.id}`, {
-                      method: "DELETE",
-                    });
-                    await inbox();
-                    $("cloud-note").replaceChildren();
-                    status("采集副本已清理，回执保留。");
-                  },
-                  "trash",
-                ),
-              );
-            if (value.status === "needs-target")
-              $("cloud-note").append(
-                button(
-                  "改用当前选中的导入目录",
-                  async () => {
-                    await json(`/v1/captures/${entry.id}/target`, {
-                      method: "POST",
-                      body: { parentId, targetVersion: value.targetVersion },
-                    });
-                    await inbox();
-                    status("目录已更新，等待桌面归入。");
-                  },
-                  "check",
-                ),
-              );
-          },
-          "inbox",
-        ),
+                  )
+                    return;
+                  await json(`/v1/captures/${entry.id}`, {
+                    method: "DELETE",
+                  });
+                  await inbox();
+                  $("cloud-note").replaceChildren();
+                  status("采集副本已清理，回执保留。");
+                },
+                "trash",
+              ),
+            );
+          if (value.status === "needs-target")
+            $("cloud-note").append(
+              button(
+                "改用当前选中的导入目录",
+                async () => {
+                  await json(`/v1/captures/${entry.id}/target`, {
+                    method: "POST",
+                    body: { parentId, targetVersion: value.targetVersion },
+                  });
+                  await inbox();
+                  status("目录已更新，等待桌面归入。");
+                },
+                "check",
+              ),
+            );
+        },
+        "inbox",
       );
+      item.className = "inbox-entry";
+      const date = document.createElement("span");
+      date.className = "inbox-date";
+      date.textContent = new Date(entry.createdAt).toLocaleString();
+      item.replaceChildren(
+        date,
+        statusBadge(labels[entry.status] || entry.status, entry.status),
+      );
+      container.append(item);
+    }
   }
   async function refresh() {
     if (!session) return;
     const capabilities = requireCloudCapabilities(
       await json("/v1/capabilities"),
-      ["browse-snapshot-v1"],
+      ["browse-sync-v1"],
     );
     const books = await json("/v1/library/notebooks");
     book = books[0];
-    if (!book) throw Error("云端尚无可浏览的备份");
-    parentId = null;
-    $("cloud-target").textContent = "导入到：笔记本根目录";
-    $("cloud-time").textContent =
-      `最近备份：${new Date(book.publishedAt).toLocaleString()}；采集箱在桌面备份时归入。`;
+    if (!book) throw Error("云端尚无可浏览的同步");
+    selectedTarget = { id: null, path: "笔记本根目录" };
+    targetChanged(selectedTarget);
+    closeNote();
+    $("cloud-time").textContent = book.name || "云端同步";
     $("cloud-tree").replaceChildren();
     await tree($("cloud-tree"));
     if (capabilities.capabilities.includes("capture-v1")) await inbox();
     else
-      $("cloud-inbox").textContent = "当前服务不支持采集；仍可浏览已有备份。";
+      $("cloud-inbox").textContent = "当前服务不支持采集；仍可浏览已有同步。";
     $("cloud-library").hidden = false;
     $("cloud-login").hidden = true;
   }
-  $("cloud-connect").onclick = () =>
+  function invalidField(id, errorId, message) {
+    $(id).setAttribute("aria-invalid", "true");
+    $(errorId).textContent = message;
+    $(errorId).hidden = false;
+    $(id).focus();
+  }
+  for (const [id, errorId] of [
+    ["cloud-endpoint", "endpoint-error"],
+    ["cloud-code", "code-error"],
+  ]) {
+    $(id).oninput = () => {
+      $(id).removeAttribute("aria-invalid");
+      $(errorId).hidden = true;
+    };
+  }
+  $("cloud-form").onsubmit = (event) => {
+    event.preventDefault();
+    if (cloudBusy) return;
+    let endpoint;
+    try {
+      endpoint = new URL($("cloud-endpoint").value.trim());
+    } catch {
+      invalidField(
+        "cloud-endpoint",
+        "endpoint-error",
+        "请输入 HTTPS Worker 根地址",
+      );
+      return;
+    }
+    if (
+      endpoint.protocol !== "https:" ||
+      endpoint.username ||
+      endpoint.password ||
+      endpoint.search ||
+      endpoint.hash ||
+      endpoint.pathname !== "/"
+    ) {
+      invalidField(
+        "cloud-endpoint",
+        "endpoint-error",
+        "请输入 HTTPS Worker 根地址",
+      );
+      return;
+    }
+    const code = $("cloud-code").value.trim();
+    if (!/^[a-f0-9]{64}$/.test(code)) {
+      invalidField(
+        "cloud-code",
+        "code-error",
+        "请输入桌面端生成的一次性配对码",
+      );
+      return;
+    }
     void run(async () => {
-      const endpoint = new URL($("cloud-endpoint").value);
-      if (
-        endpoint.protocol !== "https:" ||
-        endpoint.username ||
-        endpoint.password ||
-        endpoint.search ||
-        endpoint.hash ||
-        endpoint.pathname !== "/"
-      )
-        throw Error("请输入 HTTPS Worker 根地址");
-      const code = $("cloud-code").value.trim();
-      if (!/^[a-f0-9]{64}$/.test(code)) throw Error("请输入桌面端生成的配对码");
+      $("cloud-connect").textContent = "正在配对…";
       if (
         !(await chrome.permissions.request({
           origins: [`${endpoint.origin}/*`],
@@ -342,14 +459,18 @@ export function cloudPanel({ freeze, status, setBusy, openSettings }) {
       const auth = await response.json();
       session = { ...auth, endpoint: endpoint.origin };
       $("cloud-code").value = "";
+      $("cloud-code").type = "password";
+      $("toggle-code").setAttribute("aria-pressed", "false");
+      $("toggle-code").setAttribute("aria-label", "显示配对码");
       await chrome.storage.session.set({ "capture.cloud": session });
       await refresh();
       status("云端已连接；授权仅保留在本次浏览器会话。");
     });
+  };
   $("cloud-refresh").onclick = () => void run(refresh);
   $("cloud-root").onclick = () => {
-    parentId = null;
-    $("cloud-target").textContent = "导入到：笔记本根目录";
+    selectTarget({ id: null, path: "笔记本根目录" });
+    targetChanged(selectedTarget);
   };
   $("cloud-logout").onclick = () =>
     void run(async () => {
@@ -358,7 +479,8 @@ export function cloudPanel({ freeze, status, setBusy, openSettings }) {
       await chrome.storage.session.remove("capture.cloud");
       $("cloud-library").hidden = true;
       $("cloud-login").hidden = false;
-      $("cloud-note").replaceChildren();
+      closeNote();
+      selectTab(0);
       status("已退出。永久撤销授权可在桌面端采集设备中操作。");
     });
   $("cloud-upload").onclick = () =>
@@ -406,7 +528,7 @@ export function cloudPanel({ freeze, status, setBusy, openSettings }) {
         }
         await json(path + "/commit", { method: "POST" });
         await inbox();
-        status("已保存到云端采集箱；桌面下次备份时自动归入所选目录。");
+        status("已保存到云端采集箱；桌面下次同步时自动归入所选目录。");
       } finally {
         setBusy(false);
       }

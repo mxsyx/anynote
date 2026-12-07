@@ -694,19 +694,31 @@ impl DocumentEditor {
         } else {
             render_context.style().foreground()
         };
-        let mut style = render_context.style().clone().with_foreground(foreground);
-        if let Some(StyleProperty::LineHeight(height)) = leaf
+        let body_font_size = window.rem_size() * (self.appearance.body_font_size / 16.);
+        let line_height = if let Some(StyleProperty::LineHeight(height)) = leaf
             .runs
             .first()
             .and_then(|r| r.marks().style().get("line-height"))
         {
-            let height = f32::from(*height) / 100.;
-            style = style
-                .with_heading(move |_| StyleRefinement::default().line_height(relative(height)));
-        }
+            Some(f32::from(*height) / 100.)
+        } else {
+            None
+        };
+        let style = render_context
+            .style()
+            .clone()
+            .with_foreground(foreground)
+            .with_heading(move |level| {
+                let mut style = StyleRefinement::default()
+                    .text_size(body_font_size * theme::heading_scale(level));
+                if let Some(height) = line_height {
+                    style = style.line_height(relative(height));
+                }
+                style
+            });
         let render_context = render_context
             .with_style(style)
-            .with_body_font_size(window.rem_size() * (self.appearance.body_font_size / 16.))
+            .with_body_font_size(body_font_size)
             .on_link_click(|url, event, _, cx| {
                 let follow = if cfg!(target_os = "macos") {
                     event.modifiers().platform

@@ -2,7 +2,7 @@ use anynote_services::{
     cloud::*,
     credentials::{Result as SecretResult, SecretStore},
 };
-use anynote_storage::{notebook::*, runtime_state::RuntimeState};
+use anynote_storage::runtime_state::RuntimeState;
 use serde_json::json;
 use std::{cell::RefCell, collections::BTreeMap, fs, path::Path};
 use zeroize::Zeroizing;
@@ -22,23 +22,6 @@ fn connection() -> RecoveryConnection {
         allow_insecure: false,
     }
 }
-fn identity(c: &RecoveryConnection, upload: bool) -> TransferIdentity {
-    TransferIdentity {
-        connection_id: c.id.clone(),
-        endpoint: c.endpoint.clone(),
-        notebook_id: id(),
-        lineage_id: id(),
-        direction: if upload {
-            Direction::Upload
-        } else {
-            Direction::Download
-        },
-        writer: upload.then(|| WriterIdentity {
-            device_id: id(),
-            epoch: 1,
-        }),
-    }
-}
 #[test]
 fn javascript_manifest_numbers_order_and_protocol_bounds() {
     let value =
@@ -53,43 +36,8 @@ fn javascript_manifest_numbers_order_and_protocol_bounds() {
         stringify(&json!(9007199254740991u64)).unwrap(),
         "9007199254740991"
     );
-    let mut v: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../tests/fixtures/rust-migration/corpus/cloud-snapshot.json"
-    ))
-    .unwrap();
-    v["generationId"] = json!(id());
-    v["lineageId"] = json!(id());
-    v["deviceId"] = json!(id());
-    v["expectedHead"] = json!("");
-    v["writerEpoch"] = json!(1);
-    let valid = Manifest::parse(&serde_json::to_vec(&v).unwrap()).unwrap();
-    assert_eq!(valid.bytes(), stringify(&v).unwrap().as_bytes());
-    for (key, value) in [
-        ("writerEpoch", json!(0)),
-        ("snapshotSeq", json!(9007199254740992u64)),
-        ("snapshotSeq", json!(1.5)),
-        ("protocolVersion", json!(2)),
-        ("expectedHead", json!("bad")),
-    ] {
-        let mut bad = v.clone();
-        bad[key] = value;
-        assert!(
-            Manifest::parse(&serde_json::to_vec(&bad).unwrap()).is_err(),
-            "{key}"
-        );
-    }
-    let mut bad = v.clone();
-    bad["database"]["records"][0]["size"] = json!(1);
-    assert!(Manifest::parse(&serde_json::to_vec(&bad).unwrap()).is_err());
-    let mut bad = v.clone();
-    bad["assets"][0]["path"] = json!("../escape");
-    assert!(Manifest::parse(&serde_json::to_vec(&bad).unwrap()).is_err());
-    let mut repeated = v.clone();
-    let record = repeated["database"]["records"][0].clone();
-    repeated["database"]["size"] = json!(record["size"].as_u64().unwrap() * 2);
-    repeated["database"]["records"] = json!([record.clone(), record]);
-    assert!(Manifest::parse(&serde_json::to_vec(&repeated).unwrap()).is_err());
 }
+
 #[test]
 fn connection_secret_separation_and_retry_after() {
     #[derive(Default)]
@@ -139,68 +87,19 @@ fn connection_secret_separation_and_retry_after() {
     assert_eq!(retry_after("invalid", 0), None);
 }
 #[test]
-fn durable_snapshot_pending_exclusive_lease_and_identity() {
-    let temp = temp();
-    let data = temp.path().join("data");
-    fs::create_dir(&data).unwrap();
-    let state = temp.path().join("state");
-    fs::create_dir(&state).unwrap();
-    let queue = WriteQueue::open(&data, 2).unwrap();
-    let notebook = queue
-        .submit(|s| Ok(s.create_notebook("cloud")?.id))
-        .unwrap()
-        .wait()
-        .unwrap();
-    let name = notebook.clone();
-    let root = data.clone();
-    let mut cut = queue
-        .submit(move |s| s.capture_snapshot(&name, &root, &Cancellation::default()))
-        .unwrap()
-        .wait()
-        .unwrap();
+fn synchronized_transfer_lease_is_exclusive_and_scoped_to_notebook() {
+    let root = temp();
     let c = connection();
-    let i = identity(&c, true);
-    let mut session = TransferSession::open(&state, i.clone()).unwrap();
-    assert!(TransferSession::open(&state, i.clone()).is_err());
-    let manifest = prepare_upload(
-        &mut session,
-        &mut cut,
-        "",
-        "2026-11-08T00:00:00.000Z",
-        &Cancellation::default(),
-    )
-    .unwrap();
-    assert!(
-        prepare_upload(
-            &mut session,
-            &mut cut,
-            "",
-            "2026-11-08T00:00:00.000Z",
-            &Cancellation::default()
-        )
-        .is_err()
-    );
-    let pending = session.cursor().unwrap();
-    assert_eq!(
-        pending.pending_generation,
-        Some(manifest.data().generation_id.clone())
-    );
-    drop(session);
-    drop(cut);
-    drop(queue);
-    let session = TransferSession::open(&state, i.clone()).unwrap();
-    assert_eq!(
-        session.cursor().unwrap().pending_generation,
-        pending.pending_generation
-    );
-    let mut changed = i;
-    changed.writer.as_mut().unwrap().epoch = 2;
-    assert!(
-        TransferSession::open(&state, changed)
-            .unwrap()
-            .cursor()
-            .unwrap()
-            .pending_generation
-            .is_none()
-    );
+    let identity = TransferIdentity {
+        connection_id: c.id.clone(),
+        endpoint: c.endpoint.clone(),
+        notebook_id: id(),
+    };
+    let first = TransferSession::open(root.path(), identity.clone()).unwrap();
+    assert!(TransferSession::open(root.path(), identity.clone()).is_err());
+    let mut other = identity.clone();
+    other.notebook_id = id();
+    assert!(TransferSession::open(root.path(), other).is_ok());
+    drop(first);
+    assert!(TransferSession::open(root.path(), identity).is_ok());
 }

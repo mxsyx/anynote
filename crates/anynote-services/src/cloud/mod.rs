@@ -1,21 +1,16 @@
 //! Cloudflare v1 services. Run blocking snapshot/state work on a service worker.
-mod browse;
 mod capture;
 mod client;
 pub use capture::*;
-mod maintenance;
-mod manifest;
-mod restore;
+mod download;
+mod format;
 mod session;
 mod sync;
 mod upload;
 pub use client::*;
-pub use maintenance::*;
-pub use manifest::*;
-pub use restore::*;
+pub use format::*;
 pub use session::*;
 pub use sync::*;
-pub use upload::*;
 
 use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};

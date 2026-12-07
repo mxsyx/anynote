@@ -79,6 +79,11 @@ export function imageMime(bytes: Uint8Array): string | null {
     readAscii(bytes, 8, 4) === "WEBP"
   )
     return "image/webp";
+  if (
+    bytes.length >= 6 &&
+    ["GIF87a", "GIF89a"].includes(readAscii(bytes, 0, 6))
+  )
+    return "image/gif";
   if (isSvg(bytes)) return "image/svg+xml";
   return null;
 }
@@ -99,6 +104,13 @@ function pngSize(bytes: Uint8Array): ImageSize | null {
   if (bytes.length < 24) return null;
   const width = u32be(bytes, 16),
     height = u32be(bytes, 20);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+
+function gifSize(bytes: Uint8Array): ImageSize | null {
+  if (bytes.length < 13) return null;
+  const width = bytes[6] | (bytes[7] << 8),
+    height = bytes[8] | (bytes[9] << 8);
   return width > 0 && height > 0 ? { width, height } : null;
 }
 
@@ -210,6 +222,7 @@ export function imageSize(
   if (mime === "image/png") return pngSize(bytes);
   if (mime === "image/jpeg") return jpegSize(bytes);
   if (mime === "image/webp") return webpSize(bytes);
+  if (mime === "image/gif") return gifSize(bytes);
   if (mime === "image/svg+xml") return svgSize(head(bytes));
   return null;
 }

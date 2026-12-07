@@ -1,21 +1,7 @@
-CREATE TABLE branches(notebook_id TEXT NOT NULL,lineage_id TEXT NOT NULL,head TEXT NOT NULL DEFAULT '',writer_id TEXT NOT NULL,writer_epoch INTEGER NOT NULL DEFAULT 1,PRIMARY KEY(notebook_id,lineage_id));
-CREATE TABLE generations(id TEXT PRIMARY KEY,notebook_id TEXT NOT NULL,lineage_id TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('staging','committed')),expected_head TEXT NOT NULL,writer_id TEXT NOT NULL,writer_epoch INTEGER NOT NULL,snapshot_seq INTEGER NOT NULL,manifest_hash TEXT NOT NULL,created_at TEXT NOT NULL);
-CREATE INDEX generations_scope ON generations(notebook_id,lineage_id,status,created_at);
 CREATE TABLE asset_catalog(notebook_id TEXT NOT NULL,hash TEXT NOT NULL,size INTEGER NOT NULL,verified INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(notebook_id,hash));
 CREATE TABLE transaction_guard(id TEXT PRIMARY KEY,ok INTEGER NOT NULL CHECK(ok=1));
 
-CREATE TABLE notebook_state(notebook_id TEXT PRIMARY KEY,revision INTEGER NOT NULL DEFAULT 0,maintenance_id TEXT,maintenance_epoch INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE writer_claims(id TEXT PRIMARY KEY,notebook_id TEXT NOT NULL,lineage_id TEXT NOT NULL,device_id TEXT NOT NULL,expected_epoch INTEGER NOT NULL,expected_head TEXT NOT NULL,new_epoch INTEGER NOT NULL);
-CREATE TABLE retired_generations(id TEXT PRIMARY KEY,notebook_id TEXT NOT NULL,plan_id TEXT NOT NULL);
-CREATE TABLE retention_plans(id TEXT PRIMARY KEY,notebook_id TEXT NOT NULL,lineage_id TEXT NOT NULL,writer_id TEXT NOT NULL,writer_epoch INTEGER NOT NULL,state_revision INTEGER NOT NULL,body_json TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'planned',created_at INTEGER NOT NULL,object_cursor INTEGER NOT NULL DEFAULT 0,generation_cursor INTEGER NOT NULL DEFAULT 0,execution_id TEXT,execution_owner TEXT);
-CREATE TABLE restore_pins(id TEXT PRIMARY KEY,notebook_id TEXT NOT NULL,generation_id TEXT NOT NULL,expires_at INTEGER NOT NULL);
-CREATE INDEX restore_pins_scope ON restore_pins(notebook_id,expires_at);
-
-
-CREATE TABLE generation_activity(id TEXT PRIMARY KEY, touched_at INTEGER NOT NULL);
-CREATE INDEX retention_plans_scope ON retention_plans(notebook_id,status,created_at);
-CREATE INDEX retired_generations_scope ON retired_generations(notebook_id);
-CREATE INDEX writer_claims_scope ON writer_claims(notebook_id);
+CREATE TABLE notebook_state(notebook_id TEXT PRIMARY KEY,revision INTEGER NOT NULL DEFAULT 0);
 
 CREATE TABLE multipart_sessions (
   upload_id TEXT PRIMARY KEY,
@@ -28,7 +14,7 @@ CREATE INDEX multipart_sessions_book ON multipart_sessions(notebook_id, generati
 
 CREATE TABLE capture_devices(id TEXT PRIMARY KEY,token_hash TEXT NOT NULL UNIQUE,notebook_id TEXT NOT NULL,lineage_id TEXT NOT NULL,expires_at INTEGER NOT NULL,revoked INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE capture_pairings(code_hash TEXT PRIMARY KEY,notebook_id TEXT NOT NULL,lineage_id TEXT NOT NULL,expires_at INTEGER NOT NULL);
-CREATE TABLE captures(id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,notebook_id TEXT NOT NULL,lineage_id TEXT NOT NULL,parent_id TEXT,observed_generation TEXT NOT NULL,target_version INTEGER NOT NULL DEFAULT 1,digest TEXT NOT NULL,manifest_json TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'uploading',created_at INTEGER NOT NULL,claim_id TEXT,claim_until INTEGER NOT NULL DEFAULT 0,writer_id TEXT,writer_epoch INTEGER,note_id TEXT,applied_seq INTEGER,backed_up_generation TEXT,cleared INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE captures(id TEXT PRIMARY KEY,owner_id TEXT NOT NULL,notebook_id TEXT NOT NULL,lineage_id TEXT NOT NULL,parent_id TEXT,observed_generation TEXT NOT NULL,target_version INTEGER NOT NULL DEFAULT 1,digest TEXT NOT NULL,manifest_json TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'uploading',created_at INTEGER NOT NULL,claim_id TEXT,claim_until INTEGER NOT NULL DEFAULT 0,note_id TEXT,applied_seq INTEGER,cleared INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX captures_queue ON captures(notebook_id,lineage_id,status,created_at);
 CREATE TABLE capture_objects(capture_id TEXT NOT NULL,hash TEXT NOT NULL,size INTEGER NOT NULL,PRIMARY KEY(capture_id,hash));
 

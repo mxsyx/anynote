@@ -20,9 +20,7 @@ impl Confirmation {
         let restore = matches!(
             operation,
             Operation::LocalRestoreBatch { .. }
-                | Operation::CloudRestoreBatch { .. }
                 | Operation::LocalRestore { .. }
-                | Operation::CloudRestore { .. }
                 | Operation::ArchiveRestore { .. }
         );
         let lines = if restore {
@@ -209,18 +207,6 @@ fn same_restore_source(left: &Operation, right: &Operation) -> bool {
             },
         ) => (a, b) == (x, y),
         (
-            Operation::CloudRestoreBatch {
-                connection: a,
-                batch: b,
-                ..
-            },
-            Operation::CloudRestoreBatch {
-                connection: x,
-                batch: y,
-                ..
-            },
-        ) => (a, b) == (x, y),
-        (
             Operation::LocalRestore {
                 target: a,
                 notebook: b,
@@ -232,22 +218,6 @@ fn same_restore_source(left: &Operation, right: &Operation) -> bool {
                 ..
             },
         ) => (a, b) == (x, y),
-        (
-            Operation::CloudRestore {
-                connection: a,
-                notebook: b,
-                lineage: c,
-                generation: d,
-                ..
-            },
-            Operation::CloudRestore {
-                connection: w,
-                notebook: x,
-                lineage: y,
-                generation: z,
-                ..
-            },
-        ) => (a, b, c, d) == (w, x, y, z),
         _ => false,
     }
 }

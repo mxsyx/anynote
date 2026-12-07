@@ -23,6 +23,18 @@ impl ManagementView {
             .find(|choice| *choice.kind() == kind)
     }
     pub(super) fn current_job(&self) -> Option<&JobDetails> {
+        if self.page == Page::Cloud
+            && let Some(job) = self
+                .jobs
+                .iter()
+                .find(|j| Some(j.task().id()) == self.selected)
+            && matches!(
+                job.operation(),
+                Some(Operation::SyncCloudAll { .. } | Operation::ResolveSync { .. })
+            )
+        {
+            return Some(job);
+        }
         self.jobs.iter().rev().find(|job| match job.operation() {
             Some(
                 Operation::ConfigureLocal { .. }
@@ -32,16 +44,9 @@ impl ManagementView {
                 | Operation::ArchiveRestore { .. }
                 | Operation::LocalVerify { .. },
             ) => self.page == Page::Local,
-            Some(
-                Operation::BackupCloudAll { .. }
-                | Operation::SyncCloudAll { .. }
-                | Operation::CloudBackup { .. }
-                | Operation::CloudRestoreBatch { .. }
-                | Operation::CloudRestore { .. }
-                | Operation::WriterPreview { .. }
-                | Operation::WriterTakeover { .. }
-                | Operation::WriterResume { .. },
-            ) => self.page == Page::Cloud,
+            Some(Operation::SyncCloudAll { .. } | Operation::ResolveSync { .. }) => {
+                self.page == Page::Cloud
+            }
             None => self.page == Page::Cloud && job.is_connection_save(),
             Some(Operation::AttachRestored { .. }) => self.selected == Some(job.task().id()),
             _ => false,
@@ -53,10 +58,7 @@ impl ManagementView {
                 target: choice.id().into(),
                 offset: 0,
             }),
-            ChoiceKind::Connection => Some(Operation::Discover {
-                connection: choice.id().into(),
-                cursor: None,
-            }),
+            ChoiceKind::Connection => None,
         }
     }
     pub(super) fn browse(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
@@ -187,7 +189,9 @@ impl ManagementView {
             );
         }
         body = body.child(self.report_view(cx));
-        if let Some(choice) = choice {
+        if cloud {
+            body = body.child(self.sync_records_view(cx));
+        } else if let Some(choice) = choice {
             body = body.child(self.versions_view(&choice, cx));
         }
         body.child(
@@ -223,17 +227,21 @@ impl ManagementView {
                             })),
                     )
                 })
-                .child(
-                    Button::new("management-backup-now")
-                        .primary()
-                        .label(anynote_core::tr!("management.back_up_now"))
-                        .disabled(
-                            self.busy()
-                                || self.current_target().is_none()
-                                || (cloud && self.cloud_form.dirty(cx)),
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| this.backup_now(window, cx))),
-                ),
+                .when(!cloud, |row| {
+                    row.child(
+                        Button::new("management-backup-now")
+                            .primary()
+                            .label(anynote_core::tr!("management.back_up_now"))
+                            .disabled(
+                                self.busy()
+                                    || self.current_target().is_none()
+                                    || (cloud && self.cloud_form.dirty(cx)),
+                            )
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.backup_now(window, cx)),
+                            ),
+                    )
+                }),
         )
     }
     fn backup_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -244,7 +252,7 @@ impl ManagementView {
             return;
         };
         let operation = if self.page == Page::Cloud {
-            Operation::BackupCloudAll {
+            Operation::SyncCloudAll {
                 connection: choice.id().into(),
             }
         } else {
@@ -267,13 +275,6 @@ impl ManagementView {
                         target: expected, ..
                     },
                 ) => target == expected,
-                (
-                    Some(Operation::Discover { connection, .. }),
-                    Operation::Discover {
-                        connection: expected,
-                        ..
-                    },
-                ) => connection == expected,
                 _ => false,
             })
     }
@@ -318,12 +319,7 @@ impl ManagementView {
                 .report()
                 .actions()
                 .iter()
-                .filter(|action| {
-                    matches!(
-                        action.operation(),
-                        Operation::LocalContents { .. } | Operation::Discover { .. }
-                    )
-                })
+                .filter(|action| matches!(action.operation(), Operation::LocalContents { .. }))
                 .enumerate()
             {
                 actions = actions.child(self.action_button(

@@ -517,6 +517,81 @@ async fn capture_preserves_chatgpt_code_nested_references_and_rejects_malicious_
         .unwrap();
     assert_eq!(got.body, n.body);
 }
+#[tokio::test]
+async fn capture_import_preserves_gif_as_an_image_and_validates_its_dimensions() {
+    let (dir, q, mut service, target) = fixture();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
+        .unwrap();
+    let path = format!("assets/{}.gif", hash(&bytes));
+    let capture = clip(
+        &format!("![diagram]({path})"),
+        vec![(path, bytes.clone())],
+        |m| {
+            m["assets"][0]["mime"] = json!("image/gif");
+            m["assets"][0]["name"] = json!("diagram.gif");
+        },
+    );
+    let preview = service
+        .preview(
+            target.clone(),
+            file_input(dir.path(), &capture, "gif.anyclip"),
+            page(),
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(preview.report.media[0].kind, MediaKind::Image);
+    assert_eq!(preview.report.media[0].status, MediaStatus::Localized);
+    let resource_id = preview.report.media[0].resource_id.clone().unwrap();
+    let note = service
+        .commit(&q, &target, &preview.id, &CancellationToken::new())
+        .unwrap();
+    let book = target.notebook_id.clone();
+    let expected = bytes.clone();
+    q.submit(move |c| {
+        let notebook = c.notebook(&book)?;
+        let scope = Some(
+            ResourceScope::note(&note.node.id)
+                .with_revision(note.head_revision_id.as_deref().unwrap()),
+        );
+        let mut resource = notebook.read().resource(&resource_id, scope)?;
+        assert_eq!(resource.info().mime, "image/gif");
+        let hash = resource.info().hash.clone();
+        assert_eq!(resource.read_range(&hash, 0, expected.len())?, expected);
+        Ok(())
+    })
+    .unwrap()
+    .wait()
+    .unwrap();
+    let mut oversized = bytes.clone();
+    oversized[6..8].copy_from_slice(&20_000_u16.to_le_bytes());
+    for (index, invalid) in [bytes[..10].to_vec(), oversized, b"not an image".to_vec()]
+        .into_iter()
+        .enumerate()
+    {
+        let path = format!("assets/{}.gif", hash(&invalid));
+        let capture = clip(&format!("![diagram]({path})"), vec![(path, invalid)], |m| {
+            m["assets"][0]["mime"] = json!("image/gif");
+        });
+        assert!(
+            service
+                .preview(
+                    target.clone(),
+                    file_input(
+                        dir.path(),
+                        &capture,
+                        &format!("invalid-gif-{index}.anyclip")
+                    ),
+                    page(),
+                    &CancellationToken::new()
+                )
+                .await
+                .is_err()
+        );
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn adjacent_capability_rejects_traversal_symlink_escape_fifo_and_replacement() {

@@ -57,13 +57,23 @@ export async function readChatGPT() {
       Object.keys(data.mapping).length > 10000
     )
       throw Error("ChatGPT 对话结构已变化");
+    const messageAttributes = [
+      "data-dil-message-id",
+      "data-message-id",
+      "data-response-body",
+      "data-chatgpt-selection-message-id",
+    ];
+    const messageIdFor = (element) =>
+      messageAttributes
+        .map((attribute) => element?.getAttribute(attribute))
+        .find(Boolean);
     const roots = [
-      ...document.querySelectorAll("[data-message-id], [data-dil-message-id]"),
+      ...document.querySelectorAll(
+        messageAttributes.map((attribute) => `[${attribute}]`).join(", "),
+      ),
     ];
     const last = roots.at(-1),
-      visible =
-        last?.getAttribute("data-dil-message-id") ||
-        last?.getAttribute("data-message-id");
+      visible = messageIdFor(last);
     const currentNode =
       visible && data.mapping[visible] ? visible : data.current_node;
     if (visible && !data.mapping[visible])
@@ -77,9 +87,7 @@ export async function readChatGPT() {
     const imageGroups = new Map();
     let imageCount = 0;
     for (const root of roots) {
-      const messageId =
-        root.getAttribute("data-dil-message-id") ||
-        root.getAttribute("data-message-id");
+      const messageId = messageIdFor(root);
       if (!messageId || !data.mapping[messageId] || imageGroups.has(messageId))
         continue;
       const groups = new Map();

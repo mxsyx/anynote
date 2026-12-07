@@ -212,16 +212,12 @@ export async function deployCloudflare({
       account_id: accountId,
       main: resolve(repo, "apps/cloudflare-backup/dist/src/index.js"),
       compatibility_date: "2026-10-02",
-      durable_objects: {
-        bindings: [
-          { name: "MAINTENANCE", class_name: "MaintenanceCoordinator" },
-        ],
-      },
       migrations: [
         {
           tag: "maintenance-v1",
           new_sqlite_classes: ["MaintenanceCoordinator"],
         },
+        { tag: "sync-v1", deleted_classes: ["MaintenanceCoordinator"] },
       ],
       workers_dev: true,
     };
@@ -344,20 +340,17 @@ export async function verifyCloudflare({ endpoint, token }, request = fetch) {
     "d1-records-v1",
     "record-sync-v1",
     "transfer-resume-v1",
-    "backup-sets-v1",
-    "maintenance-recovery-v1",
+    "browse-sync-v1",
   ])
     if (
       !Array.isArray(data.capabilities) ||
       !data.capabilities.includes(capability)
     )
       throw Error(`Worker 缺少能力：${capability}`);
-  const backups = await get("/v1/backups", true);
-  if (!backups.ok)
-    throw Error(`Worker 备份列表检查失败：HTTP ${backups.status}`);
-  const listing = await backups.json();
-  if (!Array.isArray(listing.backups) || !Array.isArray(listing.warnings))
-    throw Error("Worker 备份列表响应格式错误");
-  if (listing.warnings.length)
-    throw Error("Worker 备份列表存在异常，请在客户端检查已有备份。");
+  const notebooks = await get("/v1/notebooks", true);
+  if (!notebooks.ok)
+    throw Error(`Worker 同步列表检查失败：HTTP ${notebooks.status}`);
+  const listing = await notebooks.json();
+  if (!Array.isArray(listing.notebooks))
+    throw Error("Worker 同步列表响应格式错误");
 }

@@ -83,6 +83,7 @@ export async function downloadMedia(
           "image/png": "png",
           "image/jpeg": "jpg",
           "image/webp": "webp",
+          "image/gif": "gif",
           "application/pdf": "pdf",
           "video/mp4": "mp4",
           "audio/mpeg": "mp3",

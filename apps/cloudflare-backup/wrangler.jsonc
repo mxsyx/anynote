@@ -3,16 +3,12 @@
   "name": "anynote",
   "main": "src/index.ts",
   "compatibility_date": "2026-10-02",
-  "durable_objects": {
-    "bindings": [
-      { "name": "MAINTENANCE", "class_name": "MaintenanceCoordinator" },
-    ],
-  },
   "migrations": [
     {
       "tag": "maintenance-v1",
       "new_sqlite_classes": ["MaintenanceCoordinator"],
     },
+    { "tag": "sync-v1", "deleted_classes": ["MaintenanceCoordinator"] },
   ],
   "d1_databases": [
     {

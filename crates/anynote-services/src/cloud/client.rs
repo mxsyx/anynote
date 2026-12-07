@@ -132,52 +132,10 @@ impl CloudClient {
             caps.protocol_version == 1
                 && caps.schema_versions.contains(&5)
                 && caps.has("d1-records-v1")
-                && caps.has("conditional-head"),
+                && caps.has("record-sync-v1"),
             "UNSUPPORTED_CAPABILITIES",
         )?;
         Ok(caps)
-    }
-    pub async fn discover(
-        &self,
-        cursor: Option<&str>,
-        cancel: &CancellationToken,
-    ) -> CloudResult<DiscoveryPage> {
-        ensure(
-            self.test(cancel).await?.has("backup-discovery-v1"),
-            "DISCOVERY_UNSUPPORTED",
-        )?;
-        let path = if let Some(cursor) = cursor {
-            ensure(cursor.len() <= 1000, "DISCOVERY_CURSOR")?;
-            format!(
-                "/v1/backups?{}",
-                url::form_urlencoded::Serializer::new(String::new())
-                    .append_pair("cursor", cursor)
-                    .finish()
-            )
-        } else {
-            "/v1/backups".into()
-        };
-        let page: DiscoveryPage =
-            serde_json::from_value(self.json(Method::GET, &path, None, cancel).await?)?;
-        ensure(
-            page.backups.len() <= 10
-                && page
-                    .cursor
-                    .as_ref()
-                    .is_none_or(|s| s.len() <= 1000 && Some(s.as_str()) != cursor),
-            "DISCOVERY_PAGE",
-        )?;
-        for b in &page.backups {
-            ensure(
-                [&b.id, &b.notebook_id, &b.lineage_id]
-                    .iter()
-                    .all(|s| valid_uuid(s))
-                    && b.snapshot_seq <= JS_SAFE
-                    && b.database_bytes <= anynote_storage::notebook::SNAPSHOT_BYTES,
-                "DISCOVERY_IDENTITY",
-            )?;
-        }
-        Ok(page)
     }
     pub(crate) async fn json(
         &self,
@@ -199,7 +157,7 @@ impl CloudClient {
         cancel: &CancellationToken,
     ) -> CloudResult<Value> {
         let (_, _, bytes) = self
-            .request(method, path, body, None, MANIFEST_BYTES, cancel)
+            .request(method, path, body, None, STATE_BYTES, cancel)
             .await?;
         Ok(serde_json::from_slice(&bytes)?)
     }
@@ -320,52 +278,14 @@ impl Capabilities {
         self.capabilities.iter().any(|v| v == value)
     }
 }
-#[derive(Debug, Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DiscoveredBackup {
-    pub backup_set: Option<crate::backup_set::BackupSet>,
-    pub id: String,
-    pub notebook_id: String,
-    pub lineage_id: String,
-    pub name: String,
-    pub created_at: String,
-    pub snapshot_seq: u64,
-    pub database_bytes: u64,
-}
-#[derive(Debug, Deserialize, Serialize)]
-pub struct DiscoveryPage {
-    pub backups: Vec<DiscoveredBackup>,
-    pub warnings: Vec<String>,
-    pub cursor: Option<String>,
-}
-
 fn protocol_error_code(raw: &str) -> Option<&'static str> {
     Some(match raw {
         "SYNC_CONFLICT" => "SYNC_CONFLICT",
         "SYNC_CONFLICT_OR_INVALID_REFERENCES" => "SYNC_CONFLICT_OR_INVALID_REFERENCES",
         "SYNC_CURSOR" => "SYNC_CURSOR",
         "RECORD_BUDGET" => "RECORD_BUDGET",
-        "WRITER_REVOKED" => "WRITER_REVOKED",
-        "WRITER_REVOKED_OR_MAINTENANCE" => "WRITER_REVOKED_OR_MAINTENANCE",
-        "HEAD_CONFLICT_OR_MAINTENANCE" => "HEAD_CONFLICT_OR_MAINTENANCE",
-        "MAINTENANCE_IN_PROGRESS" => "MAINTENANCE_IN_PROGRESS",
-        "GENERATION_RETIRED" => "GENERATION_RETIRED",
-        "IDEMPOTENCY_CONFLICT" => "IDEMPOTENCY_CONFLICT",
-        "HEAD_CONFLICT" => "HEAD_CONFLICT",
         "ASSET_MISSING" => "ASSET_MISSING",
         "UPLOAD_SESSION_MISSING" => "UPLOAD_SESSION_MISSING",
-        "CLEANUP_BUSY" => "CLEANUP_BUSY",
-        "PLAN_CHANGED" | "清理候选或保护引用发生变化，请重新预览" | "规划期间版本发生变化" => {
-            "PLAN_CHANGED"
-        }
-        "清理计划已过期，请重新预览" => "PLAN_EXPIRED",
-        "清理计划不存在" => "PLAN_MISSING",
-        "清理状态不匹配" => "MAINTENANCE_STATE_CHANGED",
-        "对象在清理期间发生变化" => "MAINTENANCE_OBJECT_CHANGED",
-        "保护版本身份缺失，拒绝清理" => "PROTECTED_GENERATION_MISSING",
-        "保护版本的 manifest 缺失" | "保护版本的 manifest 校验失败" => {
-            "PROTECTED_MANIFEST_INVALID"
-        }
         _ => return None,
     })
 }

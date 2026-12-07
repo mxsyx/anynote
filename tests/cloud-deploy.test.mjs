@@ -387,7 +387,10 @@ test.for(["production", "acceptance"])(
     );
     assert.equal(config.d1_databases[0].database_id, "database1");
     assert.equal(config.r2_buckets[0].bucket_name, config.name);
-    assert.equal(config.durable_objects.bindings[0].name, "MAINTENANCE");
+    assert.equal(config.durable_objects, undefined);
+    assert.deepEqual(config.migrations[1].deleted_classes, [
+      "MaintenanceCoordinator",
+    ]);
     assert.deepEqual(config.migrations[0].new_sqlite_classes, [
       "MaintenanceCoordinator",
     ]);
@@ -481,7 +484,7 @@ test.for([
   },
 );
 
-test("deployed service checks authentication, capabilities and backup listing without writes", async () => {
+test("deployed service checks authentication, capabilities and sync listing without writes", async () => {
   const calls = [];
   await verifyCloudflare(
     { endpoint: "https://backup.test", token: "secret" },
@@ -491,15 +494,14 @@ test("deployed service checks authentication, capabilities and backup listing wi
         return new Response(null, { status: 401 });
       assert.equal(options.headers.Authorization, "Bearer secret");
       return Response.json(
-        url.pathname === "/v1/backups"
-          ? { backups: [], warnings: [] }
+        url.pathname === "/v1/notebooks"
+          ? { notebooks: [] }
           : {
               capabilities: [
                 "d1-records-v1",
                 "record-sync-v1",
                 "transfer-resume-v1",
-                "backup-sets-v1",
-                "maintenance-recovery-v1",
+                "browse-sync-v1",
               ],
             },
       );
@@ -507,7 +509,7 @@ test("deployed service checks authentication, capabilities and backup listing wi
   );
   assert.deepEqual(
     calls.map(({ url }) => url.pathname),
-    ["/v1/capabilities", "/v1/capabilities", "/v1/backups"],
+    ["/v1/capabilities", "/v1/capabilities", "/v1/notebooks"],
   );
   assert.ok(
     calls.every(
@@ -522,7 +524,6 @@ test.for([
   ["old worker", /缺少能力/],
   ["database failure", /HTTP 500/],
   ["invalid listing", /响应格式错误/],
-  ["broken manifest", /备份列表存在异常/],
 ])("service verification rejects %s", async ([scenario, error]) => {
   await assert.rejects(
     verifyCloudflare(
@@ -543,16 +544,13 @@ test.for([
                     "d1-records-v1",
                     "record-sync-v1",
                     "transfer-resume-v1",
-                    "backup-sets-v1",
-                    "maintenance-recovery-v1",
+                    "browse-sync-v1",
                   ],
           });
         if (scenario === "database failure")
           return new Response(null, { status: 500 });
         return Response.json(
-          scenario === "invalid listing"
-            ? {}
-            : { backups: [], warnings: ["broken manifest"] },
+          scenario === "invalid listing" ? {} : { notebooks: [] },
         );
       },
     ),

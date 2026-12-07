@@ -29,8 +29,8 @@ cpSync(resolve("apps/browser-extension/dist"), extension, { recursive: true });
 const manifest = JSON.parse(
   readFileSync(join(extension, "manifest.json"), "utf8"),
 );
-// Pregrant only the synthetic media origin in the disposable test build.
-manifest.host_permissions.push("https://images.example.com/*");
+// Pregrant the automatic-download permission only in the disposable test build.
+manifest.host_permissions.push("https://*/*", "http://*/*");
 writeFileSync(join(extension, "manifest.json"), JSON.stringify(manifest));
 const browser = await chromium.launchPersistentContext(profile, {
   headless: true,
@@ -175,9 +175,7 @@ try {
   await expect(page.locator("#title")).toHaveValue("网页采集验收");
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await expect(page.locator("#capture-page")).toBeHidden();
-  await expect(
-    page.getByRole("heading", { name: "Cloudflare 笔记" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "连接云端" })).toBeVisible();
   await page.locator("#cloud-endpoint").fill("https://fixture.example.com");
   await page.screenshot({ path: join(output, "settings.png"), fullPage: true });
   await page.setViewportSize({ width: 320, height: 900 });
@@ -211,8 +209,25 @@ try {
     /image_group|[\uE200-\uE202]/,
   );
   await expect(page.locator("#body")).toHaveValue(/!\[Fixture image\]/);
-  await page.getByRole("button", { name: "下载媒体" }).click();
   await expect(page.locator("#media")).toContainText("已保存");
+  await expect
+    .poll(() =>
+      page
+        .locator(".media-thumbnail")
+        .evaluateAll(
+          (images) =>
+            images.length === 1 &&
+            images.every(
+              (img) =>
+                img.complete &&
+                img.naturalWidth > 0 &&
+                img.src.startsWith("blob:"),
+            ),
+        ),
+    )
+    .toBe(true);
+  await expect(page.locator("#download")).toBeDisabled();
+  await page.screenshot({ path: join(output, "automatic-media.png") });
   const richDownload = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出 .anyclip" }).click();
   const richFile = join(output, "rich.anyclip");
@@ -255,17 +270,21 @@ try {
   );
   await expect(page.locator("#title")).toHaveValue("Synthetic API history");
   await expect(page.locator("#media")).toContainText("真实媒体占位测试");
-  await page.getByRole("button", { name: "导出 .anyclip" }).click();
-  await expect(page.locator("#capture-status")).toContainText("勾选");
-  await expect(page.locator("#allow-missing")).toBeFocused();
-  await page.locator("#allow-missing").check();
+  await expect(
+    page.locator("#allow-missing, #capture-status, #capture-target"),
+  ).toHaveCount(0);
   const partialDownload = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出 .anyclip" }).click();
   await (await partialDownload).saveAs(join(output, "partial.anyclip"));
-  await expect(page.locator("#capture-status")).toContainText("已导出");
-  await page.locator("#allow-missing").uncheck();
-  await page.getByRole("button", { name: "导出 .anyclip" }).click();
-  await expect(page.locator("#capture-status")).toContainText("勾选");
+  const partialZip = unzipSync(readFileSync(join(output, "partial.anyclip")));
+  const partialManifest = JSON.parse(
+    new TextDecoder().decode(partialZip["manifest.json"]),
+  );
+  assert.equal(partialManifest.complete, false);
+  assert.ok(
+    partialManifest.missing.some((item) => item.name === "真实媒体占位测试"),
+  );
+  await expect(page.locator("#status")).toContainText("已导出");
   await page.screenshot({
     path: join(output, "missing-feedback.png"),
     fullPage: true,
@@ -275,6 +294,106 @@ try {
   await expect(page.locator("#capture-page")).toBeHidden();
   await page.getByRole("button", { name: "返回采集" }).click();
   await expect(page.locator("#title")).toHaveValue("Synthetic API history");
+  await expect
+    .poll(() =>
+      page
+        .locator(".media-thumbnail")
+        .evaluateAll(
+          (images) =>
+            images.length === 1 &&
+            images.every((img) => img.complete && img.naturalWidth > 0),
+        ),
+    )
+    .toBe(true);
+  // Queue a capture while the preceding automatic download is still pending.
+  let releaseImage;
+  const imageGate = new Promise((resolve) => {
+    releaseImage = resolve;
+  });
+  await page.route("https://images.example.com/slow.png", async (route) => {
+    await imageGate;
+    await imageResponse(route);
+  });
+  async function capture(input) {
+    await worker.evaluate(
+      (input) => chrome.storage.session.set({ "capture.pending": input }),
+      {
+        kind: "chatgpt",
+        url: "https://chatgpt.com/c/fixture-conversation",
+        missing: [],
+        ...input,
+      },
+    );
+  }
+  await capture({
+    id: "z-older",
+    title: "Older capture",
+    capturedAt: "2030-01-01T01:00:00Z",
+    body: "![Queued](https://images.example.com/slow.png)",
+  });
+  await expect(page.locator("#title")).toHaveValue("Older capture");
+  await expect(page.locator("#export")).toBeDisabled();
+  await capture({
+    id: "a-newer",
+    title: "Newer capture",
+    capturedAt: "2030-01-03T01:00:00Z",
+    body: "Newer body",
+  });
+  releaseImage();
+  await expect(page.locator("#title")).toHaveValue("Newer capture");
+  await expect(page.locator("#export")).toBeEnabled();
+  await page.route("https://images.example.com/unsupported.svg", (route) =>
+    route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    }),
+  );
+  await capture({
+    id: "m-middle",
+    title: "Middle capture",
+    capturedAt: "2030-01-02T01:00:00Z",
+    body: "![Unsupported](https://images.example.com/unsupported.svg)",
+  });
+  await expect(page.locator("#title")).toHaveValue("Middle capture");
+  await expect(page.locator("#export")).toBeEnabled();
+  await expect(page.locator("#media")).toContainText("图片格式暂不支持");
+  const failedDownload = page.waitForEvent("download");
+  await page.locator("#export").click();
+  const failedFile = join(output, "failed-media.anyclip");
+  await (await failedDownload).saveAs(failedFile);
+  const failedZip = unzipSync(readFileSync(failedFile));
+  const failedManifest = JSON.parse(
+    new TextDecoder().decode(failedZip["manifest.json"]),
+  );
+  assert.equal(failedManifest.complete, false);
+  assert.match(failedManifest.missing[0].reason, /图片格式暂不支持/);
+  assert.deepEqual(
+    (
+      await page
+        .locator("#tasks option")
+        .evaluateAll((options) => options.map((option) => option.value))
+    ).slice(0, 3),
+    ["a-newer", "m-middle", "z-older"],
+  );
+  await page.reload();
+  await expect(page.locator("#title")).toHaveValue("Newer capture");
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.locator("#delete-task").click();
+  await expect(page.locator("#title")).toHaveValue("Middle capture");
+  await expect(page.locator("#export")).toBeEnabled();
+  await page.selectOption("#tasks", "z-older");
+  await expect(page.locator("#media")).toContainText("已保存");
+  await expect
+    .poll(() =>
+      page
+        .locator(".media-thumbnail")
+        .evaluateAll(
+          (images) =>
+            images.length === 1 &&
+            images.every((img) => img.complete && img.naturalWidth > 0),
+        ),
+    )
+    .toBe(true);
   assert.deepEqual(errors, []);
   writeFileSync(
     join(output, "result.json"),
@@ -291,7 +410,9 @@ try {
           "settings navigation preserves capture and connection form",
           "automatic ChatGPT button after navigation and reload; real capture message flow",
           "rendered image group mapping, image download bytes, inline card and complete rich archive",
-          "visible missing-content feedback and explicit partial export consent",
+          "automatic image downloads and local thumbnails; missing content exports without consent toggle",
+          "captures queued during download; records ordered by capture time; latest selected on reload and deletion",
+          "unsupported image retains missing reason in export",
           "no horizontal overflow",
           "no page errors",
         ],

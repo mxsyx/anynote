@@ -6,7 +6,7 @@ import type { R2Bucket, R2UploadedPart } from "@cloudflare/workers-types";
 const partBytes = multipartPartBytes;
 
 /** Assemble transport parts privately, verify the whole file, then publish immutable content.
- * A failed or interrupted upload cannot replace a file referenced by an existing backup.
+ * A failed or interrupted upload cannot replace a file referenced by synchronized notes.
  */
 export async function multipart(
   request: Request,

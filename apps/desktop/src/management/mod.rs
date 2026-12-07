@@ -1,8 +1,9 @@
-//! Manual backup and restore surfaces consume backend progress and typed reports.
+//! Local backup and cloud synchronization consume backend progress and typed reports.
 mod confirmation;
 mod forms;
 mod history;
 mod render;
+mod sync_history;
 mod targets;
 use crate::{
     backend_client::{BackendClient, Response},
@@ -84,6 +85,7 @@ pub struct ManagementView {
     selected: Option<Uuid>,
     error: String,
     history: Entity<gpui_kit::component::list::ListState<history::BackupHistory>>,
+    sync_records: Entity<gpui_kit::component::list::ListState<sync_history::SyncHistory>>,
     submitting: bool,
     polling: bool,
     report_page: usize,
@@ -116,7 +118,16 @@ impl ManagementView {
         let owner = cx.weak_entity();
         let history = cx.new(|cx| {
             gpui_kit::component::list::ListState::new(
-                history::BackupHistory::new(owner),
+                history::BackupHistory::new(owner.clone()),
+                window,
+                cx,
+            )
+            .searchable(false)
+            .selectable(false)
+        });
+        let sync_records = cx.new(|cx| {
+            gpui_kit::component::list::ListState::new(
+                sync_history::SyncHistory::new(owner),
                 window,
                 cx,
             )
@@ -133,6 +144,7 @@ impl ManagementView {
             selected: None,
             error: String::new(),
             history,
+            sync_records,
             submitting: false,
             polling: false,
             report_page: 0,
@@ -202,20 +214,18 @@ impl ManagementView {
                                         job.operation(),
                                         Some(
                                             Operation::LocalBackup { .. }
-                                                | Operation::CloudBackup { .. }
                                                 | Operation::ConfigureLocal { .. }
-                                                | Operation::BackupCloudAll { .. }
                                                 | Operation::SyncCloudAll { .. }
+                                                | Operation::ResolveSync { .. }
                                                 | Operation::LocalRestoreBatch { .. }
-                                                | Operation::CloudRestoreBatch { .. }
                                                 | Operation::LocalRestore { .. }
-                                                | Operation::CloudRestore { .. }
                                                 | Operation::ArchiveRestore { .. }
                                         )
                                     ))
                         });
                         this.jobs = jobs;
                         this.sync_history(window, cx);
+                        this.sync_records(window, cx);
                         if refresh_overview
                             && !this.jobs.iter().any(|j| j.task().status().is_active())
                         {
@@ -301,8 +311,6 @@ impl ManagementView {
     }
     fn activate(&mut self, mut operation: Operation, window: &mut Window, cx: &mut Context<Self>) {
         if let Operation::LocalRestoreBatch { destination, .. }
-        | Operation::CloudRestoreBatch { destination, .. }
-        | Operation::CloudRestore { destination, .. }
         | Operation::LocalRestore { destination, .. } = &mut operation
             && destination.as_os_str().is_empty()
         {
@@ -337,10 +345,8 @@ impl ManagementView {
                         let mut operation = operation;
                         match &mut operation {
                             Operation::LocalRestoreBatch { destination, .. }
-                            | Operation::CloudRestoreBatch { destination, .. }
                             | Operation::LocalRestore { destination, .. }
-                            | Operation::ArchiveRestore { destination, .. }
-                            | Operation::CloudRestore { destination, .. } => {
+                            | Operation::ArchiveRestore { destination, .. } => {
                                 *destination = paths[0].clone()
                             }
                             _ => return,

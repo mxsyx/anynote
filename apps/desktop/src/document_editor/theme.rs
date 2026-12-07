@@ -28,6 +28,17 @@ pub(super) fn search_colors(cx: &App) -> (Hsla, Hsla) {
     (color.opacity(0.18), color.opacity(0.42))
 }
 
+pub(super) fn heading_scale(level: u8) -> f32 {
+    match level {
+        1 => 24. / 16.,
+        2 => 20. / 16.,
+        3 => 18. / 16.,
+        4 => 1.,
+        5 => 14. / 16.,
+        _ => 12. / 16.,
+    }
+}
+
 pub(super) fn text_context(cx: &App) -> RenderContext {
     let context = RenderContext::from_app(cx);
     let (foreground, code_background) = if cx.theme().is_dark() {

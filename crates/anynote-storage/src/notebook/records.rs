@@ -206,7 +206,7 @@ impl WritableNotebook {
         }
         tx.execute("INSERT INTO _cloud_sync_cursor VALUES(?,?) ON CONFLICT(connection) DO UPDATE SET cursor=excluded.cursor", params![connection,cursor])?;
         if !remote.is_empty() {
-            tx.execute("UPDATE notebook_meta SET content_seq=content_seq+1", [])?;
+            tx.execute("UPDATE notebook_meta SET content_seq=MAX(content_seq+1,COALESCE((SELECT MAX(applied_seq) FROM capture_receipts),0))", [])?;
             rebuild_search(&tx)?;
         }
         schema::validate(&tx, Some(&self.view.meta.id))?;
@@ -237,6 +237,7 @@ pub fn create_from_records(
         require(seen.insert((&r.table, &r.key)), "重复的同步记录")?;
         apply(&tx, &r.table, &r.key, Some(&r.row))?;
     }
+    tx.execute("UPDATE notebook_meta SET content_seq=MAX(content_seq,COALESCE((SELECT MAX(applied_seq) FROM capture_receipts),0))", [])?;
     rebuild_search(&tx)?;
     schema::validate(&tx, Some(notebook_id))?;
     tx.commit()?;

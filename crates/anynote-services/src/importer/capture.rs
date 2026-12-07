@@ -365,7 +365,8 @@ pub(super) fn prepare(
             anynote_core::tr!("importer.capture_resource_size_or_hash_mismatch"),
         )?;
         let mime = if asset.mime.starts_with("image/")
-            && !["image/png", "image/jpeg", "image/webp"].contains(&asset.mime.as_str())
+            && !["image/png", "image/jpeg", "image/webp", "image/gif"]
+                .contains(&asset.mime.as_str())
         {
             "application/octet-stream"
         } else {

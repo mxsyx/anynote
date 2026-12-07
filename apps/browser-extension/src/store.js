@@ -25,8 +25,16 @@ async function access(store, mode, action) {
 }
 export const saveTask = (task) =>
   access("capture.tasks", "readwrite", (store) => store.put(task));
-export const tasks = () =>
-  access("capture.tasks", "readonly", (store) => store.getAll());
+export async function tasks() {
+  const list = await access("capture.tasks", "readonly", (store) =>
+    store.getAll(),
+  );
+  return list.sort(
+    (a, b) =>
+      (Date.parse(b.source.capturedAt) || 0) -
+      (Date.parse(a.source.capturedAt) || 0),
+  );
+}
 export const readAsset = (path) =>
   access("capture.assets", "readonly", (store) => store.get(path));
 export const saveAsset = (path, blob) =>

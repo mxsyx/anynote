@@ -1,9 +1,10 @@
 import { decorateButtons } from "./icons.js";
 import { cloudPanel } from "./cloud.js";
+import { mediaRow } from "./components.js";
 /* global chrome */
 import "./style.css";
 import { draft } from "./convert.js";
-import { saveTask, tasks, deleteTask } from "./store.js";
+import { saveTask, tasks, deleteTask, readAsset } from "./store.js";
 import { downloadMedia, mediaOrigin } from "./media.js";
 import { copyMarkdown, rewriteLinks } from "@anynote/capture/markdown.js";
 import {
@@ -20,10 +21,18 @@ function showPage() {
   $("settings-page").hidden = !settings;
   $("open-settings").hidden = settings;
   $("close-settings").hidden = !settings;
+  $("brand").hidden = settings;
+  $("settings-title").hidden = !settings;
   document.title = settings ? "AnyNote 设置" : "AnyNote 采集";
 }
 $("open-settings").onclick = () => {
   location.hash = "settings";
+};
+$("empty-settings").onclick = $("open-settings").onclick;
+$("toggle-media").onclick = () => {
+  const expanded = $("toggle-media").getAttribute("aria-expanded") !== "true";
+  $("toggle-media").setAttribute("aria-expanded", String(expanded));
+  $("media").hidden = !expanded;
 };
 $("close-settings").onclick = () => {
   location.hash = "capture";
@@ -41,9 +50,43 @@ let current,
   controller,
   worker,
   busy = false;
+let notificationTimer;
+const thumbnails = new Map();
+const pending = [];
+const received = new Set();
+let processing = false;
 function status(message) {
+  clearTimeout(notificationTimer);
   $("status").textContent = message;
-  $("capture-status").textContent = message;
+  $("status").hidden = !message;
+  notificationTimer = setTimeout(() => {
+    $("status").hidden = true;
+  }, 5000);
+}
+function pruneThumbnails(paths = new Set()) {
+  for (const [path, entry] of thumbnails) {
+    if (paths.has(path)) continue;
+    if (entry.url) URL.revokeObjectURL(entry.url);
+    thumbnails.delete(path);
+  }
+}
+function thumbnail(item) {
+  if (
+    item.status !== "saved" ||
+    !/^image\/(png|jpeg|webp|gif)$/.test(item.asset?.mime)
+  )
+    return;
+  const path = item.asset.path;
+  if (!thumbnails.has(path)) {
+    const entry = {};
+    thumbnails.set(path, entry);
+    entry.promise = readAsset(path).then((blob) => {
+      if (!blob || thumbnails.get(path) !== entry) return;
+      entry.url = URL.createObjectURL(blob);
+      return entry.url;
+    });
+  }
+  return thumbnails.get(path).promise;
 }
 async function persist() {
   if (!current) return;
@@ -64,25 +107,24 @@ async function persist() {
   $("tasks").value = current.id;
 }
 function render() {
+  const locked = busy || processing;
   $("capture").hidden = !current;
+  $("empty-state").hidden = !!current;
+  $("capture").setAttribute("aria-busy", String(locked));
+  pruneThumbnails(
+    new Set(current?.media.map((item) => item.asset?.path) || []),
+  );
   if (!current) return;
   $("title").value = current.title;
   $("body").value = current.body;
   $("source").textContent = current.source.url;
+  $("source").title = current.source.url;
   $("media").replaceChildren(
-    ...current.media.map((item) => {
-      const li = document.createElement("li");
-      li.textContent = `${item.name} · ${item.status === "saved" ? "已保存" : item.error || "待下载"}`;
-      return li;
-    }),
-    ...current.missing.map((item) => {
-      const li = document.createElement("li");
-      li.textContent = `${item.name} · ${item.reason}`;
-      return li;
-    }),
+    ...current.media.map((item) => mediaRow(item, false, thumbnail(item))),
+    ...current.missing.map((item) => mediaRow(item, true)),
   );
   $("download").disabled =
-    busy || !current.media.some((item) => item.status !== "saved");
+    locked || !current.media.some((item) => item.status !== "saved");
   for (const id of [
     "delete-task",
     "export",
@@ -92,39 +134,46 @@ function render() {
     "body",
     "tasks",
   ])
-    $(id).disabled = busy;
+    $(id).disabled = locked;
 }
 async function receive(input) {
-  if (!input) return;
-  if (input.error) {
-    status(input.error);
-    await chrome.storage.session.remove("capture.pending");
-    return;
-  }
-  if (busy) {
-    status("新采集正在等待，请先完成当前下载或导出。");
-    return;
-  }
+  if (!input || received.has(input.id)) return;
+  received.add(input.id);
+  pending.push(input);
+  await drain();
+}
+async function drain() {
+  if (busy || processing) return;
+  processing = true;
   try {
-    current = draft(input);
-    $("allow-missing").checked = false;
-    await persist();
+    while (pending.length && !busy) {
+      const input = pending.shift();
+      try {
+        if (input.error) throw Error(input.error);
+        status("");
+        current = draft(input);
+        await persist();
+        render();
+        if (location.hash === "#settings") location.hash = "capture";
+        await downloadCurrent();
+      } catch (error) {
+        status(error.message);
+      } finally {
+        const stored = (await chrome.storage.session.get("capture.pending"))[
+          "capture.pending"
+        ];
+        if (stored?.id === input.id)
+          await chrome.storage.session.remove("capture.pending");
+      }
+    }
+  } finally {
+    processing = false;
     render();
-    if (location.hash === "#settings") location.hash = "capture";
-    status("采集已就绪，请核对正文和媒体。");
-    await chrome.storage.session.remove("capture.pending");
-  } catch (error) {
-    status(error.message);
   }
 }
-chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "session" && changes["capture.pending"]?.newValue)
-    void receive(changes["capture.pending"].newValue);
-});
 $("tasks").onchange = async () => {
-  if (busy) return;
+  if (busy || processing) return;
   current = (await tasks()).find((task) => task.id === $("tasks").value);
-  $("allow-missing").checked = false;
   render();
 };
 for (const field of ["title", "body"])
@@ -136,7 +185,7 @@ for (const field of ["title", "body"])
   };
 
 $("download").onclick = async () => {
-  if (!current || busy) return;
+  if (!current || busy || processing) return;
   const origins = new Set();
   for (const item of current.media.filter((m) => m.status !== "saved"))
     try {
@@ -147,6 +196,16 @@ $("download").onclick = async () => {
   const permission = origins.size
     ? chrome.permissions.request({ origins: [...origins] })
     : Promise.resolve(true);
+  await downloadCurrent(permission);
+};
+
+async function downloadCurrent(permission = Promise.resolve(true)) {
+  if (
+    !current ||
+    busy ||
+    !current.media.some((item) => item.status !== "saved")
+  )
+    return;
   busy = true;
   render();
   controller = new AbortController();
@@ -155,8 +214,17 @@ $("download").onclick = async () => {
     let total = current.media.reduce((n, m) => n + (m.asset?.size || 0), 0);
     // One bounded resource at a time avoids four simultaneous decoded image buffers.
     for (const item of current.media.filter((m) => m.status !== "saved")) {
-      status(`正在下载 ${item.name}`);
+      item.status = "downloading";
+      render();
       try {
+        if (
+          item.url &&
+          !item.url.startsWith("data:") &&
+          !(await chrome.permissions.contains({
+            origins: [mediaOrigin(item.url)],
+          }))
+        )
+          throw Error("媒体站点未获授权，请点击下载媒体授权后重试");
         const asset = await downloadMedia(
           item,
           controller.signal,
@@ -168,36 +236,29 @@ $("download").onclick = async () => {
         item.asset = asset;
         item.status = "saved";
         delete item.error;
-        delete current.frozen;
       } catch (error) {
         item.status = "failed";
         item.error = error.message;
       }
+      delete current.frozen;
       await persist();
       render();
     }
-    status("媒体处理完成，请检查缺失项。");
+    if (current.media.some((item) => item.status !== "saved"))
+      status("部分媒体未能下载，缺失说明会保留在采集包中。");
   } catch (error) {
     status(error.message);
   } finally {
     busy = false;
     controller = null;
     render();
+    void drain();
   }
-};
+}
 
 async function freeze() {
   if (!current) throw Error("请先采集内容");
   const failed = current.media.filter((m) => m.status !== "saved");
-  if (
-    (failed.length || current.missing.length) &&
-    !$("allow-missing").checked
-  ) {
-    $("allow-missing").focus();
-    throw Error(
-      "尚有媒体或特殊内容未转换。请先下载媒体，或勾选“允许保留未下载媒体的缺失说明”后再次导出或导入云端。",
-    );
-  }
   if (current.frozen) return current.frozen;
   const mapping = new Map(
     current.media.map((m) => [
@@ -220,7 +281,7 @@ async function freeze() {
     ...current.missing,
     ...failed.map((m) => ({
       name: m.name,
-      reason: m.error || "用户选择保留缺失说明",
+      reason: m.error || "媒体未下载，已保留缺失说明",
     })),
   ];
   const manifest = captureManifestSchema.parse({
@@ -251,7 +312,7 @@ $("copy").onclick = () => {
     .catch((error) => status(error.message));
 };
 $("export").onclick = async () => {
-  if (!current || busy) return;
+  if (!current || busy || processing) return;
   busy = true;
   render();
   try {
@@ -284,22 +345,15 @@ $("export").onclick = async () => {
     worker = null;
     busy = false;
     render();
+    void drain();
   }
 };
 window.addEventListener("pagehide", () => {
+  pruneThumbnails();
+  clearTimeout(notificationTimer);
   controller?.abort();
   worker?.terminate();
 });
-const previous = await tasks();
-current = previous.at(-1);
-if (current) {
-  await persist();
-  render();
-}
-await receive(
-  (await chrome.storage.session.get("capture.pending"))["capture.pending"],
-);
-
 cloudPanel({
   freeze,
   status,
@@ -307,25 +361,50 @@ cloudPanel({
     location.hash = "settings";
   },
   setBusy: (value) => {
-    if (value && busy) return false;
+    if (value && (busy || processing)) return false;
     busy = value;
     render();
+    if (!busy) void drain();
     return true;
   },
 });
 
 $("delete-task").onclick = async () => {
-  if (!current || busy || !confirm("删除这条本地采集记录及其未共享的媒体？"))
+  if (
+    !current ||
+    busy ||
+    processing ||
+    !confirm("删除这条本地采集记录及其未共享的媒体？")
+  )
     return;
+  busy = true;
+  render();
   try {
     await deleteTask(current.id);
-    current = (await tasks()).at(-1);
-    $("allow-missing").checked = false;
+    current = (await tasks())[0];
     await persist();
     if (!current) $("tasks").replaceChildren();
     render();
     status("本地记录已删除。");
   } catch (error) {
     status(error.message);
+  } finally {
+    busy = false;
+    render();
+    void drain();
   }
 };
+
+const previous = await tasks();
+current = previous[0];
+if (current) {
+  await persist();
+  render();
+}
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "session" && changes["capture.pending"]?.newValue)
+    void receive(changes["capture.pending"].newValue);
+});
+await receive(
+  (await chrome.storage.session.get("capture.pending"))["capture.pending"],
+);

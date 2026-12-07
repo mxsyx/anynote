@@ -22,16 +22,13 @@ await run("cargo", [
   "anynote-services",
   "--example",
   "cloud_probe",
-  "--example",
-  "maintenance_probe",
 ]);
-for (const args of [["--capabilities"], [], ["--capture"]])
-  await run(process.execPath, [
-    "scripts/rust-cloud-reference.mjs",
-    ...args,
-    ...(process.argv.includes("--workerd") ? ["--workerd"] : []),
-  ]);
+await run(process.execPath, ["scripts/test-record-sync.mjs"]);
 await run(process.execPath, [
-  "scripts/rust-maintenance-reference.mjs",
-  ...(process.argv.includes("--workerd") ? ["--workerd"] : []),
+  "node_modules/vitest/vitest.mjs",
+  "run",
+  "tests/cloud-sync.test.mjs",
+  "tests/cloud-surface.test.mjs",
+  "tests/cloud-library.test.mjs",
+  "tests/cloud-multipart.test.mjs",
 ]);

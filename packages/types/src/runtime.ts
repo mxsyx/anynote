@@ -2,7 +2,6 @@ import type {
   D1Database,
   D1PreparedStatement,
   R2Bucket,
-  DurableObjectNamespace,
 } from "@cloudflare/workers-types";
 
 export type SqlRow = Record<string, any>;
@@ -23,38 +22,4 @@ export interface WorkerEnv {
     batch(statements: WorkerStatement[]): Promise<unknown[]>;
   };
   BUCKET: R2Bucket;
-  MAINTENANCE?: DurableObjectNamespace;
-}
-
-/** Manifest of a self-contained D1 record snapshot. */
-export interface SnapshotManifest {
-  backupSet?: {
-    id: string;
-    createdAt: string;
-    notebooks: string[];
-  };
-  browse?: {
-    version: 1;
-    objects: { path: string; hash: string; size: number }[];
-  };
-  captureAcks?: { hash: string; size: number };
-  notebookName?: string;
-  format: string;
-  protocolVersion: number;
-  schemaVersion: number;
-  notebookId: string;
-  snapshotSeq: number;
-  createdAt: string;
-  sourceNotebookId: string;
-  database: {
-    size: number;
-    sha256: string;
-    records: { table: string; key: string; sha256: string; size: number }[];
-  };
-  assets: { path: string; size: number; sha256: string; mimeType?: string }[];
-  generationId?: string;
-  lineageId?: string;
-  deviceId?: string;
-  expectedHead?: string;
-  writerEpoch?: number;
 }

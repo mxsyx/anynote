@@ -3,7 +3,7 @@ import type { WorkerEnv, WorkerStatement } from "@anynote/types/runtime.js";
 import { recordTables } from "@anynote/protocol/cloud-objects.js";
 import { multipart } from "./multipart.js";
 import { uploadSessions } from "./upload-sessions.js";
-import { gate, state } from "./maintenance.js";
+import { gate, state } from "./database.js";
 
 const reply = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -347,6 +347,9 @@ async function commit(env: WorkerEnv, book: string, id: string) {
       env.DB.prepare(
         "UPDATE sync_runs SET status='committed' WHERE notebook_id=? AND id=?",
       ).bind(book, id),
+      env.DB.prepare(
+        "UPDATE captures SET status='synced',claim_id=NULL,claim_until=0 WHERE notebook_id=? AND status='applied' AND EXISTS(SELECT 1 FROM sync_records r WHERE r.notebook_id=captures.notebook_id AND r.table_name='capture_receipts' AND r.record_key=json_array(captures.id) AND json_extract(r.row_json,'$.digest')=captures.digest AND json_extract(r.row_json,'$.note_id')=captures.note_id)",
+      ).bind(book),
       env.DB.prepare(
         "DELETE FROM sync_mutations WHERE notebook_id=? AND run_id=?",
       ).bind(book, id),
@@ -729,8 +732,7 @@ export async function syncRoutes(
       const size = Number(url.searchParams.get("size"));
       if (!Number.isSafeInteger(size) || size < 0 || size > 20 * 1024 ** 3)
         fail("ASSET_SIZE");
-      const current = await state(env, book);
-      if (current.maintenance_id) fail("MAINTENANCE_IN_PROGRESS", 409);
+      await state(env, book);
       let result: any;
       if (tail.includes("/multipart"))
         result = await multipart(

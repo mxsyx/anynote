@@ -65,9 +65,11 @@ Notebooks use schema v5 SQLite databases and immutable attachments. Existing doc
 
 Known plugin features have been migrated to built-in functionality. The new desktop app does not provide general-purpose plugin loading, SDK distribution, or a QuickJS host. Retaining data fields such as `extension_data` does not mean retaining the plugin mechanism, and field names are not a reason to delete user data.
 
-Backup and restore have just two entry points: local and cloud. For local backups, select a directory; for cloud backups, enter a service URL and access token. Each manual backup includes all notebooks and their contents. Progress, cancellation, retries, and restoration are handled within the corresponding entry point. History lists complete backup sets. Restoring a set restores all its notebooks as new notebooks while preserving existing data. Local backup sets are stored independently. Cloud backups require a Worker that supports `backup-sets-v1`; incomplete sets cannot be restored as a whole.
+Local backup saves all notebooks to a selected directory. Restoring a backup creates independent notebooks and preserves current data.
 
-Cloudflare provides bidirectional record synchronization, backup, and restore. D1 stores notebook data and versions; R2 stores attachments only. In Cloud, use Sync now to exchange changes or Back up now to retain an independent historical version. Synchronization keeps notebook identities; backup restoration creates separate copies. Concurrent changes to the same record report a conflict and preserve both copies. The browser extension supports capturing web pages and conversations, as well as browsing cloud content.
+Cloud provides one action, **Sync now**, to exchange local and remote changes and discover notebooks from other devices. Sync history records this device's task times, results and details; it is not a list of restorable snapshots. Conflicts offer **Keep local**, **Use cloud**, and **Keep both**. The choice applies to conflicts in the named notebook; other changes still sync in both directions. Keep both preserves the complete local notebook as a separate synchronized copy and uses cloud versions for conflicting records in the original. Choices are checked against the reviewed versions; later edits require a fresh review. Synchronization is manually triggered.
+
+D1 stores synchronized records and changes; R2 stores attachments. Cloud browsing reads the current synchronized data. Browser captures are imported and acknowledged through synchronization. Independent cloud backup, restore, writer takeover and retention operations have been removed.
 
 ## Self-hosted Cloud Service
 
@@ -81,4 +83,4 @@ pnpm run cloud:deploy
 
 Resources default to `anynote`. Existing resources with the same name in your account are reused; missing resources are created. Use `pnpm run cloud:deploy --name my-anynote --location apac` to choose a name and creation location hint, or `--d1-location` and `--r2-location` for separate hints. Existing resources keep their locations.
 
-Enter the service URL and the `APP_TOKEN` from the `secrets.json` path printed by the command in Anynote's cloud backup settings. Keep a secure backup of `.cloudflare-production/`. Custom deployments store their state under `deployments/<name>/`; preserve that state and pass the same `--name` when upgrading. See the [self-hosting guide (Chinese)](apps/cloudflare-backup/README.md) for deployment, upgrades, maintenance, and the separate acceptance environment.
+Enter the service URL and the `APP_TOKEN` from the `secrets.json` path printed by the command in Anynote's cloud sync settings. Keep a secure backup of `.cloudflare-production/`. Custom deployments store their state under `deployments/<name>/`; preserve that state and pass the same `--name` when upgrading. See the [self-hosting guide (Chinese)](apps/cloudflare-backup/README.md) for deployment, upgrades, maintenance, and the separate acceptance environment.

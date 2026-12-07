@@ -206,7 +206,7 @@ test("sync record scope and validation reject SQL names, forged identities and u
   );
 });
 
-test("deployment contains one final schema migration, without historical alterations", async () => {
+test("single migration creates only the final sync schema", async () => {
   const { readFile, readdir } = await import("node:fs/promises");
   const directory = new URL(
     "../apps/cloudflare-backup/migrations/",
@@ -217,19 +217,42 @@ test("deployment contains one final schema migration, without historical alterat
     ["0001.sql"],
   );
   const sql = await readFile(new URL("0001.sql", directory), "utf8");
-  assert.doesNotMatch(sql, /ALTER TABLE|INSERT INTO/i);
+  assert.doesNotMatch(sql, /ALTER TABLE|INSERT INTO|UPDATE|DROP TABLE/i);
   const db = new D1();
-  for (const table of [
-    "sync_records",
-    "sync_changes",
-    "sync_runs",
-    "sync_mutations",
-    "data_objects",
-    "asset_catalog",
-  ])
-    assert.ok(
-      db.db
-        .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?")
-        .get(table),
-    );
+  assert.deepEqual(
+    db.db
+      .prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+      )
+      .all()
+      .map((row) => row.name),
+    [
+      "asset_catalog",
+      "capture_devices",
+      "capture_objects",
+      "capture_pairings",
+      "captures",
+      "data_objects",
+      "multipart_sessions",
+      "notebook_state",
+      "sync_changes",
+      "sync_mutations",
+      "sync_records",
+      "sync_runs",
+      "transaction_guard",
+    ],
+  );
+  assert.deepEqual(
+    db.db
+      .prepare("PRAGMA table_info(notebook_state)")
+      .all()
+      .map((row) => row.name),
+    ["notebook_id", "revision"],
+  );
+  const captureColumns = db.db
+    .prepare("PRAGMA table_info(captures)")
+    .all()
+    .map((row) => row.name);
+  for (const column of ["writer_id", "writer_epoch", "backed_up_generation"])
+    assert.ok(!captureColumns.includes(column));
 });

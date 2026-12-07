@@ -9,11 +9,7 @@ impl DocumentEditor {
         kind: &NodeKind,
     ) -> TextMark {
         let heading_scale = match kind {
-            NodeKind::Heading(1) => 1.8,
-            NodeKind::Heading(2) => 4. / 3.,
-            NodeKind::Heading(3) => 17. / 15.,
-            NodeKind::Heading(5) => 14. / 15.,
-            NodeKind::Heading(6) => 13. / 15.,
+            NodeKind::Heading(level) => theme::heading_scale(*level),
             _ => 1.,
         };
         for property in style.properties() {

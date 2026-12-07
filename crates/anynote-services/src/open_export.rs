@@ -260,6 +260,35 @@ pub fn export_markdown(
         snapshot.mode() == Some(SnapshotMode::Current),
         anynote_core::tr!("open_export.open_export_requires_a_current_content_only_snapshot"),
     )?;
+    let book = ReadonlyNotebook::open(snapshot.path(), Some(snapshot.notebook_id()))?;
+    let nodes = book.nodes()?;
+    export_nodes(&book, nodes, output, format, cancel)
+}
+
+/// Run on the notebook's write queue so content and resource pins stay consistent.
+pub fn export_note_markdown(
+    book: &ReadonlyNotebook,
+    id: &str,
+    output: &Path,
+    cancel: &Cancellation,
+) -> ArchiveResult<()> {
+    let mut node = book.note(id)?.node;
+    ensure(
+        node.deleted_at.is_none() && node.note_type == Some(NoteType::Markdown),
+        anynote_core::tr!("workspace.export.unavailable"),
+    )?;
+    node.parent_id = None;
+    export_nodes(book, vec![node], output, OpenExportFormat::Zip, cancel)
+}
+
+fn export_nodes(
+    book: &ReadonlyNotebook,
+    nodes: Vec<Node>,
+    output: &Path,
+    format: OpenExportFormat,
+    cancel: &Cancellation,
+) -> ArchiveResult<()> {
+    let notebook_id = &book.metadata().id;
     let target = destination(output)?;
     ensure(
         !target.exists(),
@@ -268,8 +297,6 @@ pub fn export_markdown(
     let directory = tempfile::Builder::new()
         .prefix("anynote.markdown.")
         .tempdir_in(target.parent().unwrap())?;
-    let book = ReadonlyNotebook::open(snapshot.path(), Some(snapshot.notebook_id()))?;
-    let nodes = book.nodes()?;
     ensure(
         nodes.len() <= MAX_ENTRIES - 2,
         anynote_core::tr!("open_export.the_number_of_exported_items_exceeds_the_limit"),
@@ -354,7 +381,7 @@ pub fn export_markdown(
                 let dest = if asset.mime == SCENE {
                     portable_scene(
                         &mut stage,
-                        &book,
+                        book,
                         hash,
                         head,
                         pinned,
@@ -363,7 +390,7 @@ pub fn export_markdown(
                     )?
                 } else {
                     let dest = format!("_assets/{hash}.{}", suffix(&asset.mime));
-                    stage.copy(&dest, &book, hash)?;
+                    stage.copy(&dest, book, hash)?;
                     dest
                 };
                 exported.insert(id.clone(), dest);
@@ -465,7 +492,7 @@ pub fn export_markdown(
             }
             body = pattern
                 .replace_all(&body, |c: &regex::Captures| {
-                    if &c[1] == snapshot.notebook_id() && paths.contains_key(&c[2]) {
+                    if &c[1] == notebook_id && paths.contains_key(&c[2]) {
                         format!(
                             "{}{}",
                             link(path, &paths[&c[2]]),
@@ -483,13 +510,13 @@ pub fn export_markdown(
             resources.push(json!({"noteId":node.id,"revisionId":head,"resources":exported}));
         } else {
             let hash = &pinned[note.primary_resource_id.as_ref().unwrap()];
-            stage.copy(path, &book, hash)?;
+            stage.copy(path, book, hash)?;
             let annotations = book.annotations(&node.id, false)?;
             for a in &annotations {
                 let asset = &assets[&a.target_asset_hash];
                 stage.copy(
                     &format!("_assets/{}.{}", asset.hash, suffix(&asset.mime)),
-                    &book,
+                    book,
                     &asset.hash,
                 )?;
             }
@@ -501,7 +528,7 @@ pub fn export_markdown(
             }
         }
     }
-    stage.put("EXPORT-MAP.json",&serde_json::to_vec_pretty(&json!({"format":"anynote.open-export.v1","notebookId":snapshot.notebook_id(),"resources":resources,"nodes":nodes.iter().map(|n|json!({"id":n.id,"parentId":n.parent_id,"title":n.title,"path":paths[&n.id]})).collect::<Vec<_>>()}))?)?;
+    stage.put("EXPORT-MAP.json",&serde_json::to_vec_pretty(&json!({"format":"anynote.open-export.v1","notebookId":notebook_id,"resources":resources,"nodes":nodes.iter().map(|n|json!({"id":n.id,"parentId":n.parent_id,"title":n.title,"path":paths[&n.id]})).collect::<Vec<_>>()}))?)?;
     let report = anynote_core::tr!(
         "open_export.report",
         warnings.into_iter().collect::<Vec<_>>().join("\n")

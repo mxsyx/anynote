@@ -1,6 +1,6 @@
 # Anynote 自托管云端服务
 
-为 Anynote 提供双向记录同步、备份、恢复和浏览器采集。每份部署供个人使用：D1 保存笔记、正文、修订、目录、资源元数据、同步游标对应的变更日志和备份清单；私有 R2 bucket 仅保存图片、PDF、白板等附件字节。本地继续使用 SQLite，云端不再保存 SQLite 文件或数据库分块。
+为 Anynote 提供双向记录同步和浏览器采集。每份部署供个人使用：D1 保存笔记、正文、修订、目录、资源元数据、同步游标对应的变更日志；私有 R2 bucket 仅保存图片、PDF、白板等附件字节。本地继续使用 SQLite，云端不再保存 SQLite 文件或数据库分块。
 
 ## 首次部署
 
@@ -27,7 +27,7 @@ pnpm run cloud:deploy
 
 自动化环境可以通过 `CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID` 授权，替代浏览器登录。管理凭据应允许目标账号内的 Worker 部署、Secret 写入、D1 和 R2 资源管理；参见 [Cloudflare 权限说明](https://developers.cloudflare.com/workers/authorization/)。不要把管理凭据填入 Anynote。
 
-脚本会构建 Worker，默认使用 `anynote` 作为 Worker、D1 和 R2 的共用名称。同账号内存在同名 D1 或 R2 时直接复用，不存在时创建；同名 Worker 会更新部署。随后应用全部 D1 迁移，配置维护用的 SQLite Durable Object，并上传 `APP_TOKEN`。无需手动编辑源码中的 `wrangler.jsonc`，也不需要预先填写 `ANYNOTE_CF_ENDPOINT` / `ANYNOTE_CF_TOKEN`。
+脚本会构建 Worker，默认使用 `anynote` 作为 Worker、D1 和 R2 的共用名称。同账号内存在同名 D1 或 R2 时直接复用，不存在时创建；同名 Worker 会更新部署。随后应用 D1 表结构迁移，并上传 `APP_TOKEN`。无需手动编辑源码中的 `wrangler.jsonc`，也不需要预先填写 `ANYNOTE_CF_ENDPOINT` / `ANYNOTE_CF_TOKEN`。
 
 可以指定名称和新建资源的区域：
 
@@ -58,10 +58,10 @@ pnpm run cloud:deploy --help
 完成后，终端显示 HTTPS 服务地址及凭据文件位置，默认使用 `workers.dev`。如果账号尚未启用 workers.dev，请先在 Cloudflare Workers 控制台完成子域名设置，再重试。
 
 1. 在本机打开终端显示的 `secrets.json`，复制 `APP_TOKEN` 的值；默认部署位于 `.cloudflare-production/secrets.json`。
-2. 在 Anynote「备份与恢复 → 云端」填写服务地址和访问令牌。
-3. 执行一次包含附件的备份，再恢复并检查正文与附件；恢复会创建新笔记本，保留现有数据。
+2. 在 Anynote「云端同步」填写服务地址和访问令牌。
+3. 执行一次包含附件的同步，在另一台设备同步并检查正文与附件。
 
-部署命令会检查无令牌请求是否被拒绝、协议能力是否匹配以及备份列表是否可读取。这些检查不写入笔记数据，也不能替代实际备份与恢复验证。若显示“Worker 已部署，但服务检查未通过”，检查网络及 Worker 日志后重新运行部署命令。
+部署命令会检查无令牌请求是否被拒绝、协议能力是否匹配以及同步笔记本列表是否可读取。这些检查不写入笔记数据，也不能替代实际双向同步验证。若显示“Worker 已部署，但服务检查未通过”，检查网络及 Worker 日志后重新运行部署命令。
 
 ## 保存部署状态
 
@@ -90,13 +90,13 @@ pnpm run cloud:deploy
 
 自定义名称的部署，升级时仍须传入相同的 `--name`。脚本使用本地保存的账号和 Token，查询并复用当前同名资源，先应用新增数据库迁移，再部署 Worker。失败后可用同一命令重试；不存在的资源会重新创建，但不会恢复被删除的数据。本次只保留 `migrations/0001.sql` 中的最终表结构，不提供历史数据兼容或升级迁移。请创建全新的 D1 数据库和 R2 bucket（或由部署者清空重建），再部署匹配的 Worker 和桌面客户端；仅覆盖 Worker 不会重建旧表。
 
-Worker 与客户端应使用匹配版本。发布后再次检查实际备份和恢复。数据库迁移不会随 Worker 代码回滚而撤销；只有确认新 schema 兼容旧代码时才回滚代码。
+Worker 与客户端应使用匹配版本。发布后再次检查实际双向同步。数据库迁移不会随 Worker 代码回滚而撤销；只有确认新 schema 兼容旧代码时才回滚代码。
 
 ## 令牌与日常维护
 
 **重置访问令牌：** 在本机密码管理器中生成至少 32 字节的随机令牌，编辑对应部署目录的 `secrets.json` 中的 `APP_TOKEN`，再执行部署命令；自定义部署仍传入相同的 `--name`。部署成功后更新桌面端和浏览器扩展中的令牌，并更新安全备份。仅在 Cloudflare 控制台修改 Secret 会在下次部署时被本地文件覆盖。
 
-**保留与清理：** 在客户端设置备份保留策略并执行清理。当前没有自动定时删除。R2 bucket 保持私有，并保留未完成 multipart 上传的生命周期规则；Cloudflare 默认在 7 天后清理未完成上传。不要用 bucket 对象过期规则直接删除正式附件，多个笔记和备份可能共享附件。参见 [R2 生命周期](https://developers.cloudflare.com/r2/buckets/object-lifecycles/)。
+**附件与变更日志：** 同步变更和删除标记暂不自动压缩，以支持长期离线设备。R2 bucket 保持私有，不要设置删除正式附件的过期规则；未完成 multipart 上传可使用生命周期清理。
 
 **费用与运行状态：** 在 Cloudflare 控制台检查 Worker 错误和资源用量。费用取决于请求、计算、数据库操作及对象存储用量；开源软件免费不代表云资源始终免费。以官方 [Workers](https://developers.cloudflare.com/workers/platform/pricing/)、[D1](https://developers.cloudflare.com/d1/platform/pricing/) 和 [R2](https://developers.cloudflare.com/r2/pricing/) 价格为准。
 
@@ -114,7 +114,7 @@ pnpm run cloud:deploy:acceptance
 
 ## 手动部署
 
-需要自行管理配置时，先在 Cloudflare 创建独立 D1 数据库与私有 R2 bucket，填入 `apps/cloudflare-backup/wrangler.jsonc` 的账号、Worker 名称、数据库 UUID 和 bucket 名称，保留 `DB`、`BUCKET`、`MAINTENANCE` 绑定与 Durable Object 迁移。从仓库根目录运行：
+需要自行管理配置时，先在 Cloudflare 创建独立 D1 数据库与私有 R2 bucket，填入 `apps/cloudflare-backup/wrangler.jsonc` 的账号、Worker 名称、数据库 UUID 和 bucket 名称，保留 `DB`、`BUCKET` 绑定和配置中的迁移记录。从仓库根目录运行：
 
 ```sh
 pnpm run build:worker
@@ -125,15 +125,25 @@ pnpm exec wrangler deploy --config apps/cloudflare-backup/wrangler.jsonc
 
 后续可以继续使用同一份手动配置升级。若要改用自动部署，确保 Worker、D1、R2 共用同一个名称，然后运行 `pnpm run cloud:deploy --name <名称>`；脚本会复用同名资源，使用本地生成的配置和 Token 更新 Worker。自定义域名、jurisdiction 等手动配置不由此脚本管理。
 
-## 协议与限制
+## 同步与冲突
 
-云端备份协议为 `anynote.records` v1（本地 schema v5），要求 `d1-records-v1` / `transfer-resume-v1`。每份清单列出各条记录的表名、主键、内容哈希和大小，正文与修订记录上传 D1；恢复时通过白名单字段重建本地 SQLite，并检查外键、目录结构、附件与修订引用。清单、浏览投影、采集正文和维护凭据也存 D1。R2 只保存附件，大附件继续使用 32MiB multipart 与 16MiB 断点下载。
+云端仅提供双向记录同步（`record-sync-v1`），没有独立备份、恢复或单 writer 分支。D1 保存笔记正文、修订与变更，R2 仅保存附件。同步发现远端笔记本并保留原 UUID；本地记录、基线与远端记录进行三方比较，仅提交变化。版本、外键和目录循环在 D1 batch 中原子校验。本地游标与应用事务一起提交，传输期间的编辑不会被静默覆盖。
 
-同步使用 `record-sync-v1`，不受备份分支的单 writer 限制。桌面端「立即同步」双向处理所有本地笔记本，并发现、下载云端的新笔记本，保留原 UUID。它按本地基线、当前本地记录和远端记录进行三方比较，仅提交变化。每批变更先分段暂存，再通过 D1 batch 原子校验版本、外键和目录循环并发布。删除保留 tombstone，游标按服务端顺序推进；游标和同步基线与本地应用事务一起提交。本地在传输期间被编辑时应用失败并保留编辑，重试会协调已提交的远端内容。
+桌面端「同步记录」复用本设备持久化任务历史，显示时间、状态、详情和冲突处理操作。记录不是恢复点；本地备份功能仍独立保留。
 
-同一记录两端都发生不同修改时返回 `SYNC_CONFLICT`，不自动覆盖。通过记录查询接口读取远端值后，可在本地处理差异并重试；笔记 REST 接口使用 `If-Match` 防止覆盖旧版本。当前同步由用户触发，没有后台轮询或实时推送。单条逻辑记录上限为 1MiB，超过限制会明确失败；同步历史和删除标记暂不自动压缩，以保证长期离线设备仍能追上全部变更。备份保留策略不会回收同步历史仍引用的附件。
+冲突按笔记本处理，提供三种选择：
 
-控制请求上限 5MiB，备份清单上限 20MiB；同步暂存每次不超过 100 条且受请求大小限制，桌面按 40 条/2MiB 分批。单条 D1 JSON 记录限制为 1MiB；备份清单与投影可在 D1 内分片保存，不占 R2。备份保留数量、日周月采样、恢复 pin、手动 GC 和采集设备授权继续可用。迁移全部合并在 `0001.sql` 中，无旧协议兼容分支。此服务没有多租户管理或 E2EE。
+- 保留本地：冲突记录采用本地版本。
+- 使用云端：冲突记录采用云端版本。
+- 保留两份：完整保存本地笔记本为独立副本，原笔记本的冲突记录采用云端版本，随后同步两本。
+
+无冲突的变化继续双向同步。选择绑定于已检测的两端版本；任一端变化后需重新检测。同步提交的响应丢失时，重试会核对已提交的决定，避免反向覆盖；副本使用稳定身份，避免重试产生重复副本。当前由用户触发同步，没有后台轮询或实时推送。
+
+单条记录上限 1MiB，控制请求上限 5MiB；客户端按 40 条/2MiB 分批暂存。大附件使用 32MiB multipart 和 16MiB 断点下载。没有多租户或 E2EE。
+
+浏览器扩展使用 `browse-sync-v1` 读取当前同步记录，不依赖额外的备份发布。采集回执与笔记同步提交一起确认，只有已同步的采集副本可以清理。
+
+Worker、桌面端和浏览器扩展需使用匹配版本。D1 迁移仅保留 `0001.sql`，直接创建同步、采集和附件存储所需的最终表结构，不包含旧备份表或历史数据转换。该文件用于新数据库初始化，不能作为旧数据库的增量升级脚本。配置中的 `sync-v1` Durable Object 迁移退役旧备份维护协调器。
 
 ### 笔记与同步 API
 
@@ -161,10 +171,8 @@ pnpm exec wrangler deploy --config apps/cloudflare-backup/wrangler.jsonc
 
 本地验证包含 `pnpm run build:worker`、`pnpm exec vitest run tests/cloud-sync.test.mjs` 和 `node scripts/test-record-sync.mjs`（先构建 `cloud_probe` 示例）。后者运行两个实际 Rust 客户端连接本地 Worker，覆盖双向同步、附件、云端 CRUD、删除、冲突和响应丢失重试；不等同于 Cloudflare 线上验收。
 
-### 备份发现
+### 验证
 
-Worker 公布 `backup-discovery-v1` 能力。认证的 `GET /v1/backups` 跨 Notebook/lineage 列举已提交且未退役的版本，返回 `backups`、`warnings` 和下一页 `cursor`，每页最多 10 个版本；用 `?cursor=…` 继续。接口读取并验证 D1 清单，不修改远端写入身份或版本。
+本地运行 `pnpm run test:retained`，覆盖 Rust 双端同步、冲突选择、响应丢失、附件和采集回执；`cargo test --locked -p anynote-desktop --features ui-tests --test management_ui` 验证桌面管理界面。
 
-整次手动备份要求 `backup-sets-v1`：同一批次的每份清单携带相同的 `backupSet`（`id`、`createdAt`、`notebooks`），发现接口原样返回该信息。客户端跨分页核对全部成员后，按批次展示一条历史并恢复其中所有笔记本。取消、失败或成员退役导致的缺失会标记为不完整，禁止整次恢复；不按时间接近程度猜测分组。此扩展无需新增 D1 迁移，需要同步更新 Worker 和客户端。
-
-使用匹配的新 Worker 数据库和客户端部署。客户端入口为「备份与恢复 → 云端」。
+显式指定独立验收服务的 `ANYNOTE_CF_ENDPOINT`、`ANYNOTE_CF_TOKEN` 后，可运行 `node scripts/rust-cloud-reference.mjs --real-cloud`。该命令创建新的验收笔记本，不修改现有笔记本；证据写入 `tmp/cloud-acceptance/`。

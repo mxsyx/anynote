@@ -85,6 +85,83 @@ test("keeps separate galleries inside a shared Markdown container in source orde
   assert.deepEqual(converted.missing, []);
 });
 
+test.each(["both", "response", "selection"])(
+  "captures both galleries from the supplied response-body message structure (%s)",
+  async (attributes) => {
+    answer = `${imageGroupToken}\n\n${imageGroupToken}`;
+    const dotImages = webImages
+      .replace(
+        "https://mechanicsmap.psu.edu/websites/A1_vector_math/A1-4_crossproduct/images/righthand.png",
+        "https://mathinsight.org/media/image/image/dot_product_projection.png",
+      )
+      .replace(
+        "https://chortle.ccsu.edu/vectorlessons/vch12/parallelogramArea.gif",
+        "https://gregorygundersen.com/image/dotprod/dotprod.png",
+      )
+      .replace(
+        "https://www.sharetechnote.com/image/EngMath_Matrix_CrossProduct_01.png",
+        "https://d3rw207pwvlq3a.cloudfront.net/attachments/000/133/436/original/2D_proj_perp.png?1598669122=",
+      );
+    document.body.innerHTML = `<div ${attributes !== "selection" ? 'data-response-body="answer"' : ""}>
+      <div data-chatgpt-selection-conversation-id="fixture-conversation" ${attributes !== "response" ? 'data-chatgpt-selection-message-id="answer"' : ""}>
+        <div data-markdown-text-style="assistant-message">
+          <h2>点乘</h2><div class="contents" data-chatgpt-copy-reference="0" data-markdown-copy="contents">${dotImages}</div>
+          <h2>叉乘</h2><div class="contents" data-chatgpt-copy-reference="1" data-markdown-copy="contents">${webImages}</div>
+        </div>
+      </div>
+    </div>`;
+    const data = await readChatGPT();
+    assert.deepEqual(
+      data.nodes[0].message.imageGroups.map((group) => group.images.length),
+      [3, 3],
+    );
+    const converted = conversationMarkdown(data);
+    assert.equal(converted.body.match(/!\[/g).length, 6);
+    assert.ok(
+      converted.body.indexOf("dot_product_projection.png") <
+        converted.body.indexOf("righthand.png"),
+    );
+    assert.doesNotMatch(converted.body, /图片组未完整解析|image_group/);
+    assert.deepEqual(converted.missing, []);
+  },
+);
+
+test("new message attributes select the displayed branch instead of the API default branch", async () => {
+  document.body.innerHTML = `<div data-response-body="answer"><div data-chatgpt-selection-message-id="answer">${webImages}</div></div>`;
+  vi.stubGlobal("fetch", async (path) =>
+    Response.json(
+      path === "/api/auth/session"
+        ? { accessToken: "fixture-session" }
+        : {
+            title: "向量",
+            current_node: "other",
+            mapping: {
+              answer: {
+                parent: null,
+                message: {
+                  author: { role: "assistant" },
+                  content: { parts: [imageGroupToken] },
+                },
+              },
+              other: {
+                parent: null,
+                message: {
+                  author: { role: "assistant" },
+                  content: { parts: ["Other branch"] },
+                },
+              },
+            },
+          },
+    ),
+  );
+  const data = await readChatGPT();
+  assert.equal(data.currentNode, "answer");
+  const converted = conversationMarkdown(data);
+  assert.deepEqual(converted.messageIds, ["answer"]);
+  assert.doesNotMatch(converted.body, /Other branch/);
+  assert.deepEqual(converted.missing, []);
+});
+
 test("excludes ordinary images and retains currentSrc without duplicate selector matches", async () => {
   render(
     '<img src="https://example.com/avatar.png"><div class="group/generated-image-preview"><img src="https://example.com/generated.png"></div><div><div data-web-image-tile="true" class="group/search-image"><button><img id="target" src="https://example.com/thumbnail.png"></button></div></div>',

@@ -13,27 +13,20 @@ function mount() {
   const root = host.attachShadow({ mode: "closed" }),
     button = document.createElement("button");
   button.textContent = "采集对话";
-  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg"),
-    path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  icon.setAttribute("viewBox", "0 0 24 24");
-  icon.setAttribute("width", "16");
-  icon.setAttribute("height", "16");
-  icon.setAttribute("aria-hidden", "true");
-  path.setAttribute("d", "M12 3v12m-4-4 4 4 4-4M5 16v5h14v-5");
-  path.setAttribute("fill", "none");
-  path.setAttribute("stroke", "currentColor");
-  path.setAttribute("stroke-width", "1.8");
-  path.setAttribute("stroke-linecap", "round");
-  path.setAttribute("stroke-linejoin", "round");
-  icon.append(path);
+  const icon = document.createElement("img");
+  icon.src = chrome.runtime.getURL("icons/icon32.png");
+  icon.width = 16;
+  icon.height = 16;
+  icon.alt = "";
   button.prepend(icon);
   button.title = "通过 ChatGPT 网页接口采集当前对话";
   const style = document.createElement("style");
   style.textContent = `
+    img { display:block;flex-shrink:0; }
     button { display:flex;align-items:center;gap:7px;font:500 13px system-ui;padding:10px 16px;border:1px solid #d8dde5;border-radius:8px;background:#fff;color:#344054;cursor:pointer;color-scheme:light; }
     button:hover { background:#f5f7fa;border-color:#b8c1ce; }
     button:active { background:#edf0f5; }
-    button:focus-visible { outline:2px solid #2563eb;outline-offset:3px; }
+    button:focus { outline:none;border-color:#b8b3df; }
   `;
   button.onclick = () => {
     void chrome.runtime.sendMessage({ type: "capture.chatgpt" }).catch(() => {

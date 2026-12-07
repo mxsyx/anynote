@@ -30,6 +30,12 @@
     "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'"
   },
   "host_permissions": ["https://chatgpt.com/*"],
+  "web_accessible_resources": [
+    {
+      "resources": ["icons/icon32.png"],
+      "matches": ["https://chatgpt.com/*"]
+    }
+  ],
   "content_scripts": [
     {
       "matches": ["https://chatgpt.com/*"],

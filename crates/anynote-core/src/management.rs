@@ -4,6 +4,23 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use uuid::Uuid;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncResolution {
+    KeepLocal,
+    UseCloud,
+    KeepBoth,
+}
+impl SyncResolution {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::KeepLocal => tr!("management.sync.keep_local"),
+            Self::UseCloud => tr!("management.sync.use_cloud"),
+            Self::KeepBoth => tr!("management.sync.keep_both"),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
@@ -55,11 +72,6 @@ pub enum Operation {
         batch: String,
         destination: PathBuf,
     },
-    CloudRestoreBatch {
-        connection: String,
-        batch: String,
-        destination: PathBuf,
-    },
     ArchiveRestore {
         archive: PathBuf,
         destination: PathBuf,
@@ -72,77 +84,29 @@ pub enum Operation {
     TestConnection {
         connection: String,
     },
-    Discover {
+    ResolveSync {
         connection: String,
-        cursor: Option<String>,
+        notebook: String,
+        plan: String,
+        resolution: SyncResolution,
     },
     SyncCloudAll {
         connection: String,
-    },
-    BackupCloudAll {
-        connection: String,
-    },
-    CloudBackup {
-        target: String,
-    },
-    CloudStatus {
-        target: String,
-    },
-    CloudRestore {
-        connection: String,
-        notebook: String,
-        lineage: String,
-        generation: String,
-        destination: PathBuf,
-    },
-    WriterPreview {
-        target: String,
-    },
-    WriterTakeover {
-        target: String,
-        head: String,
-        epoch: u64,
-        request: String,
-    },
-    WriterResume {
-        target: String,
-    },
-    RetentionSave {
-        target: String,
-        keep: u16,
-        days: u16,
-        weeks: u16,
-        months: u16,
-    },
-    RetentionPreview {
-        target: String,
-    },
-    RetentionApply {
-        target: String,
-        plan: String,
-    },
-    RetentionResume {
-        target: String,
-    },
-    RetentionRecover {
-        target: String,
-        plan: String,
-    },
-    Maintenance {
-        target: String,
     },
     Devices {
         connection: String,
     },
     PairDevice {
-        target: String,
+        connection: String,
+        notebook: String,
     },
     RevokeDevice {
         connection: String,
         device: String,
     },
     ConsumeCaptures {
-        target: String,
+        connection: String,
+        notebook: String,
     },
 }
 impl Operation {
@@ -150,7 +114,7 @@ impl Operation {
         match self {
             Self::ConfigureLocal { .. } => tr!("management.save_backup_directory"),
             Self::SyncCloudAll { .. } => tr!("management.sync_now"),
-            Self::BackupCloudAll { .. } => tr!("management.back_up_to_cloud"),
+            Self::ResolveSync { .. } => tr!("management.sync.resolve"),
             Self::Overview => tr!("management.refresh_backup_view"),
             Self::AttachRestored { .. } => tr!("management.register_restored_notebook"),
             Self::Integrity { .. } => tr!("management.check_notebook_integrity"),
@@ -167,21 +131,6 @@ impl Operation {
             Self::ArchiveRestore { .. } => tr!("management.restore_from_archive"),
             Self::SaveConnection { .. } => tr!("management.save_cloud_connection"),
             Self::TestConnection { .. } => tr!("management.test_cloud_connection"),
-            Self::Discover { .. } => tr!("management.browse_cloud_backups"),
-            Self::CloudBackup { .. } => tr!("management.back_up_to_cloud"),
-            Self::CloudStatus { .. } => tr!("management.view_cloud_backup_status"),
-            Self::CloudRestore { .. } | Self::CloudRestoreBatch { .. } => {
-                tr!("management.restore_from_cloud_backup")
-            }
-            Self::WriterPreview { .. } => tr!("management.view_cloud_writer"),
-            Self::WriterTakeover { .. } => tr!("management.take_over_cloud_writes"),
-            Self::WriterResume { .. } => tr!("management.review_write_takeover_result"),
-            Self::RetentionSave { .. } => tr!("management.save_cloud_retention_policy"),
-            Self::RetentionPreview { .. } => tr!("management.preview_cloud_cleanup"),
-            Self::RetentionApply { .. } => tr!("management.run_cloud_cleanup"),
-            Self::RetentionResume { .. } => tr!("management.resume_confirmed_cloud_cleanup"),
-            Self::RetentionRecover { .. } => tr!("management.recover_cloud_maintenance_task"),
-            Self::Maintenance { .. } => tr!("management.check_cloud_maintenance"),
             Self::Devices { .. } => tr!("management.view_capture_devices"),
             Self::PairDevice { .. } => tr!("management.pair_capture_device"),
             Self::RevokeDevice { .. } => tr!("management.revoke_capture_device"),
@@ -190,58 +139,33 @@ impl Operation {
     }
     pub fn confirmation(&self) -> Option<String> {
         Some(match self {
-            Self::CleanupApply { notebook, plan } => {
-                tr!(
-                    "management.move_the_snapshots_in_preview_for_notebook_to_quarantine",
-                    notebook = notebook,
-                    plan = plan
-                )
-            }
-            Self::CleanupPurge { notebook, plan } => {
-                tr!(
-                    "management.permanently_delete_the_files_in_quarantine_for_notebook_this",
-                    notebook = notebook,
-                    plan = plan
-                )
-            }
-            Self::WriterTakeover { target, epoch, .. } => tr!(
-                "management.take_over_cloud_writes_for_target_current_version_other",
-                target = target,
-                epoch = epoch
-            ),
-            Self::RetentionApply { target, plan } => tr!(
-                "management.run_cleanup_plan_for_target_only_the_previewed_versions",
-                target = target,
+            Self::CleanupApply { notebook, plan } => tr!(
+                "management.move_the_snapshots_in_preview_for_notebook_to_quarantine",
+                notebook = notebook,
                 plan = plan
             ),
-            Self::RetentionRecover { target, plan } => {
-                tr!(
-                    "management.resume_confirmed_cloud_cleanup_plan_for_target",
-                    target = target,
-                    plan = plan
-                )
-            }
-            Self::RevokeDevice { device, .. } => {
-                tr!(
-                    "management.revoke_capture_access_for_device_it_will_need_to",
-                    device = device
-                )
-            }
-            Self::LocalRestoreBatch { destination, .. }
-            | Self::CloudRestoreBatch { destination, .. } => tr!(
+            Self::CleanupPurge { notebook, plan } => tr!(
+                "management.permanently_delete_the_files_in_quarantine_for_notebook_this",
+                notebook = notebook,
+                plan = plan
+            ),
+            Self::RevokeDevice { device, .. } => tr!(
+                "management.revoke_capture_access_for_device_it_will_need_to",
+                device = device
+            ),
+            Self::LocalRestoreBatch { destination, .. } => tr!(
                 "management.after_verification_restore_all_notebooks_in_this_backup_to",
                 destination.display()
             ),
-            Self::LocalRestore { destination, .. }
-            | Self::ArchiveRestore { destination, .. }
-            | Self::CloudRestore { destination, .. } => tr!(
-                "management.after_verification_create_a_new_notebook_at_the_source",
-                destination.display()
-            ),
+            Self::LocalRestore { destination, .. } | Self::ArchiveRestore { destination, .. } => {
+                tr!(
+                    "management.after_verification_create_a_new_notebook_at_the_source",
+                    destination.display()
+                )
+            }
             _ => return None,
         })
     }
-    /// Retry only operations whose services reconcile durable identity or are read-only.
     pub fn retryable(&self) -> bool {
         matches!(
             self,
@@ -250,16 +174,7 @@ impl Operation {
                 | Self::LocalBackup { .. }
                 | Self::LocalVerify { .. }
                 | Self::TestConnection { .. }
-                | Self::Discover { .. }
-                | Self::CloudBackup { .. }
-                | Self::BackupCloudAll { .. }
                 | Self::SyncCloudAll { .. }
-                | Self::CloudStatus { .. }
-                | Self::CloudRestore { .. }
-                | Self::WriterPreview { .. }
-                | Self::WriterResume { .. }
-                | Self::RetentionResume { .. }
-                | Self::Maintenance { .. }
                 | Self::Devices { .. }
                 | Self::ConsumeCaptures { .. }
         )
@@ -361,9 +276,8 @@ impl Report {
             matches!(
                 a.operation,
                 Operation::CleanupRecover { .. }
+                    | Operation::ResolveSync { .. }
                     | Operation::CleanupPurge { .. }
-                    | Operation::WriterResume { .. }
-                    | Operation::RetentionResume { .. }
                     | Operation::AttachRestored { .. }
             )
         });
