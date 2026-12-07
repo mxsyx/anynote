@@ -43,7 +43,10 @@ impl ManagementView {
         if cloud_sync && job.report().actions().is_empty() {
             return div();
         }
-        if job.is_connection_save() && status == TaskStatus::Completed {
+        if status == TaskStatus::Completed
+            && (job.is_connection_save()
+                || matches!(job.operation(), Some(Operation::LocalBackup { .. })))
+        {
             return div();
         }
         let pairing = self.page == Page::Devices
@@ -60,8 +63,10 @@ impl ManagementView {
                     | Operation::ResolveSync { .. }
             )
         );
-        let listing_devices = matches!(job.operation(), Some(Operation::Devices { .. }));
-        if !listing_devices && !cloud_sync {
+        let revoking_device = matches!(job.operation(), Some(Operation::RevokeDevice { .. }));
+        let listing_devices = matches!(job.operation(), Some(Operation::Devices { .. }))
+            || (revoking_device && status == TaskStatus::Completed);
+        if !listing_devices && !cloud_sync && !revoking_device {
             view = view.child(
                 div()
                     .id("management-report-status")
@@ -106,6 +111,9 @@ impl ManagementView {
                     .child(job.report().summary().to_owned()),
             );
         }
+        if listing_devices && status == TaskStatus::Completed {
+            return view.child(self.device_list_view(job.report().lines().len()));
+        }
         for (label, value) in job
             .report()
             .lines()
@@ -136,38 +144,6 @@ impl ManagementView {
                             .accessibility_label(anynote_core::tr!("management.capture.copy_code")),
                         ),
                 );
-            } else if listing_devices {
-                let mut row = div()
-                    .id(SharedString::from(format!("management-device-{label}")))
-                    .test_support()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_sm()
-                            .child(format!("{label}：{value}")),
-                    );
-                if let Some(action) = job.report().actions().iter().find(|action| {
-                    matches!(action.operation(), Operation::RevokeDevice { device, .. } if device == label)
-                }) {
-                    let identity = serde_json::to_string(action.operation()).unwrap_or_default();
-                    row = row.child(
-                        self.action_button(
-                            SharedString::from(format!("management-result-{identity}")),
-                            action.operation().clone(),
-                            cx,
-                        )
-                        .ghost()
-                        .small()
-                        .icon(gpui_kit::assets::IconName::Trash)
-                        .accessibility_label(action.label().to_owned())
-                        .tooltip(anynote_core::tr!("management.revoke_capture_device")),
-                    );
-                }
-                view = view.child(row);
             } else {
                 view = view.child(div().text_sm().child(format!("{label}：{value}")));
             }

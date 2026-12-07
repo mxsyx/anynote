@@ -110,7 +110,11 @@ impl Server {
         let stop = Arc::new(AtomicBool::new(false));
         let requests = Arc::new(Mutex::new(Vec::new()));
         let (d, s, r) = (denied.clone(), stop.clone(), requests.clone());
-        let device = id();
+        let mut devices = json!([
+            {"id":id(),"expiresAt":2000000000000u64,"revoked":0},
+            {"id":id(),"expiresAt":2000000000000u64,"revoked":0},
+            {"id":id(),"expiresAt":2000000000000u64,"revoked":1}
+        ]);
         let worker = std::thread::spawn(move || {
             while !s.load(Ordering::SeqCst) {
                 let Ok((mut stream, _)) = listener.accept() else {
@@ -166,11 +170,14 @@ impl Server {
                         "200 OK",
                     )
                 } else if path == "/v1/devices" {
-                    (
-                        json!([{"id":device,"expiresAt":2000000000000u64,"revoked":0}]),
-                        "200 OK",
-                    )
-                } else if path.starts_with("/v1/devices/") {
+                    (devices.clone(), "200 OK")
+                } else if let Some(id) = path.strip_prefix("/v1/devices/") {
+                    assert!(line.starts_with("DELETE "));
+                    for device in devices.as_array_mut().unwrap() {
+                        if device["id"] == id {
+                            device["revoked"] = json!(1);
+                        }
+                    }
                     (json!({"ok":true}), "200 OK")
                 } else {
                     (json!({"error":{"code":"UNKNOWN"}}), "404 Not Found")
@@ -228,13 +235,20 @@ fn cloud_adapter_rechecks_device_permissions() {
     assert_eq!(o.status(), TaskStatus::Completed);
     assert_eq!(
         o.report().lines()[0].1,
-        anynote_core::tr!("management.capture.device_expires", "2033-05-18 03:33:20")
+        anynote_core::tr!(
+            "management.capture.device_expires",
+            "2033-05-18 11:33:20 UTC+8"
+        )
     );
     assert!(
         !o.report().lines()[0]
             .1
             .contains(anynote_core::tr!("management.available"))
     );
+    assert_eq!(o.report().lines().len(), 2);
+    assert_eq!(o.report().actions().len(), 2);
+    let selected = o.report().lines()[0].0.clone();
+    let remaining = o.report().lines()[1].0.clone();
     let revoke = o.report().actions()[0].operation().clone();
     let rejected = f.run(revoke.clone(), false);
     assert_eq!(rejected.status(), TaskStatus::Failed);
@@ -261,6 +275,32 @@ fn cloud_adapter_rechecks_device_permissions() {
     server.denied.store(false, Ordering::SeqCst);
     let done = f.run(revoke, true);
     assert_eq!(done.status(), TaskStatus::Completed);
+    assert_eq!(done.report().lines().len(), 1);
+    assert_eq!(done.report().lines()[0].0, remaining);
+    assert_eq!(done.report().actions().len(), 1);
+    let deletes: Vec<_> = server
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|request| request.starts_with("DELETE "))
+        .cloned()
+        .collect();
+    assert_eq!(
+        deletes,
+        vec![format!("DELETE /v1/devices/{selected} HTTP/1.1")]
+    );
+    let refreshed = f.run(
+        Operation::Devices {
+            connection: connection.clone(),
+        },
+        false,
+    );
+    assert_eq!(refreshed.report().lines(), done.report().lines());
+    let last = f.run(done.report().actions()[0].operation().clone(), true);
+    assert_eq!(last.status(), TaskStatus::Completed);
+    assert!(last.report().lines().is_empty());
+    assert!(last.report().actions().is_empty());
     assert!(
         server
             .requests

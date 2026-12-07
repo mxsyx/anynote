@@ -1,4 +1,5 @@
 {
+  "management.capture.revoke": "Revoke",
   "management.capture.connection_required": "Save a connection in Cloud sync first.",
   "management.capture.device_expires": "Expires {}",
   "management.capture.revoked_device_expires": "Revoked · Expires {}",

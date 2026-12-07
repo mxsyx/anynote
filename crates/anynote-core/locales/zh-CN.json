@@ -1,4 +1,5 @@
 {
+  "management.capture.revoke": "撤销",
   "management.capture.connection_required": "请先在「云端同步」中保存连接。",
   "management.capture.device_expires": "到期 {}",
   "management.capture.revoked_device_expires": "已撤销 · 到期 {}",

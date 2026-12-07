@@ -375,13 +375,16 @@ fn choose_directory_and_run_manual_backup_in_place(cx: &mut TestAppContext) {
         })
         .unwrap();
         spin(cx, window, |w, _| {
-            w.try_find("management-backup-progress").is_some()
+            w.try_find("management-report-status").is_none()
+                && w.try_find("management-backup-progress").is_none()
                 && w.try_find("management-backup-now")
                     .is_some_and(|b| b.disabled() != Some(true))
         });
         spin(cx, window, |w, _| !w.find_all_by_label("恢复").is_empty());
         cx.update_window(window, |_, w, cx| {
             assert!(w.find("management-backup-now").visible());
+            assert!(w.try_find("management-report-status").is_none());
+            assert!(w.try_find("management-backup-progress").is_none());
             assert!(w.find_all_by_label("恢复").iter().any(|row| row.visible()));
             w.click("management-close", cx);
         })

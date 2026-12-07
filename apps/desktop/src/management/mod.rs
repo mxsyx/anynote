@@ -330,6 +330,10 @@ impl ManagementView {
         .detach();
     }
     fn activate(&mut self, mut operation: Operation, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(operation, Operation::RevokeDevice { .. }) {
+            self.confirm_revoke_device(operation, window, cx);
+            return;
+        }
         if let Operation::LocalRestoreBatch { destination, .. }
         | Operation::LocalRestore { destination, .. } = &mut operation
             && destination.as_os_str().is_empty()

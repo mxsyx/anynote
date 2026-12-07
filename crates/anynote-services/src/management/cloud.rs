@@ -72,49 +72,18 @@ impl Manager<'_> {
             SyncCloudAll { connection } => return self.sync_cloud_all(&connection).await,
             Devices { connection } => {
                 let devices = self.client(&connection)?.capture_devices(cancel).await?;
-                let mut r = Report::new(anynote_core::tr!(
-                    "management.capture_devices_608",
-                    devices.len()
-                ));
-                for d in devices {
-                    let expires_at = sync_time(d.expires_at);
-                    r = r.line(
-                        &d.id,
-                        if d.revoked == 0 {
-                            anynote_core::tr!("management.capture.device_expires", expires_at)
-                        } else {
-                            anynote_core::tr!(
-                                "management.capture.revoked_device_expires",
-                                expires_at
-                            )
-                        },
-                    );
-                    if d.revoked == 0 {
-                        r = r.action(
-                            anynote_core::tr!("management.revoke", d.id),
-                            RevokeDevice {
-                                connection: connection.clone(),
-                                device: d.id,
-                            },
-                        );
-                    }
-                }
-                r
+                capture_devices_report(&connection, devices)
             }
             RevokeDevice { connection, device } => {
                 let client = self.client(&connection)?;
+                let mut devices = client.capture_devices(cancel).await?;
                 ensure(
-                    client
-                        .capture_devices(cancel)
-                        .await?
-                        .iter()
-                        .any(|d| d.id == device && d.revoked == 0),
+                    devices.iter().any(|d| d.id == device && d.revoked == 0),
                     "DEVICE_CHANGED",
                 )?;
                 client.revoke_capture_device(&device, cancel).await?;
-                Report::new(anynote_core::tr!(
-                    "management.device_capture_access_revoked"
-                ))
+                devices.retain(|d| d.id != device);
+                capture_devices_report(&connection, devices)
             }
             PairDevice { connection } => {
                 let pairing = self
@@ -271,4 +240,30 @@ impl Manager<'_> {
         }
         Ok(Outcome::new(status, report))
     }
+}
+
+fn capture_devices_report(connection: &str, mut devices: Vec<CaptureDevice>) -> Report {
+    devices.retain(|device| device.revoked == 0);
+    let mut report = Report::new(anynote_core::tr!(
+        "management.capture_devices_608",
+        devices.len()
+    ));
+    for device in devices {
+        report = report
+            .line(
+                &device.id,
+                anynote_core::tr!(
+                    "management.capture.device_expires",
+                    sync_time(device.expires_at)
+                ),
+            )
+            .action(
+                anynote_core::tr!("management.revoke", device.id),
+                Operation::RevokeDevice {
+                    connection: connection.into(),
+                    device: device.id,
+                },
+            );
+    }
+    report
 }
