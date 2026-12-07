@@ -13,6 +13,7 @@ fn main() {
     let source =
         std::fs::read_to_string(std::env::args().nth(1).expect("Markdown fixture path")).unwrap();
     let output = std::path::PathBuf::from(std::env::args().nth(2).expect("Output directory"));
+    let select_all = std::env::args().nth(3).as_deref() == Some("--select-all");
     std::fs::create_dir_all(&output).unwrap();
     let mut cx = HeadlessAppContext::with_platform(
         gpui_kit::platform::current_platform(true).text_system(),
@@ -44,6 +45,16 @@ fn main() {
         cx.update_window(handle, |_, window, cx| {
             Theme::change(mode, Some(window), cx);
             window.render_frame(cx);
+            if select_all {
+                window.press(
+                    if cfg!(target_os = "macos") {
+                        "cmd-a"
+                    } else {
+                        "ctrl-a"
+                    },
+                    cx,
+                );
+            }
         })
         .unwrap();
         cx.run_until_parked();

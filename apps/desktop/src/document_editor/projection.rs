@@ -26,6 +26,7 @@ pub(super) struct Leaf {
     pub scalars: Vec<(usize, Range<usize>)>,
     pub indent: usize,
     pub quote: bool,
+    pub quote_path: Option<Vec<usize>>,
     pub marker: Option<String>,
     pub task: Option<(Vec<usize>, bool)>,
     pub alignment: AlignKind,
@@ -153,6 +154,7 @@ impl Projection {
                     scalars: vec![(0, block.span())],
                     indent: 0,
                     quote: false,
+                    quote_path: None,
                     marker: None,
                     task: None,
                     alignment: AlignKind::None,
@@ -225,6 +227,7 @@ impl Projection {
                         scalars: vec![],
                         indent: 0,
                         quote: false,
+                        quote_path: None,
                         marker: None,
                         task: None,
                         alignment: AlignKind::None,
@@ -291,6 +294,7 @@ impl Projection {
                     scalars,
                     indent,
                     quote,
+                    quote_path: None,
                     marker,
                     task,
                     alignment: AlignKind::None,
@@ -346,6 +350,7 @@ impl Projection {
                     logical: 0..0,
                     indent,
                     quote,
+                    quote_path: None,
                     marker,
                     task,
                     alignment: AlignKind::None,
@@ -356,6 +361,7 @@ impl Projection {
                 });
             }
             _ => {
+                let first = self.leaves.len();
                 for (ix, child) in node.children().iter().enumerate() {
                     let child_path = [path.clone(), vec![ix]].concat();
                     let marker = match node.kind() {
@@ -386,6 +392,11 @@ impl Projection {
                         task,
                         node.span().map_or(fallback, |s| s.end),
                     );
+                }
+                if node.kind() == &NodeKind::Quote {
+                    for leaf in &mut self.leaves[first..] {
+                        leaf.quote_path = Some(path.clone());
+                    }
                 }
             }
         }

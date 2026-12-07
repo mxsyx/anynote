@@ -171,10 +171,10 @@ impl Structure<'_> {
         if at >= rows {
             return Err(StructureError::InvalidTable);
         }
-        let mut root = self.root.clone();
         if rows == 1 {
-            return self.remove_table(root, path, millis);
+            return self.delete_table(path, millis);
         }
+        let mut root = self.root.clone();
         root.node_mut(path)?.children.remove(at);
         self.finish(
             root,
@@ -222,10 +222,10 @@ impl Structure<'_> {
         if at >= columns {
             return Err(StructureError::InvalidTable);
         }
-        let mut root = self.root.clone();
         if columns == 1 {
-            return self.remove_table(root, path, millis);
+            return self.delete_table(path, millis);
         }
+        let mut root = self.root.clone();
         let table = root.node_mut(path)?;
         table.alignments.remove(at);
         for row in &mut table.children {
@@ -299,21 +299,10 @@ impl Structure<'_> {
             millis,
         )
     }
-    fn remove_table(
-        &self,
-        mut root: StructureNode,
-        path: &[usize],
-        millis: u64,
-    ) -> StructureResult<Transaction> {
-        *root.node_mut(path)? = StructureNode::paragraph(vec![]);
-        self.finish(
-            root,
-            Some(Caret {
-                path: path.into(),
-                offset: 0,
-            }),
-            millis,
-        )
+    /// Delete the whole table, leaving an editable paragraph at its position.
+    pub fn delete_table(&self, path: &[usize], millis: u64) -> StructureResult<Transaction> {
+        self.table_size(path)?;
+        self.clear_node(path, millis)
     }
 }
 fn row(columns: usize) -> StructureNode {

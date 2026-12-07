@@ -354,6 +354,7 @@ pub struct ScrollableMask<H: ScrollbarHandle + Clone = ScrollHandle> {
     /// Only turn a plain wheel's vertical lines into horizontal scrolling,
     /// leaving every other event to the scroller below.
     vertical_wheel: bool,
+    require_shift: bool,
     debug: Option<Hsla>,
 }
 
@@ -366,6 +367,7 @@ impl<H: ScrollbarHandle + Clone> ScrollableMask<H> {
             axis,
             id: caller_id(),
             vertical_wheel: false,
+            require_shift: false,
             debug: None,
         }
     }
@@ -393,6 +395,13 @@ impl<H: ScrollbarHandle + Clone> ScrollableMask<H> {
     /// which would otherwise share their gesture axis lock.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
+        self
+    }
+
+    /// Require Shift to scroll; horizontal masks also accept vertical deltas
+    /// while Shift is held, for platforms that do not remap the wheel axis.
+    pub fn require_shift(mut self, require_shift: bool) -> Self {
+        self.require_shift = require_shift;
         self
     }
 
@@ -477,6 +486,7 @@ impl<H: ScrollbarHandle + Clone> Element for ScrollableMask<H> {
     ) {
         let is_horizontal = self.axis.is_horizontal();
         let vertical_wheel = self.vertical_wheel;
+        let require_shift = self.require_shift;
         let line_height = window.line_height();
         let bounds = hitbox.bounds;
         let ongoing_scroll = global_id
@@ -520,9 +530,18 @@ impl<H: ScrollbarHandle + Clone> Element for ScrollableMask<H> {
                     if !(phase.capture() && hitbox_id.should_handle_scroll(window)) {
                         return;
                     }
+                    if require_shift && !event.modifiers.shift {
+                        return;
+                    }
 
                     let mut offset = scroll_handle.offset();
                     let mut delta = event.delta.pixel_delta(line_height);
+                    if require_shift && is_horizontal {
+                        if delta.x.is_zero() {
+                            delta.x = delta.y;
+                        }
+                        delta.y = px(0.);
+                    }
 
                     // A plain mouse wheel's vertical lines move the scroller
                     // sideways; once it is at its edge the parent scrolls

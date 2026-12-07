@@ -49,6 +49,7 @@ pub enum PopupMenuItem {
     },
     /// A menu item with custom element render.
     ElementItem {
+        highlight: bool,
         icon: Option<Icon>,
         disabled: bool,
         checked: bool,
@@ -58,6 +59,7 @@ pub enum PopupMenuItem {
     },
     /// A submenu item that opens another popup menu.
     Submenu {
+        render: Option<Box<dyn Fn(&mut Window, &mut App) -> AnyElement + 'static>>,
         icon: Option<Icon>,
         label: SharedString,
         disabled: bool,
@@ -89,6 +91,7 @@ impl PopupMenuItem {
         E: IntoElement,
     {
         PopupMenuItem::ElementItem {
+            highlight: true,
             icon: None,
             disabled: false,
             checked: false,
@@ -102,11 +105,44 @@ impl PopupMenuItem {
     #[inline]
     pub fn submenu(label: impl Into<SharedString>, menu: Entity<PopupMenu>) -> Self {
         PopupMenuItem::Submenu {
+            render: None,
             icon: None,
             label: label.into(),
             disabled: false,
             menu,
         }
+    }
+
+    /// Customize submenu row content while preserving menu navigation and dismissal.
+    pub fn submenu_element<F, E>(
+        label: impl Into<SharedString>,
+        menu: Entity<PopupMenu>,
+        builder: F,
+    ) -> Self
+    where
+        F: Fn(&mut Window, &mut App) -> E + 'static,
+        E: IntoElement,
+    {
+        PopupMenuItem::Submenu {
+            render: Some(Box::new(move |window, cx| {
+                builder(window, cx).into_any_element()
+            })),
+            icon: None,
+            label: label.into(),
+            disabled: false,
+            menu,
+        }
+    }
+
+    /// Control row highlighting for embedded controls that provide their own feedback.
+    pub fn highlight(mut self, highlight: bool) -> Self {
+        if let Self::ElementItem {
+            highlight: value, ..
+        } = &mut self
+        {
+            *value = highlight;
+        }
+        self
     }
 
     /// Create a separator menu item.
@@ -1338,11 +1374,13 @@ impl PopupMenu {
                     .child(div().flex_1().child(label.clone())),
             ),
             PopupMenuItem::ElementItem {
+                highlight,
                 render,
                 icon,
                 disabled,
                 ..
             } => this
+                .highlight(*highlight)
                 .when(!disabled, |this| {
                     this.on_click(cx.listener(move |this, event, window, cx| {
                         this.on_click(ix, event, window, cx)
@@ -1418,6 +1456,7 @@ impl PopupMenu {
                 )
             }
             PopupMenuItem::Submenu {
+                render,
                 icon,
                 label,
                 menu,
@@ -1431,7 +1470,9 @@ impl PopupMenu {
                 .selected(selected)
                 .disabled(*disabled)
                 .items_start()
-                .child(
+                .child(if let Some(render) = render {
+                    (render)(window, cx)
+                } else {
                     h_flex()
                         .min_h(item_height)
                         .size_full()
@@ -1456,8 +1497,9 @@ impl PopupMenu {
                                         .xsmall()
                                         .text_color(cx.theme().muted_foreground),
                                 ),
-                        ),
-                )
+                        )
+                        .into_any_element()
+                })
                 .when(selected, |this| {
                     this.child({
                         let (anchor, left) = self.submenu_anchor;

@@ -50,7 +50,7 @@ impl GridPicker {
                 picker.focus.focus(window, cx);
             }));
         });
-        menu.item(PopupMenuItem::element(move |_, _| picker.clone()))
+        menu.item(PopupMenuItem::element(move |_, _| picker.clone()).highlight(false))
     }
 
     fn move_selection(&mut self, rows: isize, columns: isize, cx: &mut Context<Self>) {

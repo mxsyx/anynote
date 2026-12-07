@@ -34,6 +34,10 @@ pub(super) struct DocumentSession {
     pub marks: Marks,
     pub composition: Option<Composition>,
     pub pending_task: Option<bool>,
+    pub selected_table: Option<(BlockId, Vec<usize>)>,
+    pub selected_code: Option<LeafId>,
+    pub selected_quote: Option<(BlockId, Vec<usize>)>,
+    pub selected_tasks: Option<Range<usize>>,
     pending_after: Option<LeafId>,
     started: Instant,
 }
@@ -50,6 +54,10 @@ impl DocumentSession {
             marks: Marks::default(),
             composition: None,
             pending_task: None,
+            selected_table: None,
+            selected_code: None,
+            selected_quote: None,
+            selected_tasks: None,
             pending_after: None,
             started: Instant::now(),
         };
@@ -61,6 +69,22 @@ impl DocumentSession {
     }
     pub fn range(&self) -> Range<usize> {
         self.anchor.min(self.head)..self.anchor.max(self.head)
+    }
+    pub fn selection_covers(&self, leaves: Range<usize>) -> bool {
+        let selection = self.display_selection();
+        let start = self.projection.leaves[leaves.start].logical.start;
+        let end = self.projection.leaves[leaves.end - 1].logical.end;
+        !selection.is_empty()
+            && self.composition.is_none()
+            && selection.start <= start
+            && selection.end >= end
+            && (start != end || selection.end > end)
+    }
+
+    pub fn code_selected(&self, ix: usize) -> bool {
+        let leaf = &self.projection.leaves[ix];
+        matches!(leaf.kind, NodeKind::Code { .. })
+            && (self.selected_code.as_ref() == Some(&leaf.id) || self.selection_covers(ix..ix + 1))
     }
     pub fn task_group(&self, ix: usize) -> Option<(Option<BlockId>, usize)> {
         let leaf = self.projection.leaves.get(ix)?;
@@ -90,6 +114,10 @@ impl DocumentSession {
             self.pending_task.is_some() && (anchor != self.anchor || head != self.head);
         self.anchor = anchor;
         self.head = head;
+        self.selected_table = None;
+        self.selected_code = None;
+        self.selected_quote = None;
+        self.selected_tasks = None;
         if cancel_pending {
             self.pending_task = None;
             self.pending_after = None;
@@ -98,6 +126,86 @@ impl DocumentSession {
         self.sync_marks();
         Ok(())
     }
+    pub fn select_table(&mut self, block: BlockId, path: &[usize]) -> Result<()> {
+        let mut rows = self.projection.rows.iter().filter(|row| {
+            row.table
+                .as_ref()
+                .is_some_and(|(id, p, ..)| *id == block && p == path)
+        });
+        let first = rows.next().ok_or(anynote_core::tr!(
+            "document_editor.select_a_table_cell_first"
+        ))?;
+        let last = rows.next_back().unwrap_or(first);
+        let start = self.projection.leaves[first.leaves.start].logical.start;
+        let end = self.projection.leaves[last.leaves.end - 1].logical.end;
+        self.select(start, end)?;
+        self.selected_table = Some((block, path.to_vec()));
+        Ok(())
+    }
+    pub fn select_code(&mut self, ix: usize) -> Result<()> {
+        let leaf = &self.projection.leaves[ix];
+        if !matches!(leaf.kind, NodeKind::Code { .. }) {
+            return Err(anynote_core::tr!("document_editor.the_block_changed").into());
+        }
+        let id = leaf.id.clone();
+        let range = leaf.logical.clone();
+        self.select(range.start, range.end)?;
+        self.selected_code = Some(id);
+        Ok(())
+    }
+
+    pub fn select_tasks(&mut self, ix: usize) -> Result<()> {
+        let group = self
+            .task_group(ix)
+            .ok_or(anynote_core::tr!("document_editor.the_block_changed"))?;
+        let first = (0..=ix)
+            .rev()
+            .take_while(|ix| self.task_group(*ix) == Some(group))
+            .last()
+            .unwrap();
+        let mut last = (ix..self.projection.leaves.len())
+            .take_while(|ix| self.task_group(*ix) == Some(group))
+            .last()
+            .unwrap();
+        if first != last && self.projection.leaves[last].task.is_none() {
+            last -= 1;
+        }
+        if let Some((path, _)) = &self.projection.leaves[last].task {
+            // Removing a task also removes its children; include them in the visible selection.
+            last = (last..self.projection.leaves.len())
+                .take_while(|ix| {
+                    let leaf = &self.projection.leaves[*ix];
+                    leaf.id.block == group.0 && leaf.id.path.starts_with(path)
+                })
+                .last()
+                .unwrap();
+        }
+        let start = self.projection.leaves[first].logical.start;
+        let end = self.projection.leaves[last].logical.end;
+        self.select(start, end)?;
+        self.selected_tasks = Some(first..(last + 1).min(self.projection.leaves.len()));
+        Ok(())
+    }
+
+    pub fn select_quote(&mut self, ix: usize) -> Result<()> {
+        let leaf = &self.projection.leaves[ix];
+        let (block, path) = leaf
+            .id
+            .block
+            .zip(leaf.quote_path.clone())
+            .ok_or(anynote_core::tr!("document_editor.the_block_changed"))?;
+        let mut leaves = self
+            .projection
+            .leaves
+            .iter()
+            .filter(|leaf| leaf.id.block == Some(block) && leaf.id.path.starts_with(&path));
+        let first = leaves.next().unwrap();
+        let last = leaves.next_back().unwrap_or(first);
+        self.select(first.logical.start, last.logical.end)?;
+        self.selected_quote = Some((block, path));
+        Ok(())
+    }
+
     fn sync_marks(&mut self) {
         let (ix, at) = self.projection.at(self.head);
         let mut offset = 0;
@@ -111,6 +219,10 @@ impl DocumentSession {
             .unwrap_or_default();
     }
     pub fn refresh(&mut self) {
+        self.selected_table = None;
+        self.selected_code = None;
+        self.selected_quote = None;
+        self.selected_tasks = None;
         self.projection = Projection::new(
             self.editor.document(),
             self.editor.selection().anchor().offset(),
@@ -219,6 +331,68 @@ impl DocumentSession {
             .map_err(error)
     }
     pub fn replace(&mut self, text: &str) -> Result<()> {
+        if text.is_empty()
+            && let Some((block, path)) = &self.selected_quote
+        {
+            let transaction = Structure::for_block(self.editor.document(), *block)
+                .map_err(error)?
+                .delete_quote(path, self.millis())
+                .map_err(error)?;
+            return self.apply(transaction);
+        }
+        if text.is_empty()
+            && let Some(range) = &self.selected_tasks
+        {
+            let mut tasks = self.projection.leaves[range.clone()]
+                .iter()
+                .filter(|leaf| leaf.task.is_some());
+            if let Some(first) = tasks.next() {
+                let path = &first.task.as_ref().unwrap().0;
+                let last = tasks
+                    .rfind(|leaf| {
+                        leaf.task.as_ref().is_some_and(|(candidate, _)| {
+                            candidate.len() == path.len()
+                                && candidate[..candidate.len() - 1] == path[..path.len() - 1]
+                        })
+                    })
+                    .unwrap_or(first);
+                let transaction = self
+                    .structure(first)?
+                    .delete_tasks(
+                        &first.task.as_ref().unwrap().0,
+                        &last.task.as_ref().unwrap().0,
+                        self.millis(),
+                    )
+                    .map_err(error)?;
+                self.pending_task = None;
+                self.pending_after = None;
+                return self.apply(transaction);
+            }
+        }
+        if text.is_empty()
+            && let Some(id) = &self.selected_code
+        {
+            let leaf = self
+                .projection
+                .leaves
+                .iter()
+                .find(|leaf| &leaf.id == id)
+                .ok_or(anynote_core::tr!("document_editor.the_block_changed"))?;
+            let transaction = self
+                .structure(leaf)?
+                .delete_code(&id.path, self.millis())
+                .map_err(error)?;
+            return self.apply(transaction);
+        }
+        if text.is_empty()
+            && let Some((block, path)) = &self.selected_table
+        {
+            let transaction = Structure::for_block(self.editor.document(), *block)
+                .map_err(error)?
+                .delete_table(path, self.millis())
+                .map_err(error)?;
+            return self.apply(transaction);
+        }
         if self.pending_task.is_some() {
             if !text.is_empty() {
                 let (ix, at) = self.projection.at(self.head);
@@ -463,12 +637,26 @@ impl DocumentSession {
         self.apply(tx)
     }
     pub fn delete(&mut self, backward: bool) -> Result<()> {
-        if !self.range().is_empty() {
+        if self.selected_table.is_some()
+            || self.selected_quote.is_some()
+            || self.selected_code.is_some()
+            || self.selected_tasks.is_some()
+            || !self.range().is_empty()
+        {
             return self.replace("");
         }
         let (ix, at) = self.projection.at(self.head);
         let leaf = &self.projection.leaves[ix];
         if backward && at == 0 && ix > 0 {
+            if leaf.kind == NodeKind::Paragraph
+                && leaf.text.is_empty()
+                && leaf.task.is_none()
+                && leaf.marker.is_none()
+                && self.pending_task.is_none()
+                && let Some(transaction) = self.delete_previous_block(ix)?
+            {
+                return self.apply(transaction);
+            }
             let previous = &self.projection.leaves[ix - 1];
             if leaf.id.block == previous.id.block && leaf.id.path.len() > 1 {
                 let path = if leaf.id.path.last() == Some(&0) {
@@ -495,7 +683,57 @@ impl DocumentSession {
         self.select(range.start, range.end)?;
         self.replace("")
     }
+
+    fn delete_previous_block(&self, ix: usize) -> Result<Option<Transaction>> {
+        let current = &self.projection.leaves[ix];
+        let previous = &self.projection.leaves[ix - 1];
+        if previous.id.block.is_none()
+            || (matches!(previous.kind, NodeKind::Atom | NodeKind::Rule)
+                && !previous.quote
+                && previous.task.is_none())
+        {
+            return Ok(None);
+        }
+        let structure = self.structure(previous)?;
+        for depth in 1..=previous.id.path.len() {
+            let path = &previous.id.path[..depth];
+            // A blank inside a container must not delete that enclosing container.
+            if current.id.block == previous.id.block && current.id.path.starts_with(path) {
+                continue;
+            }
+            let Some(node) = structure.root().node(path) else {
+                continue;
+            };
+            let transaction = match node.kind() {
+                NodeKind::Code { .. } => structure.delete_code(path, self.millis()),
+                NodeKind::Table => structure.delete_table(path, self.millis()),
+                NodeKind::Quote => structure.delete_quote(path, self.millis()),
+                NodeKind::Item { checked: Some(_) } => {
+                    let (&last, parent) = path.split_last().unwrap();
+                    let siblings = structure.root().node(parent).unwrap().children();
+                    let first = (0..=last)
+                        .rev()
+                        .take_while(|ix| {
+                            matches!(siblings[*ix].kind(), NodeKind::Item { checked: Some(_) })
+                        })
+                        .last()
+                        .unwrap();
+                    structure.delete_tasks(&[parent, &[first]].concat(), path, self.millis())
+                }
+                _ => continue,
+            };
+            return transaction.map(Some).map_err(error);
+        }
+        Ok(None)
+    }
     pub fn delete_word(&mut self, backward: bool) -> Result<()> {
+        if self.selected_table.is_some()
+            || self.selected_quote.is_some()
+            || self.selected_code.is_some()
+            || self.selected_tasks.is_some()
+        {
+            return self.replace("");
+        }
         if self.range().is_empty() {
             self.move_horizontal(backward, true, true)?;
         }

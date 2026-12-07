@@ -134,6 +134,61 @@ fn open_image_document(
 }
 
 #[gpui_kit::test]
+fn images_and_grids_align_with_text_across_widths_and_zoom(cx: &mut TestAppContext) {
+    let (window, _backend, editor) = open_image_document(cx, 2, 1600, 120);
+    cx.update_window(window, |_, w, cx| {
+        editor.update(cx, |editor, cx| {
+            editor.set_selected_text_range(0..0, w, cx);
+            editor.focus_handle(cx).focus(w, cx);
+        });
+        w.input("123\n\n", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, cx| {
+        w.simulate_next_frame(cx);
+        w.find_all("image-canvas").len() == 2 && w.find_all("image-loading").is_empty()
+    });
+    for grouped in [false, true] {
+        if grouped {
+            cx.update_window(window, |_, w, cx| {
+                click_label(w, "Image 0", cx);
+                w.change_modifiers(Modifiers::shift(), cx);
+                click_label(w, "Image 1", cx);
+                w.change_modifiers(Modifiers::default(), cx);
+                w.press("secondary-alt-g", cx);
+            })
+            .unwrap();
+            spin(cx, window, |w, _| w.try_find("image-grid").is_some());
+        }
+        for (width, rem) in [(1400., 16.), (800., 16.), (1400., 20.)] {
+            cx.simulate_window_resize(window, size(px(width), px(1000.)));
+            cx.update_window(window, |_, w, cx| {
+                gpui_kit::component::Theme::update(cx, |theme| theme.font_size = px(rem));
+                w.render_frame(cx);
+                let paragraph = w.find_all_by_role(Role::Paragraph)[0].bounds();
+                let media = if grouped {
+                    vec![w.find("image-grid")]
+                } else {
+                    w.find_all("image-canvas")
+                };
+                assert!(!media.is_empty());
+                for image in media {
+                    let bounds = image.bounds();
+                    assert!(
+                        (bounds.left() - paragraph.left()).abs() < px(0.5)
+                            && (bounds.right() - paragraph.right()).abs() < px(0.5),
+                        "media {bounds:?} must align with text {paragraph:?} at width {width}, rem {rem}"
+                    );
+                }
+            })
+            .unwrap();
+        }
+    }
+    cx.update_window(window, |_, w, _| w.remove_window())
+        .unwrap();
+}
+
+#[gpui_kit::test]
 fn pasting_images_preserves_existing_previews_through_save(cx: &mut TestAppContext) {
     let (window, _backend, editor) = open_image_document(cx, 2, 640, 120);
     spin(cx, window, |w, cx| {
@@ -1008,7 +1063,7 @@ fn slash_image_picker_cancel_insert_and_undo(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn image_grid_inline_edit_split_save_and_undo(cx: &mut TestAppContext) {
+fn image_grid_context_menu_edit_split_save_and_undo(cx: &mut TestAppContext) {
     let (window, backend, editor) = open_image_document(cx, 3, 120, 80);
     spin(cx, window, |w, cx| {
         w.simulate_next_frame(cx);
@@ -1044,9 +1099,7 @@ fn image_grid_inline_edit_split_save_and_undo(cx: &mut TestAppContext) {
     spin(cx, window, |w, _| w.try_find("image-grid-picker").is_some());
     cx.update_window(window, |_, w, cx| w.click("image-grid-cell-1-2", cx))
         .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find_by_label("Image grid layout").is_some()
-    });
+    spin(cx, window, |w, _| w.try_find("image-grid").is_some());
     cx.update_window(window, |_, w, cx| {
         let document = anynote_editor::model::Document::new(editor.read(cx).source().to_owned());
         let group =
@@ -1069,6 +1122,7 @@ fn image_grid_inline_edit_split_save_and_undo(cx: &mut TestAppContext) {
         );
         assert_eq!(editor.read(cx).undo_steps(), 1);
         assert_eq!(w.find_by_label("宫格布局").selected(), Some(true));
+        assert!(w.try_find_by_label("Image grid layout").is_none());
         assert!(w.find_all_by_role(Role::Dialog).is_empty());
         editor.focus_handle(cx).focus(w, cx);
         w.press("secondary-z", cx);
@@ -1087,12 +1141,28 @@ fn image_grid_inline_edit_split_save_and_undo(cx: &mut TestAppContext) {
         w.press("secondary-alt-g", cx);
     })
     .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find_by_label("Image grid layout").is_some()
-    });
+    spin(cx, window, |w, _| w.try_find("image-grid").is_some());
+    cx.update_window(window, |_, w, cx| {
+        assert!(w.try_find_by_label("Image grid layout").is_none());
+        w.right_click("image-grid", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| w.try_find_by_label("拆分").is_some());
+    cx.update_window(window, |_, w, cx| {
+        let point = w
+            .find_all_by_label("宫格布局")
+            .into_iter()
+            .find(|item| item.role() == Some(Role::MenuItem))
+            .unwrap()
+            .bounds()
+            .center();
+        w.pointer_down(point, MouseButton::Left, cx);
+        w.pointer_up(point, MouseButton::Left, cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| w.try_find("image-grid-picker").is_some());
     cx.update_window(window, |_, w, cx| {
         let grouped = editor.read(cx).source().to_owned();
-        click_label(w, "Image grid layout", cx);
         w.render_frame(cx);
         assert_eq!(w.find("image-grid-cell-1-2").disabled(), Some(true));
         w.click("image-grid-cell-1-2", cx);
@@ -1155,7 +1225,7 @@ fn image_grid_inline_edit_split_save_and_undo(cx: &mut TestAppContext) {
         assert!(grid.size.width < px(600.) && grid.size.width > px(450.));
         w.click("image-grid", cx);
         assert_eq!(w.find_by_label("宫格布局").selected(), Some(true));
-        assert!(w.try_find_by_label("Image grid layout").is_some());
+        assert!(w.try_find_by_label("Image grid layout").is_none());
         w.right_click("image-grid", cx);
     })
     .unwrap();
@@ -1220,9 +1290,7 @@ fn image_grid_keyboard_selection_and_escape(cx: &mut TestAppContext) {
         w.press("secondary-alt-g", cx);
     })
     .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find_by_label("Image grid layout").is_some()
-    });
+    spin(cx, window, |w, _| w.try_find("image-grid").is_some());
     cx.update_window(window, |_, w, cx| {
         w.press("escape", cx);
         assert!(w.try_find_by_label("Image grid layout").is_none());

@@ -559,7 +559,7 @@ impl DocumentEditor {
                 .flex()
                 .flex_col()
                 .gap_2()
-                .px_6()
+                .px(super::content_padding(window))
                 .py_2()
                 .child(
                     div()

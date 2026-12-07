@@ -1,6 +1,351 @@
 use super::*;
 
 #[core::prelude::v1::test]
+fn selected_quotes_delete_whole_container_and_restore_history() {
+    for quote in [
+        "> first\n>\n> second",
+        ">",
+        "> first\n>\n> > nested",
+        "- keep\n\n  > first\n  >\n  > second\n\n  retained",
+        "> ```rust\n> code\n> ```\n>\n> - [ ] task",
+    ] {
+        for backward in [false, true] {
+            let source = format!("before\n\n{quote}\n\nafter");
+            let mut state = DocumentSession::new(source.clone());
+            let ix = state
+                .projection
+                .leaves
+                .iter()
+                .position(|leaf| leaf.quote)
+                .unwrap();
+            state.select_quote(ix).unwrap();
+            assert!(state.selected_quote.is_some());
+            state.delete(backward).unwrap();
+            assert!(state.projection.leaves.iter().all(|leaf| !leaf.quote));
+            assert!(state.projection.text.starts_with("before"));
+            assert!(state.projection.text.ends_with("after"));
+            if quote.contains("retained") {
+                assert!(state.projection.text.contains("keep"));
+                assert!(state.projection.text.contains("retained"));
+            }
+            assert_eq!(state.editor.undo_steps(), 1);
+            state.command("undo").unwrap();
+            assert_eq!(state.editor.document().source(), source);
+            state.command("redo").unwrap();
+            assert!(state.selected_quote.is_none());
+        }
+    }
+}
+
+#[core::prelude::v1::test]
+fn backspace_below_structured_blocks_deletes_one_block_and_restores_history() {
+    for block in [
+        "```rust\nlet 中文 = 1;\n```",
+        "```\n```",
+        "| a | b |\n|---|---|\n| c | d |",
+        "| |\n|---|",
+        "> quote\n>\n> second paragraph",
+        ">",
+        "- [ ] first\n- [x] second",
+        "- [ ] parent\n  - [x] child",
+        "> ```rust\n> nested code\n> ```",
+        "> | a | b |\n> |---|---|",
+        "> - [ ] nested task",
+    ] {
+        for before in ["", "before\n\n"] {
+            for after in ["", "\n\nafter"] {
+                let mut state = DocumentSession::new(format!("{before}{block}{after}"));
+                let boundary = state
+                    .editor
+                    .document()
+                    .blocks()
+                    .iter()
+                    .find(|b| b.span().start >= before.len())
+                    .unwrap()
+                    .span()
+                    .end;
+                state.source_edit(boundary..boundary, "\n\n").unwrap();
+                let source = state.editor.document().source().to_owned();
+                let at = state.head;
+                assert!(
+                    state.projection.leaves[state.projection.at(at).0]
+                        .text
+                        .is_empty()
+                );
+                state.delete(true).unwrap();
+                assert!(
+                    state.projection.leaves.iter().all(|leaf| {
+                        leaf.kind == NodeKind::Paragraph && !leaf.quote && leaf.task.is_none()
+                    }),
+                    "{source:?} -> {:?}",
+                    state.editor.document().source()
+                );
+                let expected = [
+                    (!before.is_empty()).then_some("before"),
+                    (!after.is_empty()).then_some("after"),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>();
+                assert_eq!(
+                    state
+                        .projection
+                        .text
+                        .lines()
+                        .filter(|line| !line.is_empty())
+                        .collect::<Vec<_>>(),
+                    expected
+                );
+                assert_eq!(state.editor.undo_steps(), 2);
+                state.command("undo").unwrap();
+                assert_eq!(state.editor.document().source(), source);
+                assert_eq!(state.range(), at..at);
+                state.command("redo").unwrap();
+                state.replace("replacement").unwrap();
+                assert!(state.projection.text.contains("replacement"));
+            }
+        }
+    }
+}
+
+#[core::prelude::v1::test]
+fn backspace_below_nested_blocks_preserves_container_and_other_items() {
+    for (source, removed, retained) in [
+        (
+            "- ordinary\n- [ ] first\n- [x] second\n\n",
+            "first",
+            "ordinary",
+        ),
+        ("- parent\n\n  ```\n  nested\n  ```\n\n", "nested", "parent"),
+        ("- parent\n\n  > nested\n\n", "nested", "parent"),
+        ("- parent\n  - [ ] nested\n\n", "nested", "parent"),
+    ] {
+        let mut state = DocumentSession::new(source.into());
+        state
+            .editor
+            .set_selection(anynote_editor::selection::Selection::caret(
+                state.editor.document().generation(),
+                source.len(),
+            ))
+            .unwrap();
+        state.refresh();
+        let at = state.projection.text.len();
+        state.select(at, at).unwrap();
+        state.delete(true).unwrap();
+        assert!(
+            !state.projection.text.contains(removed),
+            "{source} -> {:?}",
+            state.editor.document().source()
+        );
+        assert!(state.projection.text.contains(retained), "{source}");
+        state.command("undo").unwrap();
+        assert_eq!(state.editor.document().source(), source);
+    }
+}
+
+#[core::prelude::v1::test]
+fn backspace_does_not_skip_extra_blank_rows_or_delete_while_editing() {
+    let mut state = DocumentSession::new("```\ncode\n```\n\n\n\n".into());
+    let at = state.projection.text.len();
+    state.select(at, at).unwrap();
+    state.delete(true).unwrap();
+    assert!(
+        state
+            .projection
+            .leaves
+            .iter()
+            .any(|leaf| matches!(leaf.kind, NodeKind::Code { .. }))
+    );
+    state.delete(true).unwrap();
+    assert!(
+        state
+            .projection
+            .leaves
+            .iter()
+            .all(|leaf| !matches!(leaf.kind, NodeKind::Code { .. }))
+    );
+
+    let mut state = DocumentSession::new("```\ncode\n```\n\ntext".into());
+    let at = state.projection.text.len();
+    state.select(at, at).unwrap();
+    state.delete(true).unwrap();
+    assert_eq!(state.projection.text, "code\ntex");
+    state.select(4, 4).unwrap();
+    state.delete(true).unwrap();
+    assert_eq!(state.projection.leaves[0].text, "cod");
+    assert!(matches!(
+        state.projection.leaves[0].kind,
+        NodeKind::Code { .. }
+    ));
+}
+
+#[core::prelude::v1::test]
+fn selected_tasks_delete_as_one_edit_and_preserve_surrounding_content() {
+    for tasks in [
+        "- [ ] 第一项\n- [x] 第二项",
+        "> - [ ] 第一项\n> - [x] 第二项",
+        "- parent\n  - [ ] 第一项\n  - [x] 第二项",
+        "- ordinary before\n- [ ] 第一项\n- [x] 第二项\n- ordinary after",
+    ] {
+        for backward in [false, true] {
+            let source = format!("before\n\n{tasks}\n\nafter");
+            let mut state = DocumentSession::new(source.clone());
+            let ix = state
+                .projection
+                .leaves
+                .iter()
+                .position(|leaf| leaf.task.is_some())
+                .unwrap();
+            state.select_tasks(ix).unwrap();
+            state.delete(backward).unwrap();
+            assert!(
+                state
+                    .projection
+                    .leaves
+                    .iter()
+                    .all(|leaf| leaf.task.is_none()),
+                "{}",
+                state.editor.document().source()
+            );
+            assert!(state.projection.text.starts_with("before"));
+            assert!(state.projection.text.ends_with("after"));
+            for retained in ["parent", "ordinary before", "ordinary after"] {
+                if source.contains(retained) {
+                    assert!(state.projection.text.contains(retained));
+                }
+            }
+            assert_eq!(state.editor.undo_steps(), 1);
+            state.command("undo").unwrap();
+            assert_eq!(state.editor.document().source(), source);
+            state.command("redo").unwrap();
+            assert!(
+                state
+                    .projection
+                    .leaves
+                    .iter()
+                    .all(|leaf| leaf.task.is_none())
+            );
+            state.replace("replacement").unwrap();
+            assert!(state.projection.text.contains("replacement"));
+        }
+    }
+}
+
+#[core::prelude::v1::test]
+fn selected_tasks_handle_pending_rows_and_separate_checklists() {
+    let mut state = DocumentSession::new(String::new());
+    state.command("task").unwrap();
+    state.select_tasks(0).unwrap();
+    state.delete(false).unwrap();
+    assert!(state.pending_task.is_none());
+    assert!(state.selected_tasks.is_none());
+    assert_eq!(state.editor.document().source(), "");
+
+    let source = "- [ ] first\n\nseparator\n\n- [x] second";
+    let mut state = DocumentSession::new(source.into());
+    let end = state.projection.leaves[0].logical.end;
+    state.select(end, end).unwrap();
+    state.enter().unwrap();
+    assert!(state.pending_task.is_some());
+    state.select_tasks(1).unwrap();
+    state.delete(true).unwrap();
+    assert!(!state.editor.document().source().contains("first"));
+    assert!(state.editor.document().source().contains("separator"));
+    assert!(state.editor.document().source().contains("- [x] second"));
+    state.command("undo").unwrap();
+    assert_eq!(state.editor.document().source(), source);
+}
+
+#[core::prelude::v1::test]
+fn selected_tasks_include_children_but_preserve_the_next_card() {
+    let source = "- [ ] parent\n  - [ ] child\n- [x] sibling";
+    let mut state = DocumentSession::new(source.into());
+    state.select_tasks(0).unwrap();
+    assert_eq!(state.selected_tasks, Some(0..2));
+    assert_eq!(&state.projection.text[state.range()], "parent\nchild");
+    state.delete(true).unwrap();
+    assert_eq!(state.projection.text, "sibling");
+    assert!(state.projection.leaves[0].task.as_ref().unwrap().1);
+    state.command("undo").unwrap();
+    assert_eq!(state.editor.document().source(), source);
+}
+
+#[core::prelude::v1::test]
+fn selected_code_blocks_delete_including_empty_and_nested_blocks() {
+    for code in [
+        "```rust\nlet 中文 = 1;\n```",
+        "```\n```",
+        "> keep\n>\n> ```rust\n> code\n> ```\n>\n> retained",
+        "- keep\n\n  ```rust\n  code\n  ```\n\n  retained",
+    ] {
+        for backward in [false, true] {
+            let source = format!("before\n\n{code}\n\nafter");
+            let mut state = DocumentSession::new(source.clone());
+            let ix = state
+                .projection
+                .leaves
+                .iter()
+                .position(|leaf| matches!(leaf.kind, NodeKind::Code { .. }))
+                .unwrap();
+            state.select_code(ix).unwrap();
+            state.delete(backward).unwrap();
+            assert!(
+                state
+                    .projection
+                    .leaves
+                    .iter()
+                    .all(|leaf| !matches!(leaf.kind, NodeKind::Code { .. }))
+            );
+            assert!(state.projection.text.starts_with("before"));
+            assert!(state.projection.text.ends_with("after"));
+            if code.contains("retained") {
+                assert!(state.projection.text.contains("keep"));
+                assert!(state.projection.text.contains("retained"));
+            }
+            assert_eq!(state.editor.undo_steps(), 1);
+            state.command("undo").unwrap();
+            assert_eq!(state.editor.document().source(), source);
+            state.command("redo").unwrap();
+            assert!(state.selected_code.is_none());
+            state.replace("replacement").unwrap();
+            assert!(state.projection.text.contains("replacement"));
+        }
+    }
+}
+
+#[core::prelude::v1::test]
+fn selected_tables_delete_as_one_edit_including_empty_and_nested_tables() {
+    for table in [
+        "| a | b |\n|---|---|\n| c | d |",
+        "| |\n|---|",
+        "> | a | b |\n> |---|---|\n> | c | d |",
+    ] {
+        for backward in [false, true] {
+            let source = format!("before\n\n{table}\n\nafter");
+            let mut state = DocumentSession::new(source.clone());
+            let (block, path, ..) = state
+                .projection
+                .rows
+                .iter()
+                .find_map(|row| row.table.clone())
+                .unwrap();
+            state.select_table(block, &path).unwrap();
+            state.delete(backward).unwrap();
+            assert!(state.projection.rows.iter().all(|row| row.table.is_none()));
+            assert!(state.projection.text.starts_with("before"));
+            assert!(state.projection.text.ends_with("after"));
+            assert_eq!(state.editor.undo_steps(), 1);
+            state.command("undo").unwrap();
+            assert_eq!(state.editor.document().source(), source);
+            state.command("redo").unwrap();
+            assert!(state.projection.rows.iter().all(|row| row.table.is_none()));
+            state.replace("replacement").unwrap();
+            assert!(state.projection.text.contains("replacement"));
+        }
+    }
+}
+
+#[core::prelude::v1::test]
 fn code_fence_enter_creates_an_editable_block_and_round_trips() {
     for (prefix, language) in [
         ("```", None),
@@ -1115,6 +1460,131 @@ mod ui {
             .unwrap()
         })
     }
+    fn click_block_handle(window: &mut Window, id: (&'static str, u64), cx: &mut App) {
+        let row = window.find(("row", id.1)).bounds();
+        window.pointer_move(row.center(), None, cx);
+        window.click(id, cx);
+    }
+
+    #[gpui_kit::test]
+    fn block_handles_stay_close_to_the_top_left_and_select_content(cx: &mut TestAppContext) {
+        for (source, handle_id, surface_id) in [
+            (
+                "before\n\n```rust\ncode\n```\n\nafter",
+                "select-code",
+                "code-header",
+            ),
+            (
+                "before\n\n| a | b |\n|---|---|\n| c | d |\n\nafter",
+                "select-table",
+                "table-scroll",
+            ),
+            (
+                "before\n\n> first\n>\n> second\n\nafter",
+                "select-quote",
+                "row",
+            ),
+            (
+                "before\n\n- [ ] first\n- [x] second\n\nafter",
+                "select-tasks",
+                "task-card",
+            ),
+        ] {
+            let (handle, editor) = open(cx, source);
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                let key = editor.read(cx).keys[1];
+                assert!(!window.find((handle_id, key)).visible());
+                let last = editor
+                    .read(cx)
+                    .state
+                    .projection
+                    .rows
+                    .iter()
+                    .rev()
+                    .find(|row| row.leaves.start > 0 && row.leaves.end < editor.read(cx).keys.len())
+                    .unwrap()
+                    .leaves
+                    .start;
+                let last_key = editor.read(cx).keys[last];
+                let last_row = window.find(("row", last_key)).bounds();
+                window.pointer_move(last_row.center(), None, cx);
+                assert!(
+                    window.find((handle_id, key)).visible(),
+                    "{handle_id}: hover lower row"
+                );
+                let icon = window.find((handle_id, key)).bounds();
+                let surface = window.find((surface_id, key)).bounds();
+                let gap = surface.left() - icon.right();
+                assert!(gap >= px(2.) && gap <= px(6.), "{handle_id}: {gap:?}");
+                assert!((surface.top() - icon.top()).abs() <= px(2.), "{handle_id}");
+
+                window.pointer_move(icon.center(), None, cx);
+                assert!(
+                    window.find((handle_id, key)).visible(),
+                    "{handle_id}: hover icon"
+                );
+                let outside = window
+                    .find(("row", editor.read(cx).keys[0]))
+                    .bounds()
+                    .center();
+                window.pointer_move(outside, None, cx);
+                assert!(
+                    !window.find((handle_id, key)).visible(),
+                    "{handle_id}: leave block"
+                );
+
+                click_block_handle(window, (handle_id, key), cx);
+                assert_eq!(window.find((surface_id, key)).selected(), Some(true));
+                assert!(editor.read(cx).focus.is_focused(window));
+                window.press("escape", cx);
+                assert_eq!(window.find((surface_id, key)).selected(), Some(false));
+                click_block_handle(window, (handle_id, key), cx);
+                window.press("backspace", cx);
+                assert_eq!(
+                    editor
+                        .read(cx)
+                        .text()
+                        .split_whitespace()
+                        .collect::<Vec<_>>(),
+                    ["before", "after"]
+                );
+                window.press(primary("cmd-z"), cx);
+                assert_eq!(editor.read(cx).source(), source);
+            })
+            .unwrap();
+        }
+    }
+
+    #[gpui_kit::test]
+    fn empty_quote_handle_selection_and_keyboard_cancel(cx: &mut TestAppContext) {
+        let source = "before\n\n>\n\nafter";
+        let (handle, editor) = open(cx, source);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let key = editor.read(cx).keys[1];
+            click_block_handle(window, ("select-quote", key), cx);
+            assert_eq!(window.find(("row", key)).selected(), Some(true));
+            window.press("escape", cx);
+            assert!(editor.read(cx).state.selected_quote.is_none());
+            window.press("escape", cx);
+            assert!(editor.read(cx).state.selected_quote.is_some());
+            window.press("delete", cx);
+            assert!(
+                editor
+                    .read(cx)
+                    .state
+                    .projection
+                    .leaves
+                    .iter()
+                    .all(|leaf| !leaf.quote)
+            );
+            window.press(primary("cmd-z"), cx);
+            assert_eq!(editor.read(cx).source(), source);
+        })
+        .unwrap();
+    }
+
     #[gpui_kit::test]
     fn insert_table_picker_replaces_slash_and_undo_restores_it(cx: &mut TestAppContext) {
         let (handle, editor) = open(cx, "");
@@ -2411,6 +2881,60 @@ mod ui {
         })
         .unwrap();
     }
+
+    #[gpui_kit::test]
+    fn task_card_selection_delete_cancel_and_text_editing(cx: &mut TestAppContext) {
+        for delete_key in ["backspace", "delete"] {
+            let source = "before\n\n- [ ] 第一项\n- [x] 第二项\n\nafter";
+            let (handle, editor) = open(cx, source);
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                let key = editor.read(cx).keys[1];
+                let second = editor.read(cx).keys[2];
+                click_block_handle(window, ("select-tasks", key), cx);
+                assert_eq!(window.find(("task-card", key)).selected(), Some(true));
+                assert_eq!(window.find(("task-card", second)).selected(), Some(true));
+                assert!(editor.read(cx).focus.is_focused(window));
+                window.press(delete_key, cx);
+                assert!(
+                    editor
+                        .read(cx)
+                        .state
+                        .projection
+                        .leaves
+                        .iter()
+                        .all(|leaf| leaf.task.is_none())
+                );
+                assert!(editor.read(cx).source().starts_with("before"));
+                assert!(editor.read(cx).source().ends_with("after"));
+                assert_eq!(editor.read(cx).undo_steps(), 1);
+                window.press(primary("cmd-z"), cx);
+                assert_eq!(editor.read(cx).source(), source);
+
+                let key = editor.read(cx).keys[1];
+                click_block_handle(window, ("select-tasks", key), cx);
+                window.press("escape", cx);
+                assert_eq!(window.find(("task-card", key)).selected(), Some(false));
+                window.press("escape", cx);
+                assert!(editor.read(cx).state.selected_tasks.is_some());
+                window.click(("leaf", key), cx);
+                assert!(editor.read(cx).state.selected_tasks.is_none());
+                window.input("x", cx);
+                assert!(
+                    editor
+                        .read(cx)
+                        .state
+                        .projection
+                        .leaves
+                        .iter()
+                        .any(|leaf| leaf.task.is_some() && leaf.text.contains('x'))
+                );
+                assert!(editor.read(cx).error.is_none());
+                window.remove_window();
+            })
+            .unwrap();
+        }
+    }
     #[gpui_kit::test]
     fn caret_is_centered_in_the_rendered_text_line(cx: &mut TestAppContext) {
         let (handle, editor) = open(cx, "哈哈哈\n\n# 标题\n\nEnglish");
@@ -2644,6 +3168,233 @@ mod ui {
     }
 
     #[gpui_kit::test]
+    fn range_selection_highlights_structured_blocks_and_preserves_clipboard(
+        cx: &mut TestAppContext,
+    ) {
+        for block in [
+            "```rust\nalpha\n```",
+            "```\n```",
+            "| alpha | beta |\n|---|---|\n| gamma | delta |",
+            "| |\n|---|",
+            "> alpha\n>\n> beta",
+            "- [ ] alpha\n- [x] beta",
+        ] {
+            for mode in [
+                gpui_kit::component::ThemeMode::Light,
+                gpui_kit::component::ThemeMode::Dark,
+            ] {
+                let source = format!("before\n\n{block}\n\nafter");
+                let (handle, editor) = open(cx, &source);
+                cx.update_window(handle, |_, window, cx| {
+                    gpui_kit::component::Theme::change(mode, Some(window), cx);
+                    window.render_frame(cx);
+                    let block_targets = |cx: &App| {
+                        editor
+                            .read(cx)
+                            .state
+                            .projection
+                            .rows
+                            .iter()
+                            .filter_map(|row| {
+                                let ix = row.leaves.start;
+                                let view = editor.read(cx);
+                                let leaf = &view.state.projection.leaves[ix];
+                                let name = if matches!(leaf.kind, NodeKind::Code { .. }) {
+                                    "code-header"
+                                } else if row.table.is_some() {
+                                    "table-scroll"
+                                } else if leaf.task.is_some() {
+                                    "task-card"
+                                } else if leaf.quote {
+                                    "row"
+                                } else {
+                                    return None;
+                                };
+                                Some((name, view.keys[ix]))
+                            })
+                            .collect::<Vec<_>>()
+                    };
+                    let targets = block_targets(cx);
+                    assert!(!targets.is_empty());
+                    let endpoints = |window: &Window, cx: &App| {
+                        let view = editor.read(cx);
+                        let geometry = view.geometry.borrow();
+                        let first = geometry.leaves[&view.keys[0]]
+                            .caret_bounds_at(6, px(1.))
+                            .center();
+                        let last = geometry.leaves[view.keys.last().unwrap()]
+                            .caret_bounds_at(0, px(1.))
+                            .center();
+                        assert!(view.geometry_valid(window));
+                        (first, last)
+                    };
+                    let (first, last) = endpoints(window, cx);
+                    window.drag(first, last, cx);
+                    for target in &targets {
+                        assert_eq!(window.find(*target).selected(), Some(true), "{block}");
+                        let bounds = window.find(*target).bounds().scale(window.scale_factor());
+                        assert!(
+                            window.painted_quads().iter().any(|quad| {
+                                quad.background == Background::from(cx.theme().selection)
+                                    && quad.bounds.intersects(&bounds)
+                                    && quad.bounds.size.width > bounds.size.width / 2.
+                            }),
+                            "missing block selection background: {target:?}"
+                        );
+                    }
+                    window.press(primary("cmd-c"), cx);
+                    let clipboard = cx.read_from_clipboard().unwrap();
+                    let metadata: serde_json::Value =
+                        serde_json::from_str(clipboard.metadata().unwrap()).unwrap();
+                    let copied =
+                        DocumentSession::new(metadata["anynote.markdown"].as_str().unwrap().into());
+                    let expected = DocumentSession::new(block.into());
+                    assert_eq!(
+                        copied.projection.text.trim(),
+                        expected.projection.text.trim()
+                    );
+                    window.press("backspace", cx);
+                    assert_eq!(editor.read(cx).text(), "beforeafter");
+                    window.press(primary("cmd-z"), cx);
+                    assert_eq!(editor.read(cx).source(), source);
+                    let targets = block_targets(cx);
+                    window.press("left", cx);
+                    for target in &targets {
+                        assert_eq!(window.find(*target).selected(), Some(false));
+                    }
+                    window.press(primary("cmd-a"), cx);
+                    for target in &targets {
+                        assert_eq!(window.find(*target).selected(), Some(true));
+                    }
+                    window.press("left", cx);
+                    for _ in 0..6 {
+                        window.press("right", cx);
+                    }
+                    let end = editor.read(cx).text().rfind("after").unwrap();
+                    let steps = editor.read(cx).text()[6..end].chars().count();
+                    for _ in 0..steps {
+                        window.press("shift-right", cx);
+                    }
+                    for target in &targets {
+                        assert_eq!(window.find(*target).selected(), Some(true));
+                    }
+                    if block.contains("alpha") {
+                        window.press("left", cx);
+                        window.press("shift-right", cx);
+                        window.press("shift-right", cx);
+                        for target in &targets {
+                            assert_eq!(window.find(*target).selected(), Some(false));
+                        }
+                    }
+                    let (first, last) = endpoints(window, cx);
+                    window.drag(last, first, cx);
+                    for target in &targets {
+                        assert_eq!(window.find(*target).selected(), Some(true));
+                    }
+                    assert!(editor.read(cx).error.is_none());
+                })
+                .unwrap();
+            }
+        }
+    }
+
+    #[gpui_kit::test]
+    fn backspace_from_blank_below_blocks_uses_keyboard_and_can_undo(cx: &mut TestAppContext) {
+        for block in [
+            "```rust\nalpha\n```",
+            "| alpha |\n|---|",
+            "> alpha",
+            "- [ ] alpha\n- [x] beta",
+        ] {
+            let (handle, editor) = open(cx, &format!("{block}\n\n"));
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                if block.starts_with("- [") {
+                    let key = *editor.read(cx).keys.last().unwrap();
+                    window.click(("leaf", key), cx);
+                    window.press("end", cx);
+                    window.press("enter", cx);
+                    window.press("enter", cx);
+                } else {
+                    let key = *editor.read(cx).keys.last().unwrap();
+                    window.click(("leaf", key), cx);
+                }
+                let source = editor.read(cx).source().to_owned();
+                assert!(
+                    editor.read(cx).state.projection.leaves[editor
+                        .read(cx)
+                        .state
+                        .projection
+                        .at(editor.read(cx).state.head)
+                        .0]
+                        .text
+                        .is_empty()
+                );
+                window.press("backspace", cx);
+                assert_eq!(editor.read(cx).text().trim(), "");
+                window.press(primary("cmd-z"), cx);
+                assert_eq!(editor.read(cx).source(), source);
+                assert!(editor.read(cx).error.is_none());
+            })
+            .unwrap();
+        }
+    }
+
+    #[gpui_kit::test]
+    fn code_block_selection_delete_cancel_and_text_editing(cx: &mut TestAppContext) {
+        for code in ["```rust\nhello\n```", "```\n```"] {
+            for delete_key in ["backspace", "delete"] {
+                let source = format!("before\n\n{code}\n\nafter");
+                let (handle, editor) = open(cx, &source);
+                cx.update_window(handle, |_, window, cx| {
+                    window.render_frame(cx);
+                    let key = editor.read(cx).keys[1];
+                    click_block_handle(window, ("select-code", key), cx);
+                    assert_eq!(window.find(("code-header", key)).selected(), Some(true));
+                    assert!(editor.read(cx).focus.is_focused(window));
+                    window.press(delete_key, cx);
+                    assert!(
+                        editor
+                            .read(cx)
+                            .state
+                            .projection
+                            .leaves
+                            .iter()
+                            .all(|leaf| !matches!(leaf.kind, NodeKind::Code { .. }))
+                    );
+                    assert!(editor.read(cx).source().starts_with("before"));
+                    assert!(editor.read(cx).source().ends_with("after"));
+                    assert_eq!(editor.read(cx).undo_steps(), 1);
+                    window.press(primary("cmd-z"), cx);
+                    assert_eq!(editor.read(cx).source(), source);
+
+                    let key = editor.read(cx).keys[1];
+                    click_block_handle(window, ("select-code", key), cx);
+                    window.press("escape", cx);
+                    assert_eq!(window.find(("code-header", key)).selected(), Some(false));
+                    window.press("escape", cx);
+                    assert!(editor.read(cx).state.selected_code.is_some());
+                    window.click(("leaf", key), cx);
+                    assert!(editor.read(cx).state.selected_code.is_none());
+                    window.input("x", cx);
+                    assert!(
+                        editor
+                            .read(cx)
+                            .state
+                            .projection
+                            .leaves
+                            .iter()
+                            .any(|leaf| matches!(leaf.kind, NodeKind::Code { .. })
+                                && leaf.text.contains('x'))
+                    );
+                    assert!(editor.read(cx).error.is_none());
+                })
+                .unwrap();
+            }
+        }
+    }
+
+    #[gpui_kit::test]
     fn copy_code_uses_current_block_without_changing_history(cx: &mut TestAppContext) {
         let source = "```rust\nfirst\n```\n\n```\nsecond\n```";
         let (window, editor) = open(cx, source);
@@ -2705,6 +3456,78 @@ mod ui {
     }
 
     #[gpui_kit::test]
+    fn table_selection_delete_cancel_and_cell_editing(cx: &mut TestAppContext) {
+        for (key, mode) in [
+            ("backspace", gpui_kit::component::ThemeMode::Light),
+            ("delete", gpui_kit::component::ThemeMode::Dark),
+        ] {
+            let source = "before\n\n| a | b |\n|---|---|\n| c | d |\n\nafter";
+            let (handle, editor) = open(cx, source);
+            cx.update_window(handle, |_, window, cx| {
+                gpui_kit::component::Theme::change(mode, Some(window), cx);
+                window.render_frame(cx);
+                let first = editor
+                    .read(cx)
+                    .state
+                    .projection
+                    .leaves
+                    .iter()
+                    .position(|leaf| leaf.kind == NodeKind::Cell)
+                    .unwrap();
+                let key_id = editor.read(cx).keys[first];
+                click_block_handle(window, ("select-table", key_id), cx);
+                assert_eq!(window.find(("table-scroll", key_id)).selected(), Some(true));
+                let bounds = window
+                    .find(("table-scroll", key_id))
+                    .bounds()
+                    .scale(window.scale_factor());
+                assert!(window.painted_quads().iter().any(|quad| {
+                    quad.background == Background::from(cx.theme().selection)
+                        && quad.bounds == bounds
+                }));
+                assert!(editor.read(cx).focus.is_focused(window));
+                window.press(key, cx);
+                assert!(
+                    editor
+                        .read(cx)
+                        .state
+                        .projection
+                        .rows
+                        .iter()
+                        .all(|row| row.table.is_none())
+                );
+                assert!(editor.read(cx).source().starts_with("before"));
+                assert!(editor.read(cx).source().ends_with("after"));
+                assert_eq!(editor.read(cx).undo_steps(), 1);
+                window.press(primary("cmd-z"), cx);
+                assert_eq!(editor.read(cx).source(), source);
+
+                let key_id = editor.read(cx).keys[first];
+                click_block_handle(window, ("select-table", key_id), cx);
+                window.press("escape", cx);
+                assert!(editor.read(cx).state.selected_table.is_none());
+                window.press("escape", cx);
+                assert!(editor.read(cx).state.selected_table.is_some());
+                window.click(("leaf", key_id), cx);
+                assert!(editor.read(cx).state.selected_table.is_none());
+                window.press("end", cx);
+                window.press("backspace", cx);
+                assert!(
+                    editor
+                        .read(cx)
+                        .state
+                        .projection
+                        .rows
+                        .iter()
+                        .any(|row| row.table.is_some())
+                );
+                assert!(editor.read(cx).error.is_none());
+            })
+            .unwrap();
+        }
+    }
+
+    #[gpui_kit::test]
     fn table_horizontal_scroll_is_shared_and_does_not_move_document(cx: &mut TestAppContext) {
         let (window, editor) = open(
             cx,
@@ -2717,11 +3540,19 @@ mod ui {
             let before = editor.read(cx).geometry.borrow().leaves[&keys[0]]
                 .bounds()
                 .left();
-            window.scroll(
-                ("table-scroll", keys[0]),
-                ScrollDelta::Pixels(point(px(-240.), px(0.))),
+            window.dispatch_event(
+                gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
+                    position: window.find(("table-scroll", keys[0])).bounds().center(),
+                    delta: ScrollDelta::Pixels(point(px(0.), px(-240.))),
+                    modifiers: gpui_kit::Modifiers {
+                        shift: true,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }),
                 cx,
             );
+            window.render_frame(cx);
             let view = editor.read(cx);
             assert_eq!(view.layout.logical_scroll_top(), top);
             assert!(view.table_scroll.values().next().unwrap().offset().x < px(-100.));
@@ -2732,6 +3563,31 @@ mod ui {
             assert!((header - body).abs() < px(1.));
         })
         .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn table_wheel_without_shift_scrolls_document_only(cx: &mut TestAppContext) {
+        for delta in [
+            ScrollDelta::Lines(point(0., -3.)),
+            ScrollDelta::Pixels(point(px(0.), px(-60.))),
+            ScrollDelta::Pixels(point(px(-3.), px(-60.))),
+        ] {
+            let tail = "\n\nparagraph".repeat(50);
+            let source = format!(
+                "| a | b | c | d | e | f |\n|---|---|---|---|---|---|\n| g | h | i | j | k | l |{tail}"
+            );
+            let (handle, editor) = open(cx, &source);
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                let key = editor.read(cx).keys[0];
+                let top = editor.read(cx).layout.logical_scroll_top();
+                window.scroll(("table-scroll", key), delta, cx);
+                let view = editor.read(cx);
+                assert_eq!(view.table_scroll.values().next().unwrap().offset().x, px(0.));
+                assert_ne!(view.layout.logical_scroll_top(), top);
+            })
+            .unwrap();
+        }
     }
 
     #[gpui_kit::test]

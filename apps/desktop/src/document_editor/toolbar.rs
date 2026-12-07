@@ -161,7 +161,11 @@ pub(super) fn icon_button(
     action_button(id, crate::assets::toolbar_icon(icon), label)
 }
 
-fn action_button(id: impl Into<ElementId>, icon: Icon, label: impl Into<SharedString>) -> Button {
+pub(super) fn action_button(
+    id: impl Into<ElementId>,
+    icon: Icon,
+    label: impl Into<SharedString>,
+) -> Button {
     let label = label.into();
     Button::new(id)
         .focus_ring(false)

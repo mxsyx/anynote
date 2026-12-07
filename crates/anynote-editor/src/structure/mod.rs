@@ -406,6 +406,70 @@ impl<'a> Structure<'a> {
         self.finish(root, None, millis).map(Some)
     }
 
+    pub fn delete_code(&self, path: &[usize], millis: u64) -> StructureResult<Transaction> {
+        if !matches!(self.get(path)?.kind, NodeKind::Code { .. }) {
+            return Err(StructureError::Unsupported);
+        }
+        self.clear_node(path, millis)
+    }
+
+    pub fn delete_quote(&self, path: &[usize], millis: u64) -> StructureResult<Transaction> {
+        if self.get(path)?.kind != NodeKind::Quote {
+            return Err(StructureError::Unsupported);
+        }
+        self.clear_node(path, millis)
+    }
+
+    pub fn delete_tasks(
+        &self,
+        first: &[usize],
+        last: &[usize],
+        millis: u64,
+    ) -> StructureResult<Transaction> {
+        let (start, path) = first.split_last().ok_or(StructureError::InvalidPath)?;
+        let (end, last_path) = last.split_last().ok_or(StructureError::InvalidPath)?;
+        let list = self.get(path)?;
+        if path != last_path
+            || start > end
+            || !matches!(list.kind, NodeKind::List { .. })
+            || list.children.get(*start..=*end).is_none_or(|items| {
+                items
+                    .iter()
+                    .any(|item| !matches!(item.kind, NodeKind::Item { checked: Some(_) }))
+            })
+        {
+            return Err(StructureError::InvalidPath);
+        }
+        if *start == 0 && *end + 1 == list.children.len() {
+            return self.clear_node(path, millis);
+        }
+        let mut root = self.root.clone();
+        let list = root.node_mut(path)?;
+        list.children.drain(*start..=*end);
+        let next = (*start).min(list.children.len() - 1);
+        self.finish(
+            root,
+            Some(Caret {
+                path: [path, &[next, 0]].concat(),
+                offset: 0,
+            }),
+            millis,
+        )
+    }
+
+    fn clear_node(&self, path: &[usize], millis: u64) -> StructureResult<Transaction> {
+        let mut root = self.root.clone();
+        *root.node_mut(path)? = StructureNode::paragraph(vec![]);
+        self.finish(
+            root,
+            Some(Caret {
+                path: path.into(),
+                offset: 0,
+            }),
+            millis,
+        )
+    }
+
     pub fn replace_code(
         &self,
         path: &[usize],

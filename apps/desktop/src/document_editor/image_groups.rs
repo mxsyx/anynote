@@ -393,33 +393,36 @@ impl DocumentEditor {
                 }),
             );
         let owner = cx.weak_entity();
-        let controls = selected.then(|| {
-            div().w_full().pb_2().child(
-                Button::new(("image-grid-layout", key))
-                    .small()
-                    .label(format!("{columns} × {rows}"))
-                    .accessibility_label("Image grid layout")
-                    .dropdown_caret(true)
-                    .dropdown_menu(move |menu, window, cx| {
-                        Self::image_grid_menu(menu, owner.clone(), vec![], Some(block), window, cx)
-                    }),
-            )
-        });
-        let owner = cx.weak_entity();
         Some(
             div()
                 .id(("image-group", key))
                 .test_support()
                 .w_full()
-                .px_6()
+                .px(super::content_padding(window))
                 .py_2()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .children(controls)
                 .child(content)
                 .context_menu(move |menu, window, cx| {
                     let _ = owner.update(cx, |this, cx| this.select_image_grid(block, window, cx));
+                    let layout_owner = owner.clone();
                     let owner = owner.clone();
-                    menu.item(
+                    menu.submenu(
+                        anynote_core::tr!("document_editor.image_group.grid"),
+                        window,
+                        cx,
+                        move |menu, window, cx| {
+                            Self::image_grid_menu(
+                                menu,
+                                layout_owner.clone(),
+                                vec![],
+                                Some(block),
+                                window,
+                                cx,
+                            )
+                        },
+                    )
+                    .separator()
+                    .item(
                         PopupMenuItem::new(anynote_core::tr!("document_editor.image_group.split"))
                             .on_click(move |_, window, cx| {
                                 let _ = owner.update(cx, |this, cx| {

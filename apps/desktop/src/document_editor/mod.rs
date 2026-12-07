@@ -55,6 +55,22 @@ use state::{DocumentSession, Result};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use toolbar::{commands, formatting, icon_button};
 
+fn content_padding(window: &Window) -> Rems {
+    if window.viewport_size().width < window.rem_size() * 70. {
+        rems(1.5)
+    } else {
+        rems(2.5)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum BlockHandle {
+    Table,
+    Code,
+    Quote,
+    Tasks,
+}
+
 #[derive(Clone, PartialEq, serde::Deserialize, Action)]
 #[action(no_json)]
 pub struct RunCommand {
@@ -108,6 +124,7 @@ pub struct DocumentEditor {
     geometry: Rc<RefCell<element::GeometryFrame>>,
     accessible_positions: Rc<RefCell<accessibility::TextMap>>,
     keys: Vec<u64>,
+    hovered_block_row: Option<u64>,
     identities: HashMap<LeafId, u64>,
     next_key: u64,
     view_revision: u64,
@@ -179,6 +196,7 @@ impl DocumentEditor {
             geometry: Default::default(),
             accessible_positions: Default::default(),
             keys: vec![],
+            hovered_block_row: None,
             identities: HashMap::new(),
             next_key: 1,
             view_revision: 0,
@@ -443,15 +461,6 @@ impl DocumentEditor {
                 menu.action_context(focus.clone())
                     .min_w(window.rem_size() * 18.),
                 |menu, (id, label, icon)| {
-                    if id == "table" {
-                        return menu.item(
-                            gpui_kit::component::menu::PopupMenuItem::submenu(
-                                label,
-                                table_menu.as_ref().unwrap().clone(),
-                            )
-                            .icon(icon),
-                        );
-                    }
                     let hint = match id {
                         "h1" => "#",
                         "h2" => "##",
@@ -466,7 +475,7 @@ impl DocumentEditor {
                         "ordered" => "1.",
                         _ => "",
                     };
-                    menu.menu_element(Box::new(RunCommand::new(id)), move |_, cx| {
+                    let render = move |_: &mut Window, cx: &mut App| {
                         div()
                             .flex()
                             .items_center()
@@ -475,13 +484,31 @@ impl DocumentEditor {
                             .py_1()
                             .child(Icon::new(icon).small().text_color(cx.theme().primary))
                             .child(div().flex_1().text_xs().child(label))
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(hint),
-                            )
-                    })
+                            .when(id == "table", |row| {
+                                row.child(
+                                    Icon::new(IconName::ChevronRight)
+                                        .xsmall()
+                                        .text_color(cx.theme().muted_foreground),
+                                )
+                            })
+                            .when(id != "table", |row| {
+                                row.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(cx.theme().muted_foreground)
+                                        .child(hint),
+                                )
+                            })
+                    };
+                    if id == "table" {
+                        menu.item(gpui_kit::component::menu::PopupMenuItem::submenu_element(
+                            label,
+                            table_menu.as_ref().unwrap().clone(),
+                            render,
+                        ))
+                    } else {
+                        menu.menu_element(Box::new(RunCommand::new(id)), render)
+                    }
                 },
             )
         }));
@@ -726,7 +753,15 @@ impl DocumentEditor {
             ),
             _ => BlockNode::Paragraph(paragraph),
         };
-        let render_context = theme::text_context(cx).with_markdown_extensions(math::extensions());
+        let mut render_context =
+            theme::text_context(cx).with_markdown_extensions(math::extensions());
+        if self.state.code_selected(ix) {
+            let style = render_context
+                .style()
+                .clone()
+                .with_code_background(cx.theme().selection);
+            render_context = render_context.with_style(style);
+        }
         let foreground = if rule {
             cx.theme().foreground.opacity(0.)
         } else if completed {
@@ -894,11 +929,146 @@ impl DocumentEditor {
             .child(content)
             .into_any_element()
     }
+    fn block_handle(
+        &self,
+        key: u64,
+        kind: BlockHandle,
+        selected: bool,
+        cx: &Context<Self>,
+    ) -> Button {
+        let hovered = self
+            .hovered_block_row
+            .and_then(|hovered| self.keys.iter().position(|key| *key == hovered))
+            .zip(self.keys.iter().position(|candidate| *candidate == key))
+            .is_some_and(|(hovered, first)| {
+                let leaf = &self.state.projection.leaves[first];
+                let hovered_leaf = &self.state.projection.leaves[hovered];
+                match kind {
+                    BlockHandle::Code => hovered == first,
+                    BlockHandle::Quote => {
+                        leaf.id.block == hovered_leaf.id.block
+                            && leaf.quote_path == hovered_leaf.quote_path
+                    }
+                    BlockHandle::Table => {
+                        let row = &self.state.projection.rows[self.state.projection.row_for(first)];
+                        let hovered_row =
+                            &self.state.projection.rows[self.state.projection.row_for(hovered)];
+                        row.table
+                            .as_ref()
+                            .zip(hovered_row.table.as_ref())
+                            .is_some_and(
+                                |((block, path, ..), (hovered_block, hovered_path, ..))| {
+                                    block == hovered_block && path == hovered_path
+                                },
+                            )
+                    }
+                    BlockHandle::Tasks => {
+                        hovered >= first
+                            && (first..=hovered)
+                                .all(|ix| self.state.task_group(ix) == self.state.task_group(first))
+                    }
+                }
+            });
+        let (id, icon, label) = match kind {
+            BlockHandle::Table => (
+                "select-table",
+                IconName::Table,
+                anynote_core::tr!("document_editor.select_table"),
+            ),
+            BlockHandle::Code => (
+                "select-code",
+                IconName::SquareCode,
+                anynote_core::tr!("document_editor.select_code"),
+            ),
+            BlockHandle::Quote => (
+                "select-quote",
+                IconName::Quote,
+                anynote_core::tr!("document_editor.select_quote"),
+            ),
+            BlockHandle::Tasks => (
+                "select-tasks",
+                IconName::ListTodo,
+                anynote_core::tr!("document_editor.select_tasks"),
+            ),
+        };
+        let color = if selected {
+            cx.theme().primary
+        } else {
+            cx.theme().muted_foreground.opacity(0.65)
+        };
+        toolbar::action_button(
+            (id, key),
+            crate::assets::toolbar_icon(icon).text_color(color),
+            label,
+        )
+        .size_5()
+        .when(!hovered, |button| button.invisible())
+        .selected(selected)
+        .disabled(self.is_composing())
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(move |this, _, window, cx| {
+            let Some(ix) = this.keys.iter().position(|candidate| *candidate == key) else {
+                return;
+            };
+            let result = match kind {
+                BlockHandle::Table => {
+                    let row = &this.state.projection.rows[this.state.projection.row_for(ix)];
+                    let Some((block, path, ..)) = row.table.clone() else {
+                        return;
+                    };
+                    this.state.select_table(block, &path)
+                }
+                BlockHandle::Code => this.state.select_code(ix),
+                BlockHandle::Quote => this.state.select_quote(ix),
+                BlockHandle::Tasks => this.state.select_tasks(ix),
+            };
+            this.stop_selection_drag();
+            this.changed(result, window, cx);
+            this.reveal_selection = false;
+            this.focus.focus(window, cx);
+        }))
+    }
+
+    fn block_hover_region(
+        &self,
+        key: u64,
+        content: impl IntoElement,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        div()
+            .id(("block-hover", key))
+            .w_full()
+            .on_hover(cx.listener(move |this, hovered, _, cx| {
+                let next = if *hovered {
+                    Some(key)
+                } else if this.hovered_block_row == Some(key) {
+                    None
+                } else {
+                    this.hovered_block_row
+                };
+                if this.hovered_block_row != next {
+                    this.hovered_block_row = next;
+                    cx.notify();
+                }
+            }))
+            .child(content)
+            .into_any_element()
+    }
+
     fn render_row(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let row = self.state.projection.rows[ix].clone();
         let first = row.leaves.start;
         let leaf = self.state.projection.leaves[first].clone();
         let key = self.keys[first];
+        let code_selected = self.state.code_selected(first);
+        let row_selected = self.state.selection_covers(row.leaves.clone());
+        let quote_selected = self
+            .state
+            .selected_quote
+            .as_ref()
+            .is_some_and(|(block, path)| {
+                leaf.id.block == Some(*block) && leaf.id.path.starts_with(path)
+            });
         let task_group = self.state.task_group(first);
         if self.state.composing_leaf(first) && matches!(leaf.kind, NodeKind::Atom | NodeKind::Rule)
         {
@@ -925,12 +1095,8 @@ impl DocumentEditor {
             .flex()
             .items_start()
             .gap_2()
-            .px_10()
+            .px(content_padding(window))
             .py_2()
-            .when(
-                window.viewport_size().width < window.rem_size() * 70.,
-                |view| view.px_6(),
-            )
             .when(task_group.is_some(), |view| view.py_1())
             .when(row.table.is_some(), |view| view.py_0())
             .w_full()
@@ -946,7 +1112,21 @@ impl DocumentEditor {
                     .border_color(cx.theme().border)
                     .bg(cx.theme().muted)
                     .rounded_r(cx.theme().radius)
+                    .aria_selected(row_selected || quote_selected)
+                    .when(row_selected || quote_selected, |view| {
+                        view.bg(cx.theme().selection)
+                    })
             });
+        if leaf.quote_path.is_some()
+            && (first == 0 || {
+                let previous = &self.state.projection.leaves[first - 1];
+                previous.id.block != leaf.id.block || previous.quote_path != leaf.quote_path
+            })
+        {
+            content = content.child(div().absolute().left(rems(-1.5)).top_0().child(
+                self.block_handle(key, BlockHandle::Quote, row_selected || quote_selected, cx),
+            ));
+        }
         let pending_task = self
             .state
             .pending_task
@@ -993,6 +1173,23 @@ impl DocumentEditor {
         if let Some(block) = self.render_builtin(first, key, cx) {
             content = content.child(div().flex_1().min_w_0().child(block));
         } else if let Some((block, path, row_ix, row_count, columns)) = &row.table {
+            let selected = self
+                .state
+                .selected_table
+                .as_ref()
+                .is_some_and(|(id, p)| id == block && p == path)
+                || self.state.selection_covers(
+                    first - row_ix * columns..first + (row_count - row_ix) * columns,
+                );
+            if *row_ix == 0 {
+                content = content.child(
+                    div()
+                        .absolute()
+                        .left(content_padding(window) - rems(1.5))
+                        .top_0()
+                        .child(self.block_handle(key, BlockHandle::Table, selected, cx)),
+                );
+            }
             let scroll = self
                 .table_scroll
                 .entry((*block, path.clone()))
@@ -1006,6 +1203,7 @@ impl DocumentEditor {
                 .border_x_1()
                 .border_b_1()
                 .border_color(cx.theme().border)
+                .when(selected, |view| view.bg(cx.theme().selection))
                 .when(*row_ix == 0, |view| view.border_t_1());
             for (column, leaf_ix) in row.leaves.enumerate() {
                 cells = cells.child(
@@ -1029,14 +1227,16 @@ impl DocumentEditor {
                     .child(
                         div()
                             .id(("table-scroll", key))
+                            .aria_selected(selected)
                             .test_support()
                             .w_full()
-                            .overflow_x_scroll()
+                            .overflow_hidden()
                             .track_scroll(&scroll)
                             .child(cells),
                     )
                     .child(
                         gpui_kit::base::ScrollableMask::new(Axis::Horizontal, &scroll)
+                            .require_shift(true)
                             .id(("table-mask", key)),
                     )
                     .when(row_ix + 1 == *row_count, |view| {
@@ -1049,59 +1249,74 @@ impl DocumentEditor {
                     }),
             );
         } else {
-            content = content.child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .when(matches!(leaf.kind, NodeKind::Code { .. }), |view| {
-                        view.child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .px_3()
-                                .py_1()
-                                .border_1()
-                                .border_color(cx.theme().border)
-                                .rounded_t(cx.theme().radius)
-                                .bg(cx.theme().muted)
-                                .child(self.code_language_menu(
-                                    key,
-                                    match &leaf.kind {
-                                        NodeKind::Code { language } => language.as_deref(),
-                                        _ => None,
-                                    },
-                                ))
-                                .child(
-                                    icon_button(
-                                        ("copy-code", key),
-                                        IconName::Copy,
-                                        anynote_core::tr!("document_editor.copy_code"),
-                                    )
-                                    .disabled(self.is_composing())
-                                    .on_click(cx.listener(
-                                        move |this, _, window, cx| {
-                                            if let Some(ix) = this
-                                                .keys
-                                                .iter()
-                                                .position(|candidate| *candidate == key)
-                                                && matches!(
-                                                    this.state.projection.leaves[ix].kind,
-                                                    NodeKind::Code { .. }
-                                                )
-                                            {
-                                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                                    this.state.projection.leaves[ix].text.clone(),
-                                                ));
-                                                this.focus.focus(window, cx);
-                                            }
+            content =
+                content.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .when(matches!(leaf.kind, NodeKind::Code { .. }), |view| {
+                            view.child(div().absolute().left(rems(-1.5)).top_0().child(
+                                self.block_handle(key, BlockHandle::Code, code_selected, cx),
+                            ))
+                            .child(
+                                div()
+                                    .id(("code-header", key))
+                                    .test_support()
+                                    .aria_selected(code_selected)
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .px_3()
+                                    .py_1()
+                                    .border_1()
+                                    .border_color(cx.theme().border)
+                                    .rounded_t(cx.theme().radius)
+                                    .bg(cx.theme().muted)
+                                    .when(code_selected, |view| {
+                                        view.bg(cx.theme().selection)
+                                            .border_color(cx.theme().primary)
+                                    })
+                                    .child(self.code_language_menu(
+                                        key,
+                                        match &leaf.kind {
+                                            NodeKind::Code { language } => language.as_deref(),
+                                            _ => None,
                                         },
-                                    )),
-                                ),
-                        )
-                    })
-                    .child(self.render_leaf(first, window, cx)),
-            );
+                                    ))
+                                    .child(
+                                        icon_button(
+                                            ("copy-code", key),
+                                            IconName::Copy,
+                                            anynote_core::tr!("document_editor.copy_code"),
+                                        )
+                                        .disabled(self.is_composing())
+                                        .on_click(
+                                            cx.listener(move |this, _, window, cx| {
+                                                if let Some(ix) = this
+                                                    .keys
+                                                    .iter()
+                                                    .position(|candidate| *candidate == key)
+                                                    && matches!(
+                                                        this.state.projection.leaves[ix].kind,
+                                                        NodeKind::Code { .. }
+                                                    )
+                                                {
+                                                    cx.write_to_clipboard(
+                                                        ClipboardItem::new_string(
+                                                            this.state.projection.leaves[ix]
+                                                                .text
+                                                                .clone(),
+                                                        ),
+                                                    );
+                                                    this.focus.focus(window, cx);
+                                                }
+                                            }),
+                                        ),
+                                    ),
+                            )
+                        })
+                        .child(self.render_leaf(first, window, cx)),
+                );
         }
         if leaf.kind == NodeKind::Atom
             && !self.is_formula(leaf.span.clone())
@@ -1133,12 +1348,20 @@ impl DocumentEditor {
             );
         }
         if task_group.is_some() {
+            let selected = self
+                .state
+                .selected_tasks
+                .as_ref()
+                .is_some_and(|range| range.contains(&first))
+                || row_selected;
             let is_peer = |ix| self.state.task_group(ix) == task_group;
             let first_in_group = first == 0 || !is_peer(first - 1);
             let last_in_group = !is_peer(first + 1);
             let mut card = div()
                 .id(("task-card", key))
                 .test_support()
+                .relative()
+                .aria_selected(selected)
                 .mx_10()
                 .px_3()
                 .when(
@@ -1148,6 +1371,7 @@ impl DocumentEditor {
                 .border_x_1()
                 .border_color(cx.theme().border)
                 .bg(cx.theme().sidebar)
+                .when(selected, |view| view.bg(cx.theme().selection))
                 .when(first_in_group, |view| {
                     view.mt_2()
                         .pt_3()
@@ -1161,6 +1385,13 @@ impl DocumentEditor {
                         .rounded_b(cx.theme().radius_lg)
                 });
             if first_in_group {
+                card = card.child(
+                    div()
+                        .absolute()
+                        .left(rems(-1.5))
+                        .top_0()
+                        .child(self.block_handle(key, BlockHandle::Tasks, selected, cx)),
+                );
                 let group = (first..self.state.projection.leaves.len())
                     .take_while(|ix| is_peer(*ix))
                     .filter_map(|ix| self.state.projection.leaves[ix].task.as_ref());
@@ -1194,9 +1425,9 @@ impl DocumentEditor {
                         ),
                 );
             }
-            return card.child(content.px_1()).into_any_element();
+            return self.block_hover_region(key, card.child(content.px_1()), cx);
         }
-        content.into_any_element()
+        self.block_hover_region(key, content, cx)
     }
 }
 impl Focusable for DocumentEditor {

@@ -136,6 +136,9 @@ impl Element for EditorElement {
         if view.focus.is_focused(window) {
             if view.images.selected.is_none()
                 && view.images.grid.is_none()
+                && view.state.selected_code.is_none()
+                && view.state.selected_quote.is_none()
+                && view.state.selected_tasks.is_none()
                 && view.state.display_selection().is_empty()
                 && let Some(caret) = view.caret_bounds(window)
                 && bounds.intersects(&caret)
@@ -636,6 +639,34 @@ impl DocumentEditor {
             self.toggle_search(window, cx);
             cx.stop_propagation();
             return;
+        }
+        if key == "escape" {
+            let (ix, _) = self.state.projection.at(self.state.head);
+            let row = &self.state.projection.rows[self.state.projection.row_for(ix)];
+            let result = if self.state.selected_table.is_some()
+                || self.state.selected_quote.is_some()
+                || self.state.selected_code.is_some()
+                || self.state.selected_tasks.is_some()
+            {
+                Some(self.state.select(self.state.head, self.state.head))
+            } else if let Some((block, path, ..)) = &row.table {
+                let (block, path) = (*block, path.clone());
+                Some(self.state.select_table(block, &path))
+            } else if matches!(self.state.projection.leaves[ix].kind, NodeKind::Code { .. }) {
+                Some(self.state.select_code(ix))
+            } else if self.state.task_group(ix).is_some() {
+                Some(self.state.select_tasks(ix))
+            } else if self.state.projection.leaves[ix].quote_path.is_some() {
+                Some(self.state.select_quote(ix))
+            } else {
+                None
+            };
+            if let Some(result) = result {
+                self.changed(result, window, cx);
+                self.reveal_selection = false;
+                cx.stop_propagation();
+                return;
+            }
         }
         let primary = if cfg!(target_os = "macos") {
             modifiers.platform

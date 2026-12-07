@@ -73,7 +73,7 @@ struct SettingsView {
 
 impl Workspace {
     pub(super) fn settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_settings(Page::Appearance, window, cx);
+        self.open_settings(Page::General, window, cx);
     }
 
     pub(super) fn open_settings(
