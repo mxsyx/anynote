@@ -90,18 +90,19 @@ impl Pasteboard {
                 }
             }
 
-            // Next, check for a plain string.
-            if let Some(string_entry) = self.read_string_from_pasteboard() {
+            // Image copies can also contain a URL or description. Keep both
+            // representations so the receiving editor can choose what to paste.
+            let string_entry = self.read_string_from_pasteboard();
+            for format in ImageFormat::iter() {
+                if let Some(mut item) = self.read_image(format) {
+                    item.entries.extend(string_entry);
+                    return Some(item);
+                }
+            }
+            if let Some(string_entry) = string_entry {
                 return Some(ClipboardItem {
                     entries: vec![string_entry],
                 });
-            }
-
-            // Finally, try the various supported image types.
-            for format in ImageFormat::iter() {
-                if let Some(item) = self.read_image(format) {
-                    return Some(item);
-                }
             }
         }
 
@@ -440,6 +441,22 @@ mod tests {
             }
             other => panic!("expected String, got {:?}", other),
         }
+    }
+
+    #[test]
+    fn test_read_image_with_text_fallback() {
+        let pasteboard = Pasteboard::unique();
+        let item = ClipboardItem::new_image(&Image::from_bytes(ImageFormat::Png, vec![1, 2, 3]));
+        pasteboard.write(item.clone());
+        unsafe {
+            pasteboard.inner.setData_forType(
+                Some(&NSData::with_bytes(b"image description")),
+                NSPasteboardTypeString,
+            );
+        }
+        let read = pasteboard.read().unwrap();
+        assert!(read.entries.iter().any(|entry| entry == &item.entries[0]));
+        assert_eq!(read.text().as_deref(), Some("image description"));
     }
 
     #[test]

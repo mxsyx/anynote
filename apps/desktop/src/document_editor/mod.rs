@@ -70,6 +70,10 @@ impl RunCommand {
 pub fn install_actions(cx: &mut App) {
     crate::board::install_actions(cx);
     cx.bind_keys([
+        #[cfg(target_os = "macos")]
+        KeyBinding::new("cmd-c", kit_input::Copy, Some("AnyNoteDocument")),
+        #[cfg(target_os = "macos")]
+        KeyBinding::new("cmd-v", kit_input::Paste, Some("AnyNoteDocument")),
         KeyBinding::new("ctrl-c", kit_input::Copy, Some("AnyNoteDocument")),
         KeyBinding::new("ctrl-v", kit_input::Paste, Some("AnyNoteDocument")),
     ]);
@@ -332,6 +336,12 @@ impl DocumentEditor {
         });
     }
     fn changed(&mut self, result: Result<()>, window: &mut Window, cx: &mut Context<Self>) {
+        let (leaf, _) = self.state.display_at(self.state.display_head());
+        let row = self.state.projection.row_for(leaf);
+        let row_was_visible = self
+            .layout
+            .bounds_for_item(row)
+            .is_some_and(|bounds| bounds.intersects(&self.geometry.borrow().bounds));
         self.sync_color_pickers(window, cx);
         self.refresh_math(window, cx);
         self.clear_image_selection(cx);
@@ -359,14 +369,10 @@ impl DocumentEditor {
         } else if let Some(rows) = composition_rows.or(previous_rows) {
             self.layout.remeasure_items(rows);
         }
-        let (leaf, _) = self.state.display_at(self.state.display_head());
-        let row = self.state.projection.row_for(leaf);
         if self.dragging_selection {
             // Edge dragging owns scrolling until release; revealing the active
             // row here would undo the next autoscroll step.
-        } else if self.geometry.borrow().leaves.contains_key(&self.keys[leaf]) {
-            self.layout.scroll_to_reveal_item(row);
-        } else {
+        } else if !row_was_visible {
             // Unmeasured rows have no reliable pixel height yet. Jump by model
             // index, then use the next prepaint's geometry for precise placement.
             self.layout.scroll_to(ListOffset {
@@ -599,6 +605,13 @@ impl DocumentEditor {
         if cut {
             let result = self.state.replace("");
             self.changed(result, window, cx);
+        }
+    }
+    fn paste_from_clipboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.defer_image_paste()
+            && let Some(item) = cx.read_from_clipboard()
+        {
+            self.paste_item(item, window, cx);
         }
     }
     fn paste_item(&mut self, item: ClipboardItem, window: &mut Window, cx: &mut Context<Self>) {
@@ -1089,6 +1102,7 @@ impl DocumentEditor {
             );
         }
         if leaf.kind == NodeKind::Atom
+            && !self.is_formula(leaf.span.clone())
             && let Some(block) = leaf.id.block
         {
             content = content.child(
@@ -1456,9 +1470,7 @@ impl Render for DocumentEditor {
                                 this.copy(true, window, cx);
                             }))
                             .on_action(cx.listener(|this, _: &kit_input::Paste, window, cx| {
-                                if let Some(item) = cx.read_from_clipboard() {
-                                    this.paste_item(item, window, cx);
-                                }
+                                this.paste_from_clipboard(window, cx);
                             }))
                             .on_action(cx.listener(|this, _: &kit_input::SelectAll, window, cx| {
                                 let result = this.state.select(0, this.text().len());

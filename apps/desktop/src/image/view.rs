@@ -2,7 +2,7 @@ use super::codec;
 use crate::backend_client::BackendClient;
 use anynote_core::image::ImageScope;
 use gpui_kit::{
-    component::{ActiveTheme, FocusableExt, button::Button},
+    component::{ActiveTheme, FocusableExt, button::Button, skeleton::Skeleton},
     prelude::*,
     *,
 };
@@ -29,6 +29,18 @@ pub(crate) fn texture(mut pixels: image::RgbaImage) -> Arc<RenderImage> {
         pixel.0.swap(0, 2);
     }
     Arc::new(RenderImage::new(vec![image::Frame::new(pixels)]))
+}
+
+pub(crate) fn loading_placeholder() -> impl IntoElement {
+    div()
+        .id("image-loading")
+        .test_support()
+        .role(Role::Status)
+        .aria_label(anynote_core::tr!("document_editor.loading_image"))
+        .absolute()
+        .inset_0()
+        .size_full()
+        .child(Skeleton::new().size_full())
 }
 
 impl ImagePreview {
@@ -63,6 +75,13 @@ impl ImagePreview {
 
     pub fn dimensions(&self) -> Option<(u32, u32)> {
         self.metadata.as_ref().map(|m| (m.width, m.height))
+    }
+
+    pub(crate) fn preview_bytes(&self) -> usize {
+        self.texture
+            .as_ref()
+            .and_then(|texture| texture.as_bytes(0))
+            .map_or(640 * 640 * 4, |bytes| bytes.len())
     }
 
     pub fn scope(&self) -> &ImageScope {
@@ -143,15 +162,7 @@ impl Render for ImagePreview {
                 .inset_0()
                 .size_full(),
             )
-            .when(self.loading, |view| {
-                view.child(
-                    div()
-                        .id("image-loading")
-                        .role(Role::Status)
-                        .p_2()
-                        .child(anynote_core::tr!("document_editor.loading_image")),
-                )
-            })
+            .when(self.loading, |view| view.child(loading_placeholder()))
             .when_some(self.error.as_ref(), |view, error| {
                 view.child(
                     div()

@@ -2570,6 +2570,76 @@ mod ui {
     }
 
     #[gpui_kit::test]
+    fn copy_paste_keeps_visible_selection_in_place(cx: &mut TestAppContext) {
+        let source = (0..80)
+            .map(|i| format!("Paragraph {i}: selected content"))
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let (handle, editor) = open(cx, &source);
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            editor.update(cx, |view, cx| {
+                let start = view.text().find("Paragraph 20").unwrap();
+                let result = view.state.select(start, start + "Paragraph".len());
+                view.changed(result, window, cx);
+                view.layout.scroll_to(ListOffset {
+                    item_ix: 17,
+                    offset_in_item: px(10.),
+                });
+            });
+            window.render_frame(cx);
+            let before = editor.read(cx).layout.logical_scroll_top();
+            let text = editor.read(cx).text().to_owned();
+            assert!(editor.read(cx).caret_bounds(window).is_some());
+            window.press(primary("cmd-c"), cx);
+            assert_eq!(editor.read(cx).layout.logical_scroll_top(), before);
+            window.press(primary("cmd-v"), cx);
+            window.render_frame(cx);
+            assert_eq!(editor.read(cx).text(), text);
+            assert_eq!(editor.read(cx).layout.logical_scroll_top(), before);
+            cx.write_to_clipboard(ClipboardItem::new_string("more content ".repeat(1000)));
+            window.press(primary("cmd-v"), cx);
+            window.simulate_next_frame(cx);
+            window.render_frame(cx);
+            let view = editor.read(cx);
+            let caret = view.caret_bounds(window).unwrap();
+            assert!(view.geometry.borrow().bounds.contains(&caret.center()));
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn copy_paste_in_tall_paragraph_preserves_scroll_offset(cx: &mut TestAppContext) {
+        let (handle, editor) = open(cx, &"selected content ".repeat(500));
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            editor.update(cx, |view, cx| {
+                let result = view.state.select(3000, 3008);
+                view.changed(result, window, cx);
+            });
+            window.render_frame(cx);
+            editor.update(cx, |view, _| {
+                let caret = view.caret_bounds(window).unwrap();
+                let top = view.geometry.borrow().bounds.top();
+                view.layout.scroll_to(ListOffset {
+                    item_ix: 0,
+                    offset_in_item: caret.top() - top - px(100.),
+                });
+            });
+            window.render_frame(cx);
+            let before = editor.read(cx).layout.logical_scroll_top();
+            assert!(before.offset_in_item > px(100.));
+            let text = editor.read(cx).text().to_owned();
+            window.press(primary("cmd-c"), cx);
+            window.press(primary("cmd-v"), cx);
+            window.render_frame(cx);
+            assert_eq!(editor.read(cx).text(), text);
+            assert_eq!(editor.read(cx).layout.logical_scroll_top(), before);
+        })
+        .unwrap();
+    }
+
+    #[gpui_kit::test]
     fn clipboard_paste_preserves_rich_metadata(cx: &mut TestAppContext) {
         let (handle, editor) = open(cx, "");
         cx.update_window(handle, |_, window, cx| {

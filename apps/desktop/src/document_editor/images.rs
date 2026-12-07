@@ -14,7 +14,7 @@ use gpui_kit::component::{
 use sha2::{Digest, Sha256};
 use std::{
     cell::Cell,
-    collections::HashSet,
+    collections::{HashSet, VecDeque},
     path::PathBuf,
     sync::{
         Arc,
@@ -28,6 +28,9 @@ pub(super) enum ImageInput {
     Bytes(String, Vec<u8>),
 }
 pub(super) type StagedImages = HashMap<Uuid, (String, Arc<Vec<u8>>)>;
+
+const PREVIEW_CACHE_BYTES: usize = 64 * 1024 * 1024;
+const PREVIEW_CACHE_ENTRIES: usize = 128;
 
 // Keep pointer previews out of the document until release so one gesture is one undo step.
 struct ImageResize {
@@ -44,6 +47,8 @@ pub(super) struct Images {
     pub selected: Option<anynote_editor::model::BlockId>,
     resize: Option<ImageResize>,
     cache: HashMap<Uuid, Entity<ImagePreview>>,
+    recent: VecDeque<Uuid>,
+    dimensions: HashMap<Uuid, (ImageScope, (u32, u32))>,
     observations: HashMap<Uuid, Subscription>,
     queued: HashSet<Uuid>,
     pub previews: HashSet<Uuid>,
@@ -57,6 +62,43 @@ pub(super) struct Images {
     pub staged: StagedImages,
     cancel: Arc<AtomicBool>,
     transfer_cancel: Arc<AtomicBool>,
+}
+impl Images {
+    fn touch(&mut self, resource: Uuid) {
+        self.recent.retain(|id| *id != resource);
+        self.recent.push_back(resource);
+    }
+
+    fn make_preview_room(&mut self, window: &mut Window, cx: &mut App) {
+        let mut bytes = self
+            .cache
+            .values()
+            .map(|image| image.read(cx).preview_bytes())
+            .sum::<usize>();
+        // Reserve a full 640px preview while decoding. Visible images stay pinned.
+        while bytes + 640 * 640 * 4 > PREVIEW_CACHE_BYTES
+            || self.cache.len() >= PREVIEW_CACHE_ENTRIES
+        {
+            let Some(index) = self
+                .recent
+                .iter()
+                .position(|id| !self.previews.contains(id))
+            else {
+                break;
+            };
+            let resource = self.recent.remove(index).unwrap();
+            if let Some(image) = self.cache.remove(&resource) {
+                let preview = image.read(cx);
+                bytes -= preview.preview_bytes();
+                if let Some(dimensions) = preview.dimensions() {
+                    self.dimensions
+                        .insert(resource, (preview.scope().clone(), dimensions));
+                }
+                self.observations.remove(&resource);
+                image.update(cx, |preview, cx| preview.close(window, cx));
+            }
+        }
+    }
 }
 impl DocumentEditor {
     pub(super) fn reset_images(&mut self, window: &mut Window, cx: &mut App) {
@@ -323,6 +365,21 @@ impl DocumentEditor {
             resource,
         })
     }
+    fn image_dimensions(&self, resource: Uuid, cx: &App) -> Option<(u32, u32)> {
+        let scope = self.scope(resource)?;
+        self.images
+            .cache
+            .get(&resource)
+            .filter(|view| view.read(cx).scope() == &scope)
+            .and_then(|view| view.read(cx).dimensions())
+            .or_else(|| {
+                self.images
+                    .dimensions
+                    .get(&resource)
+                    .filter(|(cached_scope, _)| cached_scope == &scope)
+                    .map(|(_, dimensions)| *dimensions)
+            })
+    }
     pub(super) fn render_image_block(
         &mut self,
         ix: usize,
@@ -343,10 +400,7 @@ impl DocumentEditor {
             .map(|drag| drag.width)
             .or(parsed.width);
         let natural_width = self
-            .images
-            .cache
-            .get(&resource)
-            .and_then(|view| view.read(cx).dimensions())
+            .image_dimensions(resource, cx)
             .map_or(320, |(width, _)| width);
         let (image, _) =
             self.render_resource_preview(resource, parsed.alt.clone(), width, window, cx)?;
@@ -891,6 +945,9 @@ impl DocumentEditor {
             .filter(|image| image.read(cx).scope() == &scope)
             .cloned();
         self.images.previews.insert(resource);
+        if cache.is_some() {
+            self.images.touch(resource);
+        }
         if cache.is_none() && saved && self.images.queued.insert(resource) {
             let owner = cx.weak_entity();
             let alt = alt.clone();
@@ -908,18 +965,7 @@ impl DocumentEditor {
                     else {
                         return;
                     };
-                    if this.images.cache.len() >= 8
-                        && let Some(old) = this
-                            .images
-                            .cache
-                            .keys()
-                            .find(|id| !this.images.previews.contains(id))
-                            .copied()
-                        && let Some(image) = this.images.cache.remove(&old)
-                    {
-                        this.images.observations.remove(&old);
-                        image.update(cx, |v, cx| v.close(window, cx));
-                    }
+                    this.images.make_preview_room(window, cx);
                     let image = cx.new(|cx| ImagePreview::new(scope, client, alt, window, cx));
                     let subscription = cx.observe_in(&image, window, |this, _, _, cx| {
                         this.layout.remeasure();
@@ -927,27 +973,25 @@ impl DocumentEditor {
                     });
                     this.images.observations.insert(resource, subscription);
                     this.images.cache.insert(resource, image);
+                    this.images.touch(resource);
                     cx.notify();
                 });
             });
         }
-        let (natural_width, natural_height) = cache
-            .as_ref()
-            .and_then(|view| view.read(cx).dimensions())
-            .unwrap_or((320, 200));
+        let (natural_width, natural_height) =
+            self.image_dimensions(resource, cx).unwrap_or((320, 200));
         // Persisted image width is document geometry, independent of chrome spacing.
         let image = div()
+            .relative()
             .w(px(width.unwrap_or(natural_width) as f32))
             .max_w_full()
             .aspect_ratio(natural_width as f32 / natural_height as f32);
         let image = if let Some(view) = cache {
             image.child(view)
+        } else if saved {
+            image.child(crate::image::loading_placeholder())
         } else {
-            image.child(if saved {
-                anynote_core::tr!("document_editor.loading_image")
-            } else {
-                anynote_core::tr!("document_editor.image_awaiting_save")
-            })
+            image.child(anynote_core::tr!("document_editor.image_awaiting_save"))
         };
         Some((image.into_any_element(), saved))
     }
@@ -966,6 +1010,8 @@ impl DocumentEditor {
             self.images.staged.remove(id);
         }
         self.images.observations.clear();
+        self.images.recent.clear();
+        self.images.dimensions.clear();
         for (_, image) in self.images.cache.drain() {
             image.update(cx, |v, cx| v.close(window, cx));
         }

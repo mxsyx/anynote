@@ -45,6 +45,215 @@ fn assert_image_selection_bounds(w: &Window, label: &str, cx: &App) {
     assert!((handle.center().y - image.bounds().center().y).abs() < px(1.));
 }
 
+fn open_image_document(
+    cx: &mut TestAppContext,
+    count: usize,
+    width: u32,
+    height: u32,
+) -> (AnyWindowHandle, Backend) {
+    cx.background_executor.allow_parking();
+    let backend = Backend::new();
+    let Reply::Document(base) = reply(&backend.client, Command::CreateDocument) else {
+        panic!()
+    };
+    let mut encoded = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(width, height)
+        .write_to(&mut encoded, image::ImageFormat::Png)
+        .unwrap();
+    let resources = (0..count).map(|_| Uuid::new_v4()).collect::<Vec<_>>();
+    let mut snapshot = base;
+    let mut blocks = Vec::new();
+    for batch in resources.chunks(32) {
+        for resource in batch {
+            reply(
+                &backend.client,
+                Command::Image(ImageCommand::Upload {
+                    document: snapshot.id().clone(),
+                    resource: *resource,
+                    name: "scroll.png".into(),
+                    offset: 0,
+                    bytes: encoded.get_ref().clone(),
+                    complete: true,
+                }),
+            );
+            blocks.push(
+                anynote_editor::image::markdown(
+                    &resource.to_string(),
+                    &format!("Image {}", blocks.len()),
+                )
+                .unwrap(),
+            );
+        }
+        let Reply::DocumentSaved(saved) = reply(
+            &backend.client,
+            Command::SaveDocument(
+                SaveDocument::new(
+                    Uuid::new_v4(),
+                    1,
+                    DocumentSnapshot::new(
+                        snapshot.id().clone(),
+                        snapshot.revision(),
+                        snapshot.head(),
+                        snapshot.content().with_body(blocks.join("\n\n")),
+                    ),
+                )
+                .with_resources(batch.to_vec()),
+            ),
+        ) else {
+            panic!()
+        };
+        snapshot = saved.snapshot().clone();
+        reply(
+            &backend.client,
+            Command::Image(ImageCommand::Release {
+                document: snapshot.id().clone(),
+                resources: batch.to_vec(),
+            }),
+        );
+    }
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        document_editor::install_actions(cx);
+        BackendSession::install(backend.client.clone(), cx);
+    });
+    let (window, _) = cx.update(|cx| {
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(1000.), px(600.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            |w, cx| cx.new(|cx| DocumentEditor::from_snapshot(snapshot, w, cx)),
+        )
+        .unwrap()
+    });
+    (window, backend)
+}
+
+#[gpui_kit::test]
+fn scrolling_back_reuses_loaded_image_previews(cx: &mut TestAppContext) {
+    let (window, _backend) = open_image_document(cx, 12, 320, 200);
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..16 {
+        spin(cx, window, |w, cx| {
+            w.simulate_next_frame(cx);
+            !w.find_all("image-canvas").is_empty() && w.find_all("image-loading").is_empty()
+        });
+        cx.update_window(window, |_, w, cx| {
+            for image in w.find_all("image-canvas") {
+                seen.insert(image.label().unwrap().to_owned());
+            }
+            w.scroll(
+                "document-content",
+                ScrollDelta::Pixels(point(px(0.), px(-200.))),
+                cx,
+            );
+        })
+        .unwrap();
+    }
+    assert_eq!(
+        seen.len(),
+        12,
+        "the fixture must scroll past the old eight-image limit"
+    );
+    for _ in 0..16 {
+        cx.update_window(window, |_, w, cx| {
+            w.scroll(
+                "document-content",
+                ScrollDelta::Pixels(point(px(0.), px(200.))),
+                cx,
+            );
+            let canvases = w.find_all("image-canvas");
+            for image in w
+                .find_all_by_role(Role::Image)
+                .into_iter()
+                .filter(|image| image.selected().is_some())
+            {
+                assert!(
+                    canvases
+                        .iter()
+                        .any(|canvas| canvas.label() == image.label()),
+                    "returning to {:?} must render it in the same frame",
+                    image.label()
+                );
+            }
+            assert!(w.find_all("image-loading").is_empty());
+        })
+        .unwrap();
+    }
+    cx.update_window(window, |_, w, _| {
+        assert!(
+            w.find_all("image-canvas")
+                .iter()
+                .any(|image| image.label() == Some("Image 0")),
+            "returning to a loaded image must render it in the same frame"
+        );
+        assert!(w.find_all("image-loading").is_empty());
+        w.remove_window();
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn evicted_image_keeps_its_dimensions_with_a_skeleton(cx: &mut TestAppContext) {
+    let (window, _backend) = open_image_document(cx, 60, 640, 480);
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..160 {
+        spin(cx, window, |w, cx| {
+            w.simulate_next_frame(cx);
+            !w.find_all("image-canvas").is_empty() && w.find_all("image-loading").is_empty()
+        });
+        cx.update_window(window, |_, w, cx| {
+            for image in w.find_all("image-canvas") {
+                seen.insert(image.label().unwrap().to_owned());
+            }
+            w.scroll(
+                "document-content",
+                ScrollDelta::Pixels(point(px(0.), px(-200.))),
+                cx,
+            );
+        })
+        .unwrap();
+    }
+    assert_eq!(seen.len(), 60);
+    cx.update_window(window, |_, w, cx| {
+        w.scroll(
+            "document-content",
+            ScrollDelta::Pixels(point(px(0.), px(100000.))),
+            cx,
+        );
+        let image = w
+            .find_all_by_label("Image 0")
+            .into_iter()
+            .find(|image| image.selected().is_some())
+            .unwrap();
+        assert_eq!(image.bounds().size, size(px(640.), px(480.)));
+        assert!(
+            w.find_all("image-loading")
+                .iter()
+                .any(|loading| loading.bounds() == image.bounds())
+        );
+    })
+    .unwrap();
+    spin(cx, window, |w, cx| {
+        w.simulate_next_frame(cx);
+        w.find_all("image-loading").is_empty()
+    });
+    cx.update_window(window, |_, w, _| {
+        let image = w
+            .find_all_by_label("Image 0")
+            .into_iter()
+            .find(|image| image.selected().is_some())
+            .unwrap();
+        assert_eq!(image.bounds().size, size(px(640.), px(480.)));
+        w.remove_window();
+    })
+    .unwrap();
+}
+
 #[gpui_kit::test]
 fn adjacent_images_keep_selection_outline_on_clicked_image(cx: &mut TestAppContext) {
     cx.background_executor.allow_parking();
@@ -512,10 +721,10 @@ fn image_context_menu_clipboard_download_and_resize_use_production_controls(
     spin(cx, window, |_, _| export.exists());
     assert_eq!(std::fs::read(&export).unwrap(), original);
     cx.update_window(window, |_, w, cx| {
-        cx.write_to_clipboard(ClipboardItem::new_string("old text".into()));
+        cx.write_to_clipboard(ClipboardItem { entries: vec![] });
         w.click("image-canvas", cx);
-        w.press("ctrl-c", cx);
-        w.press("ctrl-v", cx);
+        w.press("secondary-c", cx);
+        w.press("secondary-v", cx);
     })
     .unwrap();
     spin(cx, window, |_, cx| {

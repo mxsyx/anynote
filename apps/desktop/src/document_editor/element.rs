@@ -183,6 +183,24 @@ impl DocumentEditor {
         };
         self.reveal_selection = false;
         let (ix, _) = self.state.display_at(self.state.display_head());
+        // A paragraph can be taller than the viewport. Reveal the caret using
+        // fresh geometry instead of resetting the list to the paragraph's start.
+        let viewport = self.geometry.borrow().bounds;
+        let visible_caret = self.leaf_viewport(ix, caret);
+        let distance = if visible_caret.top() < viewport.top() {
+            visible_caret.top() - viewport.top()
+        } else if visible_caret.bottom() > viewport.bottom() {
+            visible_caret.bottom() - viewport.bottom()
+        } else {
+            Pixels::ZERO
+        };
+        if distance != Pixels::ZERO {
+            self.layout.scroll_by(distance);
+            let owner = cx.weak_entity();
+            window.on_next_frame(move |_, cx| {
+                let _ = owner.update(cx, |_, cx| cx.notify());
+            });
+        }
         let row = &self.state.projection.rows[self.state.projection.row_for(ix)];
         let scroll = self
             .code_scroll
@@ -648,11 +666,7 @@ impl DocumentEditor {
                 }
                 "c" => self.copy(false, window, cx),
                 "x" => self.copy(true, window, cx),
-                "v" => {
-                    if let Some(item) = cx.read_from_clipboard() {
-                        self.paste_item(item, window, cx);
-                    }
-                }
+                "v" => self.paste_from_clipboard(window, cx),
                 _ => return,
             }
             cx.stop_propagation();

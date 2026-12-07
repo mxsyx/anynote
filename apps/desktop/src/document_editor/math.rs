@@ -304,6 +304,13 @@ pub(super) fn extensions() -> Arc<MarkdownExtensions> {
 }
 
 impl DocumentEditor {
+    pub(super) fn is_formula(&self, source: Range<usize>) -> bool {
+        self.math
+            .formulas
+            .iter()
+            .any(|formula| formula.source() == source)
+    }
+
     pub(super) fn math_at_selection(&self) -> Option<Range<usize>> {
         let range = self.state.range();
         let start = self.state.projection.source_at(range.start);

@@ -3,4 +3,4 @@ pub mod service;
 mod view;
 pub use view::ImagePreview;
 
-pub(crate) use view::texture;
+pub(crate) use view::{loading_placeholder, texture};
