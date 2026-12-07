@@ -43,6 +43,6 @@ if (options.help) {
   console.log(
     options.target === "acceptance"
       ? "验收 Worker 已部署；真实云验收需单独运行。"
-      : "请在 Anynote「备份与恢复 → 云端备份」填写服务地址和访问令牌，并验证一次备份与恢复。",
+      : "请在 Anynote「同步与备份 → 云端备份」填写服务地址和访问令牌，并验证一次备份与恢复。",
   );
 }

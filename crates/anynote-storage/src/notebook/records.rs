@@ -201,6 +201,11 @@ impl WritableNotebook {
         }
         tx.execute_batch("PRAGMA defer_foreign_keys=ON")?;
         for r in remote {
+            if r.row.is_none() && matches!(r.table.as_str(), "nodes" | "annotations") {
+                let keys: Vec<String> = serde_json::from_str(&r.key)?;
+                require(keys.len() == 1, "同步记录主键无效")?;
+                tx.execute("DELETE FROM changes WHERE entity_id=?", [&keys[0]])?;
+            }
             apply(&tx, &r.table, &r.key, r.row.as_ref())?;
             tx.execute("INSERT INTO _cloud_sync_base VALUES(?,?,?,?,?) ON CONFLICT(connection,table_name,record_key) DO UPDATE SET version=excluded.version,row_json=excluded.row_json", params![connection,r.table,r.key,r.version,r.row.as_ref().map(serde_json::to_string).transpose()?])?;
         }

@@ -58,6 +58,10 @@ pub enum WorkspaceCommand {
         id: DocumentId,
         restore: bool,
     },
+    PurgeTrash {
+        book: Uuid,
+        node: Option<Uuid>,
+    },
     Search(Search),
     CancelSearch {
         token: Uuid,

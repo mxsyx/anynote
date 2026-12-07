@@ -1,7 +1,6 @@
 use super::*;
 use gpui_kit::{
-    InteractiveElement,
-    component::{ActiveTheme, Disableable, scroll::ScrollableElement},
+    component::{ActiveTheme, Disableable},
     div,
 };
 
@@ -11,6 +10,12 @@ pub(super) struct CaptureDevices {
 }
 
 impl ManagementView {
+    pub(crate) fn capture_devices(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut view = Self::new(window, cx);
+        view.page = Page::Devices;
+        view
+    }
+
     pub(super) fn refresh_devices(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy() || self.cloud_form.dirty(cx) {
             return;
@@ -62,7 +67,7 @@ impl ManagementView {
                     )
                     .on_click(cx.listener(|this, _, window, cx| this.refresh_devices(window, cx))),
             );
-        let mut body = div().p_6().flex().flex_col().gap_4().child(controls);
+        let mut body = div().flex().flex_col().gap_4().child(controls);
         if self.current_target().is_none() || self.cloud_form.dirty(cx) {
             body = body.child(
                 div()
@@ -80,12 +85,7 @@ impl ManagementView {
             );
         }
         body = body.child(self.report_view(cx));
-        div()
-            .id("management-devices-scroll")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scrollbar()
-            .child(body)
+        body
     }
 }
 

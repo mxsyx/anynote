@@ -16,11 +16,12 @@ pub(super) enum Page {
     General,
     Appearance,
     Shortcuts,
+    Devices,
     About,
 }
 
 impl Page {
-    const ALL: [(Self, &'static str, &'static str, IconName); 4] = [
+    const ALL: [(Self, &'static str, &'static str, IconName); 5] = [
         (
             Self::General,
             "general",
@@ -38,6 +39,12 @@ impl Page {
             "shortcuts",
             "workspace.shortcuts",
             IconName::Keyboard,
+        ),
+        (
+            Self::Devices,
+            "devices",
+            "management.capture_devices",
+            IconName::Monitor,
         ),
         (Self::About, "about", "workspace.about", IconName::Info),
     ];
@@ -69,6 +76,7 @@ struct SettingsView {
     shortcut_error: Option<String>,
     subscriptions: Vec<Subscription>,
     fonts: Vec<String>,
+    devices: Option<Entity<crate::management::ManagementView>>,
 }
 
 impl Workspace {
@@ -97,6 +105,8 @@ impl Workspace {
         let view = cx.new(|cx| SettingsView::new(owner.clone(), page, &prefs, window, cx));
         window.open_dialog(cx, move |dialog, window, _| {
             let owner = owner.clone();
+            let cancel = view.clone();
+            let submit = view.clone();
             dialog
                 .centered()
                 .width(window.rem_size() * 55.)
@@ -105,6 +115,26 @@ impl Workspace {
                 .close_button(false)
                 .overlay_closable(false)
                 .entrance(DialogEntrance::None)
+                .on_cancel(move |_, window, cx| {
+                    cancel.update(cx, |this, cx| {
+                        !this.devices.as_ref().is_some_and(|devices| {
+                            this.page == Page::Devices
+                                && devices.update(cx, |view, cx| view.back(window, cx))
+                        })
+                    })
+                })
+                .on_ok(move |_, window, cx| {
+                    submit.update(cx, |this, cx| {
+                        if this.page == Page::Devices {
+                            if let Some(devices) = &this.devices {
+                                devices.update(cx, |view, cx| view.submit_surface(window, cx));
+                            }
+                            false
+                        } else {
+                            true
+                        }
+                    })
+                })
                 .on_close(move |_, _, cx| {
                     let _ = owner.update(cx, |this, cx| {
                         this.settings_open = false;
@@ -187,6 +217,9 @@ impl SettingsView {
             shortcut_error: None,
             subscriptions: vec![],
             fonts,
+            devices: (page == Page::Devices).then(|| {
+                cx.new(|cx| crate::management::ManagementView::capture_devices(window, cx))
+            }),
         };
         for (state, choice) in [
             (this.zoom.clone(), Choice::Zoom),
@@ -598,6 +631,7 @@ impl SettingsView {
 
     fn panel(&self, prefs: &Preferences, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         match self.page {
+            Page::Devices => div().children(self.devices.clone()).into_any_element(),
             Page::Appearance => self.appearance(prefs, window, cx),
             Page::General => div()
                 .flex()
@@ -812,7 +846,9 @@ impl Render for SettingsView {
                     .w_full()
                     .justify_start()
                     .track_focus(&self.nav_focus[index])
-                    .icon(icon)
+                    .icon(Icon::new(icon).when(page == Page::Devices, |icon| {
+                        icon.transform(Transformation::scale(size(0.85, 0.85)))
+                    }))
                     .accessibility_label(label)
                     .when(!compact, |button| {
                         button.child(div().flex_1().min_w_0().text_left().child(label))
@@ -823,6 +859,11 @@ impl Render for SettingsView {
                         this.commit_body_font_size(window, cx);
                         this.nav_focus[index].focus(window, cx);
                         this.page = page;
+                        if page == Page::Devices && this.devices.is_none() {
+                            this.devices = Some(cx.new(|cx| {
+                                crate::management::ManagementView::capture_devices(window, cx)
+                            }));
+                        }
                         this.recording = None;
                         this.shortcut_error = None;
                         cx.notify();

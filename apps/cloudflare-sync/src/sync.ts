@@ -344,6 +344,11 @@ async function commit(env: WorkerEnv, book: string, id: string) {
           " ON CONFLICT(notebook_id,table_name,record_key) DO UPDATE SET version=excluded.version,row_json=excluded.row_json",
       ).bind(book, id),
       ...closureGuards(env, book, guard + ".closure"),
+      // Keep sequence/version tombstones for offline devices, but remove the
+      // deleted content from every older change-feed entry in the same commit.
+      env.DB.prepare(
+        "UPDATE sync_changes SET row_json=NULL WHERE notebook_id=? AND row_json IS NOT NULL AND EXISTS(SELECT 1 FROM sync_mutations m WHERE m.notebook_id=sync_changes.notebook_id AND m.run_id=? AND m.table_name=sync_changes.table_name AND m.record_key=sync_changes.record_key AND m.row_json IS NULL)",
+      ).bind(book, id),
       env.DB.prepare(
         "UPDATE sync_runs SET status='committed' WHERE notebook_id=? AND id=?",
       ).bind(book, id),
@@ -773,7 +778,10 @@ export async function syncRoutes(
       return reply(result);
     }
     if (asset && request.method === "HEAD") {
-      const object = await env.BUCKET.head(`objects/${book}/${asset[1]}`);
+      const readable = await readableAsset(env, book, asset[1]);
+      const object =
+        readable?.verified &&
+        (await env.BUCKET.head(`objects/${book}/${asset[1]}`));
       return new Response(null, {
         status: object ? 200 : 404,
         headers: object ? { "Content-Length": String(object.size) } : {},
@@ -820,4 +828,16 @@ export async function syncRoutes(
   } catch (e: any) {
     return reply({ error: e.message || "SYNC_FAILED" }, e.status || 400);
   }
+}
+
+export async function readableAsset(
+  env: WorkerEnv,
+  book: string,
+  hash: string,
+) {
+  return env.DB.prepare(
+    "SELECT c.verified,c.size FROM asset_catalog c WHERE c.notebook_id=? AND c.hash=? AND EXISTS(SELECT 1 FROM sync_records r WHERE r.notebook_id=c.notebook_id AND r.table_name='assets' AND r.record_key=json_array(c.hash) AND r.row_json IS NOT NULL)",
+  )
+    .bind(book, hash)
+    .first();
 }

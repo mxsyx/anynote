@@ -155,6 +155,12 @@ pub fn execute(
             }
             WorkspaceReply::Done
         }
+        C::PurgeTrash { book, node } => {
+            catalog
+                .notebook(&book.to_string())?
+                .purge_trash(node.map(|id| id.to_string()).as_deref())?;
+            WorkspaceReply::Done
+        }
         _ => {
             return Err(ReadError::invalid_input(anynote_core::tr!(
                 "workspace.this_command_requires_a_workspace_session"

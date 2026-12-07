@@ -658,7 +658,7 @@
   "workspace.backend_disconnected_reconnect_to_continue": "后端连接已中断，请重新连接",
   "workspace.backend_disconnected_settings_have_not_been_saved": "后端尚未连接，设置尚未保存",
   "workspace.backend_unavailable": "后端不可用",
-  "workspace.backup_and_restore": "备份与恢复",
+  "workspace.backup_and_restore": "同步与备份",
   "workspace.body_font": "正文字体",
   "workspace.body_font_size": "正文字号",
   "workspace.body_paragraph": "正文段落",
@@ -869,5 +869,13 @@
   "document_editor.image_group.apply": "应用",
   "document_editor.image_group.invalid": "无法编组，请重新选择图片",
   "document_editor.image_group.capacity": "行列数须为 1–32，且格子数量不能少于图片数量",
-  "document_editor.image_group.split": "拆分"
+  "document_editor.image_group.split": "拆分",
+  "workspace.trash.empty_title": "清空回收站？",
+  "workspace.trash.delete_title": "永久删除“{}”？",
+  "workspace.trash.purge_consequence": "所选条目及其正文、历史版本和批注将永久删除。同步后，云端和其他设备也会删除，无法从回收站恢复。已有备份不受影响。",
+  "workspace.trash.delete": "永久删除",
+  "workspace.trash.delete_action": "永久删除",
+  "workspace.trash.empty_action": "清空回收站",
+  "workspace.trash.purge_error": "无法永久删除：{}",
+  "management.sync.purge_unsupported": "云端版本不支持永久删除，请更新云端服务后重新同步"
 }

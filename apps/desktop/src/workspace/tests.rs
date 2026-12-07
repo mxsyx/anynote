@@ -199,6 +199,8 @@ fn app_settings_updates_preferences_switches_sections_and_restores_focus(cx: &mu
             bounds.right() <= w.viewport_size().width
                 && bounds.bottom() <= w.viewport_size().height
         );
+        w.click("settings-nav-appearance", cx);
+        w.render_frame(cx);
         w.click("settings-theme-dark", cx);
         w.render_frame(cx);
         assert_eq!(view.read(cx).preferences.theme, "dark");
@@ -250,10 +252,18 @@ fn app_settings_updates_preferences_switches_sections_and_restores_focus(cx: &mu
         w.render_frame(cx);
         assert!(view.read(cx).preferences.reduce_motion);
         assert!(cx.reduce_motion());
-        for page in ["general", "shortcuts", "about", "appearance"] {
+        for page in ["general", "shortcuts", "devices", "about", "appearance"] {
             w.click(format!("settings-nav-{page}"), cx);
             w.render_frame(cx);
             assert!(w.try_find("settings-done").is_some());
+            if page == "devices" {
+                assert!(w.try_find("management-pair-device").is_some());
+                assert!(w.try_find("management-tabs").is_none());
+                assert!(
+                    w.find("settings-nav-devices").bounds().top()
+                        > w.find("settings-nav-shortcuts").bounds().top()
+                );
+            }
         }
     })
     .unwrap();
@@ -395,6 +405,8 @@ fn app_settings_fits_a_narrow_window_at_double_zoom(cx: &mut TestAppContext) {
         assert!(
             done.bottom() <= w.viewport_size().height && done.right() <= w.viewport_size().width
         );
+        w.click("settings-nav-appearance", cx);
+        w.render_frame(cx);
         for id in ["settings-zoom", "settings-ui-font", "settings-body-font"] {
             let control = w.find(id).bounds();
             assert!(

@@ -25,6 +25,90 @@ fn fixture() -> (tempfile::TempDir, WriteQueue, String) {
 }
 
 #[test]
+fn empty_trash_clears_every_page_and_keeps_live_notes() {
+    let (_dir, queue, id) = fixture();
+    with(&queue, &id, |book| {
+        let live = book.create_node(&CreateNode::note("Keep", "Live body"), &[])?;
+        for _ in 0..205 {
+            let note = book.create_node(&CreateNode::note("Trash", "Deleted body"), &[])?;
+            book.trash_node(&note.node.id)?;
+        }
+        assert!(book.read().node_page(true, 0)?.len() > 200);
+        assert_eq!(book.purge_trash(None)?, 205);
+        assert!(book.read().node_page(true, 0)?.is_empty());
+        assert_eq!(book.read().note(&live.node.id)?.body, "Live body");
+        book.read().integrity_check()?;
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn purge_trash_removes_subtrees_and_owned_data_but_keeps_shared_assets() {
+    let (dir, queue, id) = fixture();
+    let removed = with(&queue, &id, |book| {
+        let shared = resource(&uuid(), b"shared", "text/plain");
+        let exclusive = resource(&uuid(), b"exclusive", "text/plain");
+        let shared_id = shared.id.clone();
+        let exclusive_id = exclusive.id.clone();
+        let mut folder = CreateNode::note("Deleted folder", "");
+        folder.kind = NodeKind::Folder;
+        folder.note_type = None;
+        let folder = book.create_node(&folder, &[])?;
+        let mut request = CreateNode::note(
+            "Deleted child",
+            format!("anynote-resource:{shared_id} anynote-resource:{exclusive_id}"),
+        );
+        request.parent_id = Some(folder.node.id.clone());
+        let note = book.create_node(&request, &[shared, exclusive])?;
+        let kept = book.create_node(
+            &CreateNode::note("Keep", format!("anynote-resource:{shared_id}")),
+            &[],
+        )?;
+        assert!(book.purge_trash(Some(&kept.node.id)).is_err());
+        book.trash_node(&folder.node.id)?;
+        let before = book.sync_snapshot("test.connection")?;
+        assert_eq!(book.purge_trash(Some(&folder.node.id))?, 2);
+        assert!(book.read().note(&note.node.id).is_err());
+        assert!(book.restore_node(&note.node.id).is_err());
+        assert!(book.read().resource(&exclusive_id, None).is_err());
+        assert!(book.read().resource(&shared_id, None).is_ok());
+        let after = book.sync_snapshot("test.connection")?;
+        for record in &after.records {
+            assert!(!(record.table == "note_revisions" && record.row["note_id"] == note.node.id));
+            assert!(
+                !(record.table == "revision_resources"
+                    && record.row["resource_id"] == exclusive_id)
+            );
+        }
+        assert!(after.records.len() < before.records.len());
+        book.read().integrity_check()?;
+        assert_eq!(book.purge_trash(None)?, 0);
+        book.trash_node(&kept.node.id)?;
+        assert_eq!(book.purge_trash(None)?, 1);
+        book.read().integrity_check()?;
+        Ok(note.node.id)
+    })
+    .unwrap();
+    drop(queue);
+    let db = Connection::open(dir.path().join(&id).join("notebook.sqlite")).unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM changes WHERE entity_id=?",
+            [&removed],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM fts_notes", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+}
+
+#[test]
 fn retired_preferences_do_not_block_reading_or_updating_remaining_settings() {
     let (dir, queue, id) = fixture();
     drop(queue);

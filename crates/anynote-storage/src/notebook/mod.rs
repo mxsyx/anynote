@@ -19,6 +19,7 @@ mod search;
 mod snapshot;
 pub use snapshot::*;
 pub mod transfer;
+mod trash;
 mod write;
 mod write_assets;
 mod write_import;

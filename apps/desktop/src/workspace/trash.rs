@@ -118,19 +118,10 @@ impl TrashDialog {
         cx.notify();
     }
 
-    fn restore(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn restore(&mut self, id: DocumentId, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
             return;
         }
-        let Some(entry) = self
-            .list
-            .read(cx)
-            .selected_index()
-            .and_then(|ix| self.entries.get(ix.row))
-        else {
-            return;
-        };
-        let id = entry.id.clone();
         let client = self.client.clone();
         let owner = self.owner.clone();
         self.busy = true;
@@ -149,6 +140,80 @@ impl TrashDialog {
                     Err(error) => {
                         this.error =
                             anynote_core::tr!("workspace.could_not_restore", error_text(&error))
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn confirm_purge(&mut self, node: Option<Uuid>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || self.entries.is_empty() {
+            return;
+        }
+        let title = if let Some(node) = node {
+            let Some(entry) = self.entries.iter().find(|entry| entry.id.note() == node) else {
+                return;
+            };
+            anynote_core::tr!("workspace.trash.delete_title", entry.title)
+        } else {
+            anynote_core::tr!("workspace.trash.empty_title").to_owned()
+        };
+        let owner = cx.weak_entity();
+        let focus = self.list.read(cx).focus_handle(cx);
+        window.open_alert_dialog(cx, move |dialog, _, _| {
+            let owner = owner.clone();
+            let focus = focus.clone();
+            dialog
+                .title(title.clone())
+                .description(anynote_core::tr!("workspace.trash.purge_consequence"))
+                .confirm()
+                .centered()
+                .on_close(move |_, window, cx| focus.focus(window, cx))
+                .footer(
+                    DialogFooter::new()
+                        .child(
+                            DialogClose::new()
+                                .trigger(|button| button.label(anynote_core::tr!("shell.cancel"))),
+                        )
+                        .child(
+                            DialogAction::new().child(
+                                Button::new("trash-purge-submit")
+                                    .danger()
+                                    .label(anynote_core::tr!("workspace.trash.delete")),
+                            ),
+                        ),
+                )
+                .on_ok(move |_, window, cx| {
+                    let _ = owner.update(cx, |this, cx| this.purge(node, window, cx));
+                    true
+                })
+        });
+    }
+
+    fn purge(&mut self, node: Option<Uuid>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.error.clear();
+        let client = self.client.clone();
+        let book = self.book;
+        let owner = self.owner.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = call(&client, WorkspaceCommand::PurgeTrash { book, node }).await;
+            if result.is_ok() {
+                let _ = owner.update_in(cx, |owner, window, cx| owner.refresh(window, cx));
+            }
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.busy = false;
+                match result {
+                    Ok(_) => this.load(0, window, cx),
+                    Err(error) => {
+                        this.error =
+                            anynote_core::tr!("workspace.trash.purge_error", error_text(&error))
                     }
                 }
                 cx.notify();
@@ -191,6 +256,7 @@ impl Render for TrashDialog {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap_2()
                     .when_some(self.next, |view, offset| {
@@ -207,11 +273,14 @@ impl Render for TrashDialog {
                     })
                     .child(div().flex_1())
                     .child(
-                        Button::new("trash-restore")
+                        Button::new("trash-empty")
                             .small()
-                            .label(anynote_core::tr!("workspace.restore"))
-                            .disabled(self.busy || self.list.read(cx).selected_index().is_none())
-                            .on_click(cx.listener(|this, _, window, cx| this.restore(window, cx))),
+                            .danger()
+                            .label(anynote_core::tr!("workspace.trash.empty_action"))
+                            .disabled(self.busy || self.entries.is_empty())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.confirm_purge(None, window, cx)
+                            })),
                     ),
             )
     }
@@ -240,6 +309,10 @@ impl ListDelegate for TrashList {
         let owner = self.owner.upgrade()?;
         let owner = owner.read(cx);
         let entry = owner.entries.get(ix.row)?;
+        let id = entry.id.clone();
+        let node = id.note();
+        let restore_owner = self.owner.clone();
+        let delete_owner = self.owner.clone();
         Some(
             ListItem::new(SharedString::from(format!("trash-{}", entry.id.note())))
                 .accessibility_label(entry.title.clone())
@@ -267,6 +340,46 @@ impl ListDelegate for TrashList {
                                 .min_w_0()
                                 .truncate()
                                 .child(entry.title.clone()),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .flex_shrink_0()
+                                .gap_1()
+                                .child(
+                                    Button::new(SharedString::from(format!("trash-delete-{node}")))
+                                        .small()
+                                        .ghost()
+                                        .icon(IconName::Trash)
+                                        .accessibility_label(anynote_core::tr!(
+                                            "workspace.trash.delete_action"
+                                        ))
+                                        .tooltip(anynote_core::tr!("workspace.trash.delete_action"))
+                                        .disabled(owner.busy)
+                                        .on_click(move |_, window, cx| {
+                                            let _ = delete_owner.update(cx, |this, cx| {
+                                                this.confirm_purge(Some(node), window, cx)
+                                            });
+                                        }),
+                                )
+                                .child(
+                                    Button::new(SharedString::from(format!(
+                                        "trash-restore-{node}"
+                                    )))
+                                    .small()
+                                    .ghost()
+                                    .icon(IconName::Undo2)
+                                    .accessibility_label(anynote_core::tr!("workspace.restore"))
+                                    .tooltip(anynote_core::tr!("workspace.restore"))
+                                    .disabled(owner.busy)
+                                    .on_click(
+                                        move |_, window, cx| {
+                                            let _ = restore_owner.update(cx, |this, cx| {
+                                                this.restore(id.clone(), window, cx)
+                                            });
+                                        },
+                                    ),
+                                ),
                         ),
                 ),
         )

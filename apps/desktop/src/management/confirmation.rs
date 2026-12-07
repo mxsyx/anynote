@@ -66,7 +66,7 @@ impl Confirmation {
     }
 }
 impl ManagementView {
-    pub(super) fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn back(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let had_surface = self.confirmation.take().is_some();
         if had_surface {
             if let Some(focus) = self.return_focus.take() {
@@ -76,7 +76,7 @@ impl ManagementView {
         }
         had_surface
     }
-    pub(super) fn submit_surface(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn submit_surface(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(confirm) = &self.confirmation else {
             return;
         };

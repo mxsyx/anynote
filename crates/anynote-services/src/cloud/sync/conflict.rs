@@ -70,7 +70,7 @@ pub(super) fn conflicting_keys(
     local: &LocalRecords,
     remote: &RecordMap,
 ) -> BTreeSet<RecordKey> {
-    local
+    let mut conflicts: BTreeSet<_> = local
         .keys()
         .chain(remote.keys())
         .filter(|key| {
@@ -80,6 +80,138 @@ pub(super) fn conflicting_keys(
             here != before && there != before && here != there
         })
         .cloned()
+        .collect();
+    expand_deletion_conflicts(base, local, remote, &mut conflicts);
+    conflicts
+}
+
+// A delete and an edit must be resolved as one subtree, including new revisions
+// created offline. Resolving only the overlapping rows leaves dangling heads or
+// resurrects content which the user chose to delete.
+fn expand_deletion_conflicts(
+    base: &RecordMap,
+    local: &LocalRecords,
+    remote: &RecordMap,
+    conflicts: &mut BTreeSet<RecordKey>,
+) {
+    let deleted: BTreeSet<_> = base
+        .iter()
+        .filter(|(k, r)| {
+            k.0 == "nodes"
+                && r.row.is_some()
+                && (!local.contains_key(*k) || remote.get(*k).is_some_and(|r| r.row.is_none()))
+        })
+        .map(|(k, _)| k.clone())
+        .chain(
+            remote
+                .iter()
+                .filter(|(k, r)| k.0 == "nodes" && r.row.is_none() && local.contains_key(*k))
+                .map(|(k, _)| k.clone()),
+        )
+        .collect();
+    if deleted.is_empty() {
+        return;
+    }
+    let rows: Vec<_> = base
+        .iter()
+        .filter_map(|(k, r)| r.row.as_ref().map(|v| (k, v)))
+        .chain(local.iter())
+        .chain(
+            remote
+                .iter()
+                .filter_map(|(k, r)| r.row.as_ref().map(|v| (k, v))),
+        )
+        .map(|(key, row)| (key, dependencies(key, row)))
+        .collect();
+    let mut adjacent: BTreeMap<RecordKey, BTreeSet<RecordKey>> = BTreeMap::new();
+    for (key, dependencies) in rows {
+        for dependency in dependencies {
+            adjacent
+                .entry(dependency.clone())
+                .or_default()
+                .insert(key.clone());
+            if !local.contains_key(&dependency)
+                || remote.get(&dependency).is_none_or(|r| r.row.is_none())
+            {
+                adjacent.entry(key.clone()).or_default().insert(dependency);
+            }
+        }
+    }
+    let mut processed = BTreeSet::new();
+    for root in deleted {
+        if processed.contains(&root) {
+            continue;
+        }
+        let mut group = BTreeSet::new();
+        let mut pending = vec![root.clone()];
+        while let Some(key) = pending.pop() {
+            if group.insert(key.clone())
+                && let Some(neighbors) = adjacent.get(&key)
+            {
+                pending.extend(neighbors.iter().filter(|k| !group.contains(*k)).cloned());
+            }
+        }
+        processed.extend(group.iter().cloned());
+        let local_changed = group
+            .iter()
+            .any(|k| local.get(k) != base.get(k).and_then(|r| r.row.as_ref()));
+        let remote_changed = group.iter().any(|k| {
+            remote.get(k).and_then(|r| r.row.as_ref()) != base.get(k).and_then(|r| r.row.as_ref())
+        });
+        let differs = group
+            .iter()
+            .any(|k| local.get(k) != remote.get(k).and_then(|r| r.row.as_ref()));
+        let unknown_delete = remote.get(&root).is_some_and(|r| r.row.is_none())
+            && !base.contains_key(&root)
+            && local.contains_key(&root);
+        if differs && ((local_changed && remote_changed) || unknown_delete) {
+            conflicts.extend(group);
+        }
+    }
+}
+
+fn dependencies(key: &RecordKey, row: &Value) -> Vec<RecordKey> {
+    let fields: &[(&str, &str)] = match key.0.as_str() {
+        "nodes" => &[("parent_id", "nodes")],
+        "notes" => &[
+            ("node_id", "nodes"),
+            ("head_revision_id", "note_revisions"),
+            ("primary_resource_id", "resources"),
+        ],
+        "note_revisions" => &[("note_id", "nodes")],
+        "revision_resources" => &[
+            ("revision_id", "note_revisions"),
+            ("resource_id", "resources"),
+            ("asset_hash", "assets"),
+        ],
+        "resources" => &[("asset_hash", "assets")],
+        "annotations" => &[("note_id", "nodes"), ("target_asset_hash", "assets")],
+        "note_text" => &[("note_id", "nodes"), ("asset_hash", "assets")],
+        "import_reports" => &[("note_id", "nodes")],
+        "note_links" => &[("source_note_id", "nodes")],
+        "extension_data" if row["extension_id"] == "anynote.core.revision-meta" => {
+            &[("key", "note_revisions")]
+        }
+        "extension_data" if row["extension_id"] == "anynote.ai.proposals" => {
+            return row["value_json"]
+                .as_str()
+                .and_then(|s| serde_json::from_str::<Value>(s).ok())
+                .and_then(|v| {
+                    v["noteId"]
+                        .as_str()
+                        .map(|id| vec![("nodes".into(), json!([id]).to_string())])
+                })
+                .unwrap_or_default();
+        }
+        _ => &[],
+    };
+    fields
+        .iter()
+        .filter_map(|(field, table)| {
+            row[*field]
+                .as_str()
+                .map(|id| ((*table).into(), json!([id]).to_string()))
+        })
         .collect()
 }
 

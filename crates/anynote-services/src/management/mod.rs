@@ -210,6 +210,7 @@ fn error_message(e: &CloudError) -> &'static str {
             anynote_core::tr!("management.sync_conflict")
         }
         "SYNC_UNSUPPORTED" => anynote_core::tr!("management.sync_unsupported"),
+        "PURGE_UNSUPPORTED" => anynote_core::tr!("management.sync.purge_unsupported"),
         "CANCELLED" => {
             anynote_core::tr!("management.task_cancelled_committed_results_are_preserved")
         }

@@ -7,7 +7,7 @@ mod symbols;
 
 gpui_kit::assets::icon_assets!(
     AdditionalIconAssets,
-    [ReplaceAll, RotateCcw, Sigma, SquareSigma]
+    [Monitor, ReplaceAll, RotateCcw, Sigma, SquareSigma]
 );
 
 pub(crate) fn toolbar_icon(icon: IconName) -> Icon {
@@ -56,6 +56,7 @@ mod tests {
             .iter()
             .map(|(icon, _)| *icon)
             .chain([
+                gpui_kit::assets::IconName::Monitor,
                 gpui_kit::assets::IconName::Sigma,
                 gpui_kit::assets::IconName::SquareSigma,
             ])

@@ -1,24 +1,15 @@
 use super::*;
-use gpui_kit::{
-    SharedString, TestAppContext, WindowOptions,
-    test::{TestEventExt, TestQueryExt, TestWindowExt},
-};
+use gpui_kit::{SharedString, TestAppContext, WindowOptions, test::TestWindowExt};
 
-fn click_tab(window: &mut Window, label: &str, cx: &mut gpui_kit::App) {
-    let point = window.find_all_by_label(label)[0].bounds().center();
-    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
-    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
-}
-
-fn cloud_view(window: &mut Window, cx: &mut Context<ManagementView>) -> ManagementView {
-    let mut view = ManagementView::new(window, cx);
-    view.page = Page::Cloud;
+fn capture_view(window: &mut Window, cx: &mut Context<ManagementView>) -> ManagementView {
+    let mut view = ManagementView::capture_devices(window, cx);
     view.error.clear();
     view.overview = Report::default().choice(
         Choice::new(Uuid::new_v4().to_string(), "Cloud", ChoiceKind::Connection)
             .with_target(TargetDetails::new("https://example.test", "")),
     );
     view.cloud_form.sync(&view.overview, &[], window, cx);
+    view.refresh_devices(window, cx);
     view
 }
 
@@ -46,19 +37,17 @@ fn pairing_result(view: &mut ManagementView, status: TaskStatus) {
 }
 
 #[gpui_kit::test]
-fn capture_tab_pairs_without_notebook_and_copies_code(cx: &mut TestAppContext) {
+fn capture_page_pairs_without_notebook_and_copies_code(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
     let (window, view) = cx.update(|cx| {
         gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-            cx.new(|cx| cloud_view(window, cx))
+            cx.new(|cx| capture_view(window, cx))
         })
         .unwrap()
     });
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.try_find("management-capture-devices").is_none());
-        click_tab(window, anynote_core::tr!("management.capture_devices"), cx);
-        window.render_frame(cx);
         assert!(view.read(cx).page == Page::Devices);
         assert!(window.try_find("management-capture-notebook").is_none());
         assert!(window.try_find("management-devices-back").is_none());
@@ -88,17 +77,14 @@ fn capture_tab_pairs_without_notebook_and_copies_code(cx: &mut TestAppContext) {
                 .unwrap()
                 .contains("配对失败")
         );
-        click_tab(window, anynote_core::tr!("management.local_backup"), cx);
-        window.render_frame(cx);
-        assert!(view.read(cx).page == Page::Local);
-        click_tab(window, anynote_core::tr!("management.capture_devices"), cx);
+        window.click("management-refresh-devices", cx);
         window.render_frame(cx);
         assert!(view.read(cx).page == Page::Devices);
         assert!(window.try_find("management-copy-pairing").is_none());
         view.update(cx, |view, cx| {
             assert!(
                 !view.back(window, cx),
-                "Escape should close the dialog from a tab"
+                "Escape should close settings when no confirmation is open"
             );
         });
     })
@@ -110,7 +96,7 @@ fn capture_controls_guard_busy_state_and_revoke_requires_confirmation(cx: &mut T
     cx.update(gpui_kit::init);
     let (window, view) = cx.update(|cx| {
         gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
-            cx.new(|cx| cloud_view(window, cx))
+            cx.new(|cx| capture_view(window, cx))
         })
         .unwrap()
     });
@@ -120,8 +106,6 @@ fn capture_controls_guard_busy_state_and_revoke_requires_confirmation(cx: &mut T
             view.submitting = true;
             cx.notify();
         });
-        window.render_frame(cx);
-        click_tab(window, anynote_core::tr!("management.capture_devices"), cx);
         window.render_frame(cx);
         assert_eq!(window.find("management-pair-device").disabled(), Some(true));
         assert_eq!(

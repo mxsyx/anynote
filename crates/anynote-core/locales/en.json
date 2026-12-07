@@ -869,5 +869,13 @@
   "document_editor.image_group.apply": "Apply",
   "document_editor.image_group.invalid": "Could not group images. Select them again.",
   "document_editor.image_group.capacity": "Use 1–32 rows and columns, with enough cells for all images.",
-  "document_editor.image_group.split": "Split"
+  "document_editor.image_group.split": "Split",
+  "workspace.trash.empty_title": "Empty trash?",
+  "workspace.trash.delete_title": "Permanently delete “{}”?",
+  "workspace.trash.purge_consequence": "The selected items, their content, history, and annotations will be permanently deleted. The deletion will sync to the cloud and other devices and cannot be undone from trash. Existing backups are kept.",
+  "workspace.trash.delete": "Delete permanently",
+  "workspace.trash.delete_action": "Delete permanently",
+  "workspace.trash.empty_action": "Empty trash",
+  "workspace.trash.purge_error": "Couldn’t delete permanently: {}",
+  "management.sync.purge_unsupported": "Update the cloud service to sync permanent deletions, then retry"
 }

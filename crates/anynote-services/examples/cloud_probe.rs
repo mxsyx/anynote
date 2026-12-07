@@ -43,6 +43,30 @@ async fn run(input: Value) -> CloudResult<Value> {
             .wait()?;
         return Ok(json!({"notebook":book,"note":note}));
     }
+    if op == "purge" || op == "trash" || op == "restore" {
+        let queue = WriteQueue::open(Path::new(string("dataRoot")?), 2)?;
+        let book = string("notebook")?.to_owned();
+        let note = input["note"].as_str().map(str::to_owned);
+        let op = op.to_owned();
+        queue
+            .submit(move |catalog| {
+                let book = catalog.notebook(&book)?;
+                match op.as_str() {
+                    "purge" => {
+                        book.purge_trash(note.as_deref())?;
+                    }
+                    "trash" => {
+                        book.trash_node(note.as_deref().unwrap())?;
+                    }
+                    _ => {
+                        book.restore_node(note.as_deref().unwrap())?;
+                    }
+                }
+                Ok(())
+            })?
+            .wait()?;
+        return Ok(json!(true));
+    }
     if op == "edit" {
         let queue = WriteQueue::open(Path::new(string("dataRoot")?), 2)?;
         let book = string("notebook")?.to_owned();

@@ -147,6 +147,10 @@ The browser extension uses `browse-sync-v1` to read current synchronized records
 
 Use matching Worker, desktop, and browser extension versions. `0001.sql` is the only D1 migration and directly creates the final tables and indexes for sync, capture, and attachment storage. It contains no incremental schema changes or historical data conversion. The `sync-v1` Durable Object migration in the configuration retires the old backup maintenance coordinator.
 
+Trash supports deleting an individual item permanently and emptying the entire trash. This removes nodes, content revisions, annotations, search entries, and associated references from the current notebook. Exclusive resource metadata is removed while shared resources remain. The next successful sync applies the same deletion to the cloud and other devices. The server keeps content-free tombstones for offline replicas and redacts older change-feed entries for deleted records. Concurrent deletion and editing are resolved as a complete related subtree, preserving referential integrity.
+
+Permanent deletion requires the server capability `record-purge-v1`; older servers require an upgrade before these changes can sync. Attachment downloads return 404 after the asset record is removed. Existing backups, exports, local transfer caches, and unreferenced attachment bytes in R2 are outside this operation: it is not secure erasure or storage reclamation.
+
 ### Notes and Sync API
 
 These endpoints require `Authorization: Bearer <APP_TOKEN>` and are intended only for your own trusted clients. The browser extension continues to use restricted capture credentials.

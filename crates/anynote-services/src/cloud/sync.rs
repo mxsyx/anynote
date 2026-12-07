@@ -248,10 +248,8 @@ async fn synchronize(
     cancel: &CancellationToken,
     resolution: Option<(&str, SyncResolution)>,
 ) -> CloudResult<SyncOutcome> {
-    ensure(
-        client.test(cancel).await?.has("record-sync-v1"),
-        "SYNC_UNSUPPORTED",
-    )?;
+    let capabilities = client.test(cancel).await?;
+    ensure(capabilities.has("record-sync-v1"), "SYNC_UNSUPPORTED")?;
     let connection = format!(
         "{}.{}",
         client.connection.id,
@@ -330,7 +328,7 @@ async fn synchronize(
         let here = local.get(&key);
         let there = remote.get(&key).and_then(|r| r.row.as_ref());
         let use_cloud = conflicts.contains(&key) && choice != Some(SyncResolution::KeepLocal);
-        if use_cloud || (here != before && here != there) {
+        if conflicts.contains(&key) || (here != before && here != there) {
             mutations.push(Mutation {
                 table: key.0.clone(),
                 key: key.1.clone(),
@@ -346,6 +344,12 @@ async fn synchronize(
     }
     let mutation_keys: std::collections::BTreeSet<_> =
         mutations.iter().map(|m| (&m.table, &m.key)).collect();
+    if mutations
+        .iter()
+        .any(|m| m.table == "nodes" && m.row.is_none())
+    {
+        ensure(capabilities.has("record-purge-v1"), "PURGE_UNSUPPORTED")?;
+    }
     let pending = serde_json::to_vec(&PendingSync {
         mutations: mutations.clone(),
         local: snapshot

@@ -1,4 +1,4 @@
-import { syncRoutes } from "./sync.js";
+import { readableAsset, syncRoutes } from "./sync.js";
 import { captureRoutes } from "./capture.js";
 import type { WorkerEnv } from "@anynote/types/runtime.js";
 const response = (body: unknown, status = 200) =>
@@ -25,6 +25,7 @@ export default {
           capabilities: [
             "d1-records-v1",
             "record-sync-v1",
+            "record-purge-v1",
             "transfer-resume-v1",
             "capture-v1",
             "browse-sync-v1",
@@ -39,11 +40,7 @@ export default {
       // Download a verified object.
       const object = tail.match(/^\/objects\/([a-f0-9]{64})$/);
       if (object && request.method === "GET") {
-        const verified = await env.DB.prepare(
-          "SELECT verified,size FROM asset_catalog WHERE notebook_id=? AND hash=?",
-        )
-          .bind(notebookId, object[1])
-          .first();
+        const verified = await readableAsset(env, notebookId, object[1]);
         if (!verified?.verified) return response({ error: "对象未验证" }, 404);
         const range = request.headers.get("range");
         const match = range?.match(/^bytes=(\d+)-(\d+)$/);

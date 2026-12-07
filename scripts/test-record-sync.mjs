@@ -19,6 +19,7 @@ mkdirSync("tmp/tests/record-sync", { recursive: true });
 const root = mkdtempSync(resolve("tmp/tests/record-sync/run-"));
 const env = { DB: new D1(), BUCKET: new R2(), APP_TOKEN: "record-sync-test" };
 let loseCommit = false;
+let supportsPurge = true;
 const server = createServer(async (req, res) => {
   try {
     const parts = [];
@@ -32,6 +33,15 @@ const server = createServer(async (req, res) => {
       }),
       env,
     );
+    if (!supportsPurge && req.url === "/v1/capabilities") {
+      const value = await result.json();
+      value.capabilities = value.capabilities.filter(
+        (c) => c !== "record-purge-v1",
+      );
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(value));
+      return;
+    }
     if (
       loseCommit &&
       req.url.endsWith("/commit") &&
@@ -429,8 +439,151 @@ try {
     ),
   );
   assert.ok(env.BUCKET.objects.size > 0, "attachment transfer is covered");
+  // Permanent deletion must converge, survive lost responses, and redact the
+  // historical feed as well as the current records.
+  const old = database("a");
+  const revisionIds = old
+    .prepare("SELECT id FROM note_revisions WHERE note_id=?")
+    .all(note)
+    .map((r) => r.id);
+  old.close();
+  assert.deepEqual(await run("a", "purge", { note }), { ok: true });
+  supportsPurge = false;
+  assert.equal((await run("a")).error, "PURGE_UNSUPPORTED");
+  supportsPurge = true;
+  loseCommit = true;
+  assert.equal((await run("a")).error, "HTTP_503");
+  assert.deepEqual(await run("a"), { ok: true });
+  assert.deepEqual(await run("b"), { ok: true });
+  for (const device of ["a", "b"]) {
+    const db = database(device);
+    assert.equal(
+      db.prepare("SELECT count(*) AS n FROM nodes WHERE id=?").get(note).n,
+      0,
+    );
+    assert.equal(
+      db
+        .prepare("SELECT count(*) AS n FROM note_revisions WHERE note_id=?")
+        .get(note).n,
+      0,
+    );
+    db.close();
+  }
+  const localHistory = database("b");
+  assert.equal(
+    localHistory
+      .prepare("SELECT count(*) AS n FROM changes WHERE entity_id=?")
+      .get(note).n,
+    0,
+  );
+  localHistory.close();
+  for (const table of ["sync_records", "sync_changes"]) {
+    for (const id of revisionIds)
+      assert.equal(
+        env.DB.db
+          .prepare(
+            `SELECT count(*) AS n FROM ${table} WHERE notebook_id=? AND table_name='note_revisions' AND record_key=? AND row_json IS NOT NULL`,
+          )
+          .get(notebook, JSON.stringify([id])).n,
+        0,
+      );
+  }
+  assert.equal((await send(path)).status, 404);
+
+  // Resolve both directions of delete/edit conflicts as a complete note,
+  // including revisions that did not exist on the deleting replica.
+  for (const deletionOnCloud of [false, true]) {
+    for (const resolution of ["keep_local", "use_cloud", "keep_both"]) {
+      const created = (await run("a", "init")).ok;
+      const extra = { notebook: created.notebook, note: created.note };
+      assert.deepEqual(await run("a", "sync", extra), { ok: true });
+      assert.deepEqual(await run("b", "sync-download", extra), { ok: true });
+      const deletedDevice = deletionOnCloud ? "a" : "b";
+      const editedDevice = deletionOnCloud ? "b" : "a";
+      assert.deepEqual(await run(deletedDevice, "trash", extra), { ok: true });
+      assert.deepEqual(await run(deletedDevice, "purge", extra), { ok: true });
+      assert.deepEqual(
+        await run(editedDevice, "edit", { ...extra, body: "Concurrent edit" }),
+        { ok: true },
+      );
+      assert.deepEqual(await run("a", "sync", extra), { ok: true });
+      const conflict = (await run("b", "sync", extra)).ok.conflict;
+      assert.ok(conflict.plan);
+      assert.deepEqual(
+        await run("b", "sync-resolve", {
+          ...extra,
+          plan: conflict.plan,
+          resolution,
+        }),
+        { ok: true },
+      );
+      assert.deepEqual(await run("a", "sync", extra), { ok: true });
+      const shouldDelete =
+        resolution === "keep_local" ? !deletionOnCloud : deletionOnCloud;
+      for (const device of ["a", "b"]) {
+        const db = new DatabaseSync(
+          join(root, device, "data", created.notebook, "notebook.sqlite"),
+        );
+        assert.equal(
+          db
+            .prepare("SELECT count(*) AS n FROM nodes WHERE id=?")
+            .get(created.note).n,
+          shouldDelete ? 0 : 1,
+        );
+        assert.equal(
+          db
+            .prepare("SELECT count(*) AS n FROM note_revisions WHERE note_id=?")
+            .get(created.note).n,
+          shouldDelete ? 0 : 1,
+        );
+        db.close();
+      }
+    }
+  }
+  const remaining = database("a");
+  const roots = remaining
+    .prepare("SELECT id FROM nodes WHERE parent_id IS NULL")
+    .all();
+  const assets = remaining
+    .prepare("SELECT hash FROM assets")
+    .all()
+    .map((r) => r.hash);
+  remaining.close();
+  for (const { id } of roots)
+    assert.deepEqual(await run("a", "trash", { note: id }), { ok: true });
+  assert.deepEqual(await run("a", "purge"), { ok: true });
+  assert.deepEqual(await run("a"), { ok: true });
+  assert.deepEqual(await run("b"), { ok: true });
+  const afterPurge = database("a");
+  const keptAssets = new Set(
+    afterPurge
+      .prepare("SELECT hash FROM assets")
+      .all()
+      .map((r) => r.hash),
+  );
+  afterPurge.close();
+  const removedAssets = assets.filter((hash) => !keptAssets.has(hash));
+  assert.ok(
+    removedAssets.length > 0,
+    "the fixture contains exclusive attachments",
+  );
+  for (const hash of removedAssets) {
+    assert.equal(
+      (await send(`/v1/notebooks/${notebook}/objects/${hash}`)).status,
+      404,
+    );
+    assert.equal(
+      (await send(`/v1/notebooks/${notebook}/assets/${hash}`, "HEAD")).status,
+      404,
+    );
+  }
+  mkdirSync(join(root, "cold", "data"), { recursive: true });
+  assert.deepEqual(await run("cold", "sync-download"), { ok: true });
+  const cold = database("cold");
+  assert.equal(cold.prepare("SELECT count(*) AS n FROM nodes").get().n, 0);
+  cold.close();
   console.log(
-    "PASS two Rust replicas: initial discovery, bidirectional updates, unchanged deduplication, lost response with later edits, all conflict choices, stale choices, accepted cloud response loss, capture receipts, cloud CRUD, deletion and attachment transfer",
+    "PASS two Rust replicas: initial discovery, bidirectional updates, unchanged deduplication, lost response with later edits, all conflict choices, stale choices, accepted cloud response loss, capture receipts, cloud CRUD, permanent deletion, attachment revocation, cold download, deletion/edit conflicts and older-server rejection",
   );
 } finally {
   server.close();

@@ -16,6 +16,152 @@ fn workspace_reply(backend: &Backend, command: WorkspaceCommand) -> WorkspaceRep
 }
 
 #[gpui_kit::test]
+fn trash_permanent_delete_cancel_confirm_and_empty(cx: &mut TestAppContext) {
+    cx.background_executor.allow_parking();
+    let backend = Backend::new();
+    let WorkspaceReply::Book(book) = workspace_reply(
+        &backend,
+        WorkspaceCommand::CreateBook {
+            title: "Trash test".into(),
+            icon: String::new(),
+            color: String::new(),
+        },
+    ) else {
+        panic!()
+    };
+    let mut notes = Vec::new();
+    for title in ["Delete one", "Delete all", "Keep"] {
+        let WorkspaceReply::Node(note) = workspace_reply(
+            &backend,
+            WorkspaceCommand::CreateNode {
+                book: book.id,
+                parent: None,
+                title: title.into(),
+                folder: false,
+            },
+        ) else {
+            panic!()
+        };
+        notes.push(note);
+    }
+    for note in &notes[..2] {
+        workspace_reply(
+            &backend,
+            WorkspaceCommand::Trash {
+                id: note.id.clone(),
+                restore: false,
+            },
+        );
+    }
+    let mut prefs = Preferences::default();
+    prefs.active_book = Some(book.id);
+    workspace_reply(&backend, WorkspaceCommand::SetPreferences(prefs));
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        anynote_desktop::shell::install_actions(cx);
+        BackendSession::install(backend.client.clone(), cx);
+    });
+    let (window, _) = cx.update(|cx| {
+        gpui_kit::open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    Default::default(),
+                    size(px(720.), px(560.)),
+                ))),
+                ..Default::default()
+            },
+            cx,
+            |w, cx| cx.new(|cx| Workspace::new(w, cx)),
+        )
+        .unwrap()
+    });
+    spin(cx, window, |w, _| {
+        w.try_find(format!("open-{}", notes[2].id.note())).is_some()
+    });
+    cx.update_window(window, |_, w, cx| {
+        w.press(
+            if cfg!(target_os = "macos") {
+                "cmd-alt-t"
+            } else {
+                "ctrl-alt-t"
+            },
+            cx,
+        );
+    })
+    .unwrap();
+    let selected = format!("trash-{}", notes[0].id.note());
+    let delete = format!("trash-delete-{}", notes[0].id.note());
+    let restore = format!("trash-restore-{}", notes[0].id.note());
+    spin(cx, window, |w, _| w.try_find(selected.clone()).is_some());
+    cx.update_window(window, |_, w, cx| {
+        let panel = w.find("workspace-trash-panel").bounds();
+        for id in ["trash-empty".to_owned(), delete.clone(), restore.clone()] {
+            let button = w.find(id).bounds();
+            assert!(button.left() >= panel.left() && button.right() <= panel.right());
+            assert!(button.bottom() <= panel.bottom());
+        }
+        let row = w.find(selected.clone()).bounds();
+        let delete_bounds = w.find(delete.clone()).bounds();
+        let restore_bounds = w.find(restore.clone()).bounds();
+        assert!(delete_bounds.left() > row.center().x);
+        assert!(delete_bounds.top() >= row.top() && delete_bounds.bottom() <= row.bottom());
+        assert!(restore_bounds.left() >= delete_bounds.right());
+        assert!(restore_bounds.right() <= row.right());
+        let empty = w.find("trash-empty").bounds();
+        assert_eq!(empty.right(), panel.right());
+        assert_eq!(empty.bottom(), panel.bottom());
+        w.click(format!("trash-{}", notes[1].id.note()), cx);
+        w.click(delete.clone(), cx);
+        assert!(w.try_find("trash-purge-submit").is_some());
+        w.press("escape", cx);
+        assert!(w.try_find("trash-purge-submit").is_none());
+        assert!(w.try_find(selected.clone()).is_some());
+        w.click(delete.clone(), cx);
+        w.click("trash-purge-submit", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| {
+        w.try_find(selected.clone()).is_none() && w.find("trash-empty").disabled() != Some(true)
+    });
+    cx.update_window(window, |_, w, cx| {
+        w.click("trash-empty", cx);
+        w.click("trash-purge-submit", cx);
+    })
+    .unwrap();
+    spin(cx, window, |w, _| {
+        w.find("trash-empty").disabled() == Some(true) && w.try_find(restore.clone()).is_none()
+    });
+    let WorkspaceReply::Nodes { entries, .. } = workspace_reply(
+        &backend,
+        WorkspaceCommand::Nodes {
+            book: book.id,
+            trash: true,
+            offset: 0,
+        },
+    ) else {
+        panic!()
+    };
+    assert!(entries.is_empty());
+    cx.update_window(window, |_, w, cx| w.press("escape", cx))
+        .unwrap();
+    spin(cx, window, |w, _| {
+        w.try_find("workspace-trash-panel").is_none()
+    });
+    let WorkspaceReply::Nodes { entries, .. } = workspace_reply(
+        &backend,
+        WorkspaceCommand::Nodes {
+            book: book.id,
+            trash: false,
+            offset: 0,
+        },
+    ) else {
+        panic!()
+    };
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].id, notes[2].id);
+}
+
+#[gpui_kit::test]
 fn notebook_toolbar_recent_search_and_trash_restore(cx: &mut TestAppContext) {
     cx.background_executor.allow_parking();
     let backend = Backend::new();
@@ -147,17 +293,17 @@ fn notebook_toolbar_recent_search_and_trash_restore(cx: &mut TestAppContext) {
     })
     .unwrap();
     let trash = format!("trash-{}", notes[0].id.note());
+    let restore = format!("trash-restore-{}", notes[0].id.note());
     spin(cx, window, |w, _| w.try_find(trash.clone()).is_some());
     cx.update_window(window, |_, w, cx| {
         let panel = w.find("workspace-trash-panel").bounds();
         assert!(panel.top() > px(0.));
         assert!(panel.bottom() < w.viewport_size().height);
-        w.click(trash.clone(), cx);
-        w.click("trash-restore", cx);
+        w.click(restore.clone(), cx);
     })
     .unwrap();
     spin(cx, window, |w, _| {
-        w.try_find(trash.clone()).is_none() && w.find("trash-restore").disabled() == Some(true)
+        w.try_find(trash.clone()).is_none() && w.try_find(restore.clone()).is_none()
     });
     cx.update_window(window, |_, w, cx| {
         w.press("escape", cx);

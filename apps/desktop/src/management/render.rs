@@ -321,24 +321,28 @@ impl ManagementView {
 }
 impl Render for ManagementView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.page == Page::Devices {
+            return if self.confirmation.is_some() {
+                self.confirmation_view(window, cx)
+                    .h_auto()
+                    .into_any_element()
+            } else {
+                self.devices_view(cx).into_any_element()
+            };
+        }
         if self.confirmation.is_some() {
-            return self.confirmation_view(window, cx);
+            return self.confirmation_view(window, cx).into_any_element();
         }
         let tabs = [
-            (
-                "local",
-                anynote_core::tr!("management.local_backup"),
-                Page::Local,
-            ),
             (
                 "cloud",
                 anynote_core::tr!("management.cloud_backup"),
                 Page::Cloud,
             ),
             (
-                "devices",
-                anynote_core::tr!("management.capture_devices"),
-                Page::Devices,
+                "local",
+                anynote_core::tr!("management.local_backup"),
+                Page::Local,
             ),
         ];
         let navigation = gpui_kit::component::tab::TabBar::new("management-tabs")
@@ -360,9 +364,6 @@ impl Render for ManagementView {
                 this.selected_target = None;
                 this.selected = None;
                 this.error.clear();
-                if this.page == Page::Devices {
-                    this.refresh_devices(window, cx);
-                }
                 this.refresh(window, cx);
                 cx.notify();
             }));
@@ -379,6 +380,7 @@ impl Render for ManagementView {
         )
         .child(navigation)
         .child(page)
+        .into_any_element()
     }
 }
 
