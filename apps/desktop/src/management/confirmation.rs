@@ -116,7 +116,9 @@ impl ManagementView {
                         div()
                             .text_sm()
                             .text_color(cx.theme().muted_foreground)
-                            .child(backup.created_at().to_owned()),
+                            .child(anynote_services::management::backup_date(
+                                backup.created_at(),
+                            )),
                     ),
             );
         }

@@ -348,16 +348,6 @@ impl ManagementView {
         view
     }
 }
-pub(super) fn backup_date(value: &str) -> String {
-    if let Some(value) = value.strip_suffix('Z') {
-        return format!(
-            "{} UTC",
-            value.split('.').next().unwrap_or(value).replace('T', " ")
-        );
-    }
-    value.to_owned()
-}
-
 pub(super) fn backup_size(bytes: u64) -> String {
     match bytes {
         0..1024 => format!("{bytes} B"),

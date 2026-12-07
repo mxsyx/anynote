@@ -23,7 +23,7 @@ pub trait SecretStore {
     fn read(&self, id: &str) -> Result<Option<Zeroizing<Vec<u8>>>>;
     fn write(&self, id: &str, value: &[u8]) -> Result<()>;
 }
-/// Blocking OS calls: use the backend credential worker, never a UI/Tokio runtime thread.
+/// Blocking OS calls: use a backend worker, never the UI or dispatch thread.
 pub struct OsSecretStore;
 fn valid_id(id: &str) -> bool {
     id.len() == 36
@@ -44,15 +44,34 @@ fn entry(id: &str) -> Result<keyring::Entry> {
 }
 impl SecretStore for OsSecretStore {
     fn read(&self, id: &str) -> Result<Option<Zeroizing<Vec<u8>>>> {
-        match entry(id)?.get_secret() {
+        access_keyring(|| match entry(id)?.get_secret() {
             Ok(value) => Ok(Some(Zeroizing::new(value))),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(_) => Err(Error::CredentialUnavailable),
-        }
+        })
     }
     fn write(&self, id: &str, value: &[u8]) -> Result<()> {
-        entry(id)?
-            .set_secret(value)
-            .map_err(|_| Error::CredentialUnavailable)
+        access_keyring(|| {
+            entry(id)?
+                .set_secret(value)
+                .map_err(|_| Error::CredentialUnavailable)
+        })
     }
+}
+
+fn access_keyring<T: Send>(operation: impl FnOnce() -> Result<T> + Send) -> Result<T> {
+    // Linux keyring's synchronous API starts its own Tokio runtime. Management
+    // workers also drive a runtime, so keyring must run on an unentered thread.
+    #[cfg(target_os = "linux")]
+    if tokio::runtime::Handle::try_current().is_ok() {
+        return std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .name("anynote-credentials".into())
+                .spawn_scoped(scope, operation)
+                .map_err(|_| Error::CredentialUnavailable)?
+                .join()
+                .map_err(|_| Error::CredentialUnavailable)?
+        });
+    }
+    operation()
 }

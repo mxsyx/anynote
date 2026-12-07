@@ -19,6 +19,30 @@ use std::{
     time::Duration,
 };
 use zeroize::Zeroizing;
+
+#[test]
+fn display_times_use_utc_plus_eight() {
+    use anynote_services::management::{backup_date, sync_time};
+
+    for (input, expected) in [
+        ("2026-12-07T02:03:04.567Z", "2026-12-07 10:03:04 UTC+8"),
+        ("2026-12-31T20:30:00Z", "2027-01-01 04:30:00 UTC+8"),
+        ("2024-02-28T20:30:00Z", "2024-02-29 04:30:00 UTC+8"),
+        ("2026-12-07T10:03:04+08:00", "2026-12-07 10:03:04 UTC+8"),
+        ("2026-12-07T02:03:04-05:00", "2026-12-07 15:03:04 UTC+8"),
+    ] {
+        let timestamp = chrono::DateTime::parse_from_rfc3339(input)
+            .unwrap()
+            .timestamp_millis() as u64;
+        assert_eq!(backup_date(input), expected);
+        assert_eq!(sync_time(timestamp), expected);
+    }
+    assert_eq!(sync_time(0), "1970-01-01 08:00:00 UTC+8");
+    assert_eq!(sync_time(u64::MAX), "");
+    assert_eq!(backup_date("unknown"), "unknown");
+    assert_eq!(backup_date(""), "");
+}
+
 #[derive(Default)]
 struct Vault(RefCell<BTreeMap<String, Vec<u8>>>);
 impl SecretStore for Vault {

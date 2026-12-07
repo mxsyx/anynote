@@ -77,7 +77,7 @@ impl Manager<'_> {
                     devices.len()
                 ));
                 for d in devices {
-                    let expires_at = format_time(d.expires_at, "%Y-%m-%d %H:%M:%S");
+                    let expires_at = sync_time(d.expires_at);
                     r = r.line(
                         &d.id,
                         if d.revoked == 0 {

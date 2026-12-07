@@ -89,7 +89,7 @@ impl ListDelegate for BackupHistory {
             )))
             .accessibility_label(format!(
                 "{}，{}",
-                targets::backup_date(backup.created_at()),
+                anynote_services::management::backup_date(backup.created_at()),
                 metadata
             ))
             .h(gpui_kit::rems(3.5))
@@ -107,11 +107,9 @@ impl ListDelegate for BackupHistory {
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .child(targets::backup_date(backup.created_at())),
-                            )
+                            .child(div().truncate().child(
+                                anynote_services::management::backup_date(backup.created_at()),
+                            ))
                             .child(
                                 div()
                                     .text_sm()

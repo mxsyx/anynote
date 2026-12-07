@@ -244,11 +244,22 @@ fn error_message(e: &CloudError) -> &'static str {
 }
 
 pub fn sync_time(timestamp: u64) -> String {
-    format_time(timestamp, "%Y-%m-%d %H:%M:%S UTC")
+    i64::try_from(timestamp)
+        .ok()
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .map(format_time)
+        .unwrap_or_default()
 }
 
-fn format_time(timestamp: u64, format: &str) -> String {
-    chrono::DateTime::from_timestamp_millis(timestamp as i64)
-        .map(|date| date.format(format).to_string())
-        .unwrap_or_default()
+pub fn backup_date(value: &str) -> String {
+    chrono::DateTime::parse_from_rfc3339(value)
+        .map(format_time)
+        .unwrap_or_else(|_| value.to_owned())
+}
+
+fn format_time(date: chrono::DateTime<impl chrono::TimeZone>) -> String {
+    let offset = chrono::FixedOffset::east_opt(8 * 60 * 60).expect("valid UTC+8 offset");
+    date.with_timezone(&offset)
+        .format("%Y-%m-%d %H:%M:%S UTC+8")
+        .to_string()
 }
