@@ -67,6 +67,24 @@ def xdo(*args):
     return subprocess.check_output(["xdotool", *map(str, args)], env=env, text=True, timeout=10).strip()
 
 
+def wait_window(timeout=35):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(f"probe exited {process.returncode} before its window appeared; see {output / 'stderr.log'}")
+        try:
+            # DocumentEditor replaces the probe title with the document title.
+            windows = xdo("search", "--onlyvisible", "--pid", process.pid).splitlines()
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 1:
+                raise
+            windows = []
+        if windows:
+            return windows[0]
+        time.sleep(.05)
+    raise TimeoutError(f"no visible window for probe PID {process.pid}; see {output / 'stderr.log'}")
+
+
 def key(*keys):
     xdo("key", "--clearmodifiers", *keys)
     time.sleep(.35)
@@ -97,7 +115,7 @@ def draw():
 
 try:
     initial = command("status")
-    window = xdo("search", "--onlyvisible", "--name", "^Anynote whiteboard session probe$").splitlines()[-1]
+    window = wait_window()
     command("draft")
     command("open")
     opened = wait(lambda s: s["ready"])
