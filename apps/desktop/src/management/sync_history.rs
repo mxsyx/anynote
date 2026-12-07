@@ -1,6 +1,6 @@
 use super::*;
 use gpui_kit::{
-    SharedString, WeakEntity,
+    SharedString,
     component::{
         ActiveTheme, IndexPath,
         list::{List, ListDelegate, ListItem, ListState},
@@ -9,15 +9,11 @@ use gpui_kit::{
 };
 
 pub(super) struct SyncHistory {
-    owner: WeakEntity<ManagementView>,
     entries: Vec<JobDetails>,
 }
 impl SyncHistory {
-    pub(super) fn new(owner: WeakEntity<ManagementView>) -> Self {
-        Self {
-            owner,
-            entries: vec![],
-        }
+    pub(super) fn new() -> Self {
+        Self { entries: vec![] }
     }
 }
 impl ManagementView {
@@ -90,7 +86,6 @@ impl ListDelegate for SyncHistory {
         let job = self.entries.get(ix.row)?;
         let id = job.task().id();
         let date = anynote_services::management::sync_time(job.task().created_at_ms());
-        let owner = self.owner.upgrade()?;
         Some(
             ListItem::new(SharedString::from(format!("sync-record-{id}")))
                 .h(gpui_kit::rems(3.5))
@@ -118,19 +113,7 @@ impl ListDelegate for SyncHistory {
                                         .child(job.report().summary().to_owned()),
                                 ),
                         )
-                        .child(render::status_tag(job.task().status()))
-                        .child(
-                            Button::new(SharedString::from(format!("sync-record-details-{id}")))
-                                .label(anynote_core::tr!("management.sync.details"))
-                                .on_click(cx.listener(move |_, _, _, cx| {
-                                    owner.update(cx, |owner, cx| {
-                                        owner.selected = Some(id);
-                                        owner.report_page = 0;
-                                        owner.action_page = 0;
-                                        cx.notify();
-                                    });
-                                })),
-                        ),
+                        .child(render::status_tag(job.task().status())),
                 ),
         )
     }
@@ -159,7 +142,9 @@ mod tests {
     use gpui_kit::{TestAppContext, WindowOptions, test::TestWindowExt};
 
     #[gpui_kit::test]
-    fn cloud_history_selects_reports_and_exposes_conflict_choices(cx: &mut TestAppContext) {
+    fn cloud_history_keeps_conflict_choices_without_report_status_or_details(
+        cx: &mut TestAppContext,
+    ) {
         cx.update(gpui_kit::init);
         let connection = Uuid::new_v4().to_string();
         let mut task = TaskRecord::new(Uuid::new_v4(), RecoveryPolicy::ReadOnly);
@@ -220,8 +205,17 @@ mod tests {
                     Some(true)
                 );
             }
-            window.click(SharedString::from(format!("sync-record-details-{id}")), cx);
-            assert_eq!(view.read(cx).selected, Some(id));
+            assert!(window.try_find("management-report-status").is_none());
+            assert!(
+                window
+                    .find(SharedString::from(format!("sync-record-{id}")))
+                    .visible()
+            );
+            assert!(
+                window
+                    .try_find(SharedString::from(format!("sync-record-details-{id}")))
+                    .is_none()
+            );
             // A real click reaches the command path even when the backend is unavailable.
             window.click(SharedString::from(buttons[0].clone()), cx);
             assert!(!view.read(cx).error.is_empty());
@@ -236,6 +230,13 @@ mod tests {
                     Some(true)
                 );
             }
+            view.update(cx, |view, cx| {
+                view.jobs[0].progress(Report::new("Network connection failed"));
+                cx.notify();
+            });
+            window.render_frame(cx);
+            assert!(window.try_find("management-report-status").is_none());
+            assert!(window.try_find("management-report-summary").is_none());
         })
         .unwrap();
     }

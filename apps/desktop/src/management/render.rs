@@ -35,6 +35,14 @@ impl ManagementView {
             return div();
         };
         let status = job.task().status();
+        let cloud_sync = self.page == Page::Cloud
+            && matches!(
+                job.operation(),
+                Some(Operation::SyncCloudAll { .. } | Operation::ResolveSync { .. })
+            );
+        if cloud_sync && job.report().actions().is_empty() {
+            return div();
+        }
         if job.is_connection_save() && status == TaskStatus::Completed {
             return div();
         }
@@ -53,7 +61,7 @@ impl ManagementView {
             )
         );
         let listing_devices = matches!(job.operation(), Some(Operation::Devices { .. }));
-        if !listing_devices {
+        if !listing_devices && !cloud_sync {
             view = view.child(
                 div()
                     .id("management-report-status")

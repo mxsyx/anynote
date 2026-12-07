@@ -121,7 +121,7 @@ impl ManagementView {
         let owner = cx.weak_entity();
         let history = cx.new(|cx| {
             gpui_kit::component::list::ListState::new(
-                history::BackupHistory::new(owner.clone()),
+                history::BackupHistory::new(owner),
                 window,
                 cx,
             )
@@ -129,13 +129,9 @@ impl ManagementView {
             .selectable(false)
         });
         let sync_records = cx.new(|cx| {
-            gpui_kit::component::list::ListState::new(
-                sync_history::SyncHistory::new(owner),
-                window,
-                cx,
-            )
-            .searchable(false)
-            .selectable(false)
+            gpui_kit::component::list::ListState::new(sync_history::SyncHistory::new(), window, cx)
+                .searchable(false)
+                .selectable(false)
         });
         let mut view = Self {
             client,

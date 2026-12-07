@@ -215,6 +215,7 @@ impl ManagementView {
                 .when(cloud, |row| {
                     row.child(
                         Button::new("management-sync-now")
+                            .primary()
                             .label(anynote_core::tr!("management.sync_now"))
                             .disabled(
                                 self.busy()
@@ -242,7 +243,7 @@ impl ManagementView {
                     row.child(
                         Button::new("management-backup-now")
                             .primary()
-                            .label(anynote_core::tr!("management.back_up_now"))
+                            .label(anynote_core::tr!("management.sync_now"))
                             .disabled(
                                 self.busy()
                                     || self.current_target().is_none()
