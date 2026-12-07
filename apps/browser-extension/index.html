@@ -21,12 +21,12 @@
         ></button>
         <button
           id="close-settings"
-          class="ghost back-button"
+          class="icon-button ghost"
           data-icon="back"
+          aria-label="返回采集"
+          title="返回采集"
           hidden
-        >
-          返回采集
-        </button>
+        ></button>
         <h1 id="settings-title" hidden>设置</h1>
       </header>
       <main id="capture-page" class="page">
@@ -56,20 +56,6 @@
         </section>
         <section id="capture" class="capture-layout" hidden>
           <div class="capture-scroll">
-            <div class="field">
-              <label for="tasks">采集记录</label>
-              <div class="record-selector">
-                <select id="tasks">
-                  <option value="">尚无采集</option></select
-                ><button
-                  id="delete-task"
-                  class="icon-button"
-                  data-icon="trash"
-                  aria-label="删除记录"
-                  title="删除记录"
-                ></button>
-              </div>
-            </div>
             <div class="field title-field">
               <input id="title" maxlength="240" aria-label="标题" />
               <div class="source-row">
@@ -91,26 +77,7 @@
               </div>
               <textarea id="body" spellcheck="false"></textarea>
             </div>
-            <section class="media-section">
-              <div class="section-heading">
-                <button
-                  id="toggle-media"
-                  class="ghost disclosure-button"
-                  aria-expanded="true"
-                  aria-controls="media"
-                >
-                  <span id="media-chevron" data-icon="chevron"></span
-                  >媒体文件</button
-                ><button
-                  id="download"
-                  class="ghost accent"
-                  data-icon="download"
-                >
-                  下载媒体
-                </button>
-              </div>
-              <ul id="media" class="media-list"></ul>
-            </section>
+            <ul id="media" class="media-list" aria-label="媒体附件"></ul>
           </div>
           <footer class="capture-footer">
             <div class="save-actions">
@@ -169,17 +136,14 @@
               </button>
             </fieldset>
           </form>
-          <details class="pairing-help">
-            <summary>如何获取配对码</summary>
+          <section class="pairing-help" aria-labelledby="pairing-help-title">
+            <h3 id="pairing-help-title">如何获取配对码</h3>
             <p>
-              在桌面端点击侧栏云朵按钮，进入「备份与恢复 → 云端同步 →
-              采集设备」，选择笔记本后点击「生成一次性配对码」，再复制配对码。
+              在桌面端点击侧栏云朵按钮，进入「备份与恢复 →
+              采集设备」，点击「生成一次性配对码」，再复制配对码。
             </p>
-            <p>
-              首次使用时，先在「云端同步」中保存服务地址和访问令牌，并完成一次同步。
-            </p>
-          </details>
-          <p class="hint">授权仅在本次浏览器会话有效。</p>
+            <p>首次使用时，先在「云端同步」中保存服务地址和访问令牌。</p>
+          </section>
         </section>
         <fieldset id="cloud-library" class="cloud-library" hidden>
           <section class="connection-card">
@@ -190,8 +154,9 @@
               </div>
               <button id="cloud-logout" class="ghost">退出登录</button>
             </div>
-            <div class="section-heading">
-              <p id="cloud-time" class="hint"></p>
+            <div class="section-heading notebook-selector">
+              <label for="cloud-notebook">笔记本</label>
+              <select id="cloud-notebook"></select>
               <button
                 id="cloud-refresh"
                 class="icon-button ghost"

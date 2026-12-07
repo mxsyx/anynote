@@ -206,14 +206,14 @@ test("sync record scope and validation reject SQL names, forged identities and u
   );
 });
 
-test("single migration creates only the final sync schema", async () => {
+test("single migration creates only the final sync schema with service-wide capture credentials", async () => {
   const { readFile, readdir } = await import("node:fs/promises");
   const directory = new URL(
     "../apps/cloudflare-sync/migrations/",
     import.meta.url,
   );
   assert.deepEqual(
-    (await readdir(directory)).filter((name) => name.endsWith(".sql")),
+    (await readdir(directory)).filter((name) => name.endsWith(".sql")).sort(),
     ["0001.sql"],
   );
   const sql = await readFile(new URL("0001.sql", directory), "utf8");
@@ -249,6 +249,14 @@ test("single migration creates only the final sync schema", async () => {
       .map((row) => row.name),
     ["notebook_id", "revision"],
   );
+  for (const table of ["capture_devices", "capture_pairings"]) {
+    const columns = db.db
+      .prepare(`PRAGMA table_info(${table})`)
+      .all()
+      .map((row) => row.name);
+    assert.ok(!columns.includes("notebook_id"));
+    assert.ok(!columns.includes("lineage_id"));
+  }
   const captureColumns = db.db
     .prepare("PRAGMA table_info(captures)")
     .all()

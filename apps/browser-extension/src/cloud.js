@@ -16,6 +16,8 @@ let session,
   parentId = null;
 export function cloudPanel({ freeze, status, setBusy, openSettings }) {
   let cloudBusy = false;
+  let notebooks = [];
+  let captureEnabled = false;
   let selectedTarget = { id: null, path: "笔记本根目录" };
   function closeNote() {
     $("cloud-detail").hidden = true;
@@ -251,7 +253,7 @@ export function cloudPanel({ freeze, status, setBusy, openSettings }) {
     }
   }
   async function inbox() {
-    const entries = await json("/v1/captures"),
+    const entries = await json(`/v1/captures?notebookId=${book.notebookId}`),
       container = $("cloud-inbox");
     container.replaceChildren();
     const labels = {
@@ -295,7 +297,9 @@ export function cloudPanel({ freeze, status, setBusy, openSettings }) {
             return;
           }
           if (value.status === "uploading")
-            throw Error("尚未提交完整，请从原采集记录重试上传");
+            throw Error(
+              "尚未提交完整，请返回采集页重试；内容已关闭时请重新采集",
+            );
           const response = await call(
               `/v1/captures/${entry.id}/objects/${value.manifest.body.sha256}`,
             ),
@@ -365,27 +369,57 @@ export function cloudPanel({ freeze, status, setBusy, openSettings }) {
       container.append(item);
     }
   }
+  async function loadNotebook() {
+    selectedTarget = { id: null, path: "笔记本根目录" };
+    targetChanged(selectedTarget);
+    closeNote();
+    $("cloud-tree").replaceChildren();
+    $("cloud-inbox").replaceChildren();
+    $("cloud-root").disabled = !book;
+    $("cloud-select-target").disabled = true;
+    if (!book) {
+      const empty = document.createElement("li");
+      empty.className = "list-empty";
+      empty.textContent = "云端暂无笔记本，请在桌面端同步后刷新。";
+      $("cloud-tree").append(empty);
+      return;
+    }
+    await tree($("cloud-tree"));
+    if (captureEnabled) await inbox();
+    else
+      $("cloud-inbox").textContent = "当前服务不支持采集；仍可浏览已有同步。";
+  }
   async function refresh() {
     if (!session) return;
     const capabilities = requireCloudCapabilities(
       await json("/v1/capabilities"),
       ["browse-sync-v1"],
     );
-    const books = await json("/v1/library/notebooks");
-    book = books[0];
-    if (!book) throw Error("云端尚无可浏览的同步");
-    selectedTarget = { id: null, path: "笔记本根目录" };
-    targetChanged(selectedTarget);
-    closeNote();
-    $("cloud-time").textContent = book.name || "云端同步";
-    $("cloud-tree").replaceChildren();
-    await tree($("cloud-tree"));
-    if (capabilities.capabilities.includes("capture-v1")) await inbox();
-    else
-      $("cloud-inbox").textContent = "当前服务不支持采集；仍可浏览已有同步。";
+    captureEnabled = capabilities.capabilities.includes("capture-v1");
+    notebooks = await json("/v1/library/notebooks");
+    book =
+      notebooks.find((notebook) => notebook.notebookId === book?.notebookId) ||
+      notebooks[0];
+    const select = $("cloud-notebook");
+    select.replaceChildren(
+      ...notebooks.map(
+        (notebook) =>
+          new Option(notebook.name || notebook.notebookId, notebook.notebookId),
+      ),
+    );
+    select.disabled = !book;
+    if (book) select.value = book.notebookId;
     $("cloud-library").hidden = false;
     $("cloud-login").hidden = true;
+    await loadNotebook();
   }
+  $("cloud-notebook").onchange = () =>
+    void run(async () => {
+      book = notebooks.find(
+        (notebook) => notebook.notebookId === $("cloud-notebook").value,
+      );
+      await loadNotebook();
+    });
   function invalidField(id, errorId, message) {
     $(id).setAttribute("aria-invalid", "true");
     $(errorId).textContent = message;
@@ -476,6 +510,7 @@ export function cloudPanel({ freeze, status, setBusy, openSettings }) {
     void run(async () => {
       session = null;
       book = null;
+      notebooks = [];
       await chrome.storage.session.remove("capture.cloud");
       $("cloud-library").hidden = true;
       $("cloud-login").hidden = false;

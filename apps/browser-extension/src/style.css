@@ -210,10 +210,6 @@ h3 {
   transform: translateX(-50%);
   pointer-events: none;
 }
-.back-button {
-  padding-left: 0;
-  color: var(--muted);
-}
 .page {
   flex: 1;
   min-height: 0;
@@ -249,16 +245,12 @@ h3 {
   font-size: 12px;
   color: var(--muted);
 }
-.record-selector {
-  display: flex;
-  gap: var(--space-sm);
+.notebook-selector > label {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
-.record-selector select {
+.notebook-selector > select {
   flex: 1;
-}
-#delete-task:hover:not(:disabled) {
-  color: var(--error);
-  background: var(--error-bg);
 }
 #title {
   font-size: 15px;
@@ -298,59 +290,31 @@ h3 {
   min-height: 180px;
   padding: var(--space-md);
 }
-.disclosure-button {
-  padding-left: 0;
-  color: var(--muted);
-}
-#media-chevron .icon {
-  width: 12px;
-  height: 12px;
-  transform: rotate(90deg);
-}
-[aria-expanded="false"] #media-chevron .icon {
-  transform: none;
-}
 .media-list {
   list-style: none;
   padding: 0;
-  margin: 4px 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(80px, 1fr));
+  gap: var(--space-sm);
 }
-.media-list:empty::after {
-  content: "暂无媒体附件";
-  color: var(--subtle);
-  font-size: 12px;
-  padding: 8px 0;
+.media-list:empty {
+  display: none;
 }
-.media-row {
+.media-tile {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
   min-width: 0;
-  padding: 7px 9px;
-  border: 1px solid var(--border);
-  background: var(--surface-raised);
+  aspect-ratio: 1;
+  overflow: hidden;
+  background: var(--surface-low);
   border-radius: var(--radius);
 }
-.media-name {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font:
-    12px/1.5 ui-monospace,
-    SFMono-Regular,
-    Consolas,
-    monospace;
-}
-.media-name small {
-  display: block;
-  font:
-    11px/1.5 -apple-system,
-    BlinkMacSystemFont,
-    sans-serif;
-  color: var(--error);
+.media-tile > .icon {
+  width: 24px;
+  height: 24px;
+  color: var(--muted);
 }
 .badge {
   display: inline-flex;
@@ -417,13 +381,11 @@ h3 {
   pointer-events: none;
 }
 .media-thumbnail {
-  width: 48px;
-  height: 48px;
-  flex-shrink: 0;
+  width: 100%;
+  height: 100%;
   object-fit: contain;
-  border-radius: 3px;
-  background: var(--surface-low);
 }
+
 .empty-state {
   display: flex;
   flex-direction: column;
@@ -537,6 +499,10 @@ summary {
 .pairing-help p {
   margin-top: 8px;
   line-height: 1.7;
+}
+.pairing-help h3 {
+  font-size: inherit;
+  font-weight: 500;
 }
 .field-error {
   color: var(--error);

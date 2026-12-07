@@ -89,6 +89,7 @@ export async function downloadMedia(
         }[mime] || "bin";
     const path = `assets/${hash}.${extension}`;
     if (size > remaining) throw Error("总媒体超过 80 MiB");
+    signal.throwIfAborted();
     await saveAsset(path, new Blob([bytes], { type: mime }));
     return { path, sha256: hash, size, mime, name: item.name };
   } finally {

@@ -97,13 +97,9 @@ export async function captureRoutes(
         env.DB.prepare(
           "INSERT INTO transaction_guard SELECT ?,CASE WHEN EXISTS(SELECT 1 FROM capture_pairings WHERE code_hash=? AND expires_at>?) THEN 1 ELSE 0 END",
         ).bind(guard, hash, Date.now()),
-        env.DB.prepare("INSERT INTO capture_devices VALUES(?,?,?,?,?,0)").bind(
-          id,
-          await tokenHash(token),
-          row.notebook_id,
-          row.lineage_id,
-          expires,
-        ),
+        env.DB.prepare(
+          "INSERT INTO capture_devices(id,token_hash,expires_at,revoked) VALUES(?,?,?,0)",
+        ).bind(id, await tokenHash(token), expires),
         env.DB.prepare("DELETE FROM capture_pairings WHERE code_hash=?").bind(
           hash,
         ),
@@ -113,8 +109,6 @@ export async function captureRoutes(
         deviceId: id,
         token,
         expiresAt: expires,
-        notebookId: row.notebook_id,
-        lineageId: row.lineage_id,
       });
     }
     let device: SqlRow | null = null;
@@ -128,13 +122,6 @@ export async function captureRoutes(
         .first();
       if (!device) fail("设备授权无效或已过期", 401);
     }
-    function scope(book: string, lineage: string) {
-      if (
-        device &&
-        (book !== device.notebook_id || lineage !== device.lineage_id)
-      )
-        fail("无权访问该笔记本", 403);
-    }
     if (path === "/v1/capabilities")
       return response({
         protocolVersion: 1,
@@ -143,25 +130,18 @@ export async function captureRoutes(
       });
     if (path === "/v1/pairings" && request.method === "POST") {
       if (!admin) fail("需要桌面授权", 403);
-      const p = z
-        .object({ notebookId: uuid, lineageId: uuid })
+      z.object({})
         .strict()
         .parse(await json(request, 1024));
-      if (
-        !(await env.DB.prepare(
-          "SELECT 1 FROM sync_records WHERE notebook_id=? AND table_name='notebook_meta' AND row_json IS NOT NULL AND notebook_id=?",
-        )
-          .bind(p.notebookId, p.lineageId)
-          .first())
-      )
-        fail("请先完成一次同步", 409);
       await env.DB.prepare("DELETE FROM capture_pairings WHERE expires_at<=?")
         .bind(Date.now())
         .run();
       const code = secret(),
         expiresAt = Date.now() + 5 * 60000;
-      await env.DB.prepare("INSERT INTO capture_pairings VALUES(?,?,?,?)")
-        .bind(await tokenHash(code), p.notebookId, p.lineageId, expiresAt)
+      await env.DB.prepare(
+        "INSERT INTO capture_pairings(code_hash,expires_at) VALUES(?,?)",
+      )
+        .bind(await tokenHash(code), expiresAt)
         .run();
       return response({ code, expiresAt });
     }
@@ -170,7 +150,7 @@ export async function captureRoutes(
       return response(
         (
           await env.DB.prepare(
-            "SELECT id,notebook_id AS notebookId,lineage_id AS lineageId,expires_at AS expiresAt,revoked FROM capture_devices ORDER BY expires_at DESC LIMIT 100",
+            "SELECT id,expires_at AS expiresAt,revoked FROM capture_devices ORDER BY expires_at DESC LIMIT 100",
           ).all()
         ).results,
       );
@@ -186,14 +166,8 @@ export async function captureRoutes(
     if (path === "/v1/library/notebooks" && request.method === "GET") {
       const rows = (
         await env.DB.prepare(
-          "SELECT notebook_id AS notebookId,notebook_id AS lineageId,notebook_id AS generationId,json_extract(row_json,'$.name') AS name FROM sync_records WHERE table_name='notebook_meta' AND row_json IS NOT NULL AND (? IS NULL OR (notebook_id=? AND notebook_id=?)) ORDER BY notebook_id LIMIT 100",
-        )
-          .bind(
-            device?.notebook_id ?? null,
-            device?.notebook_id ?? null,
-            device?.lineage_id ?? null,
-          )
-          .all()
+          "SELECT notebook_id AS notebookId,notebook_id AS lineageId,notebook_id AS generationId,json_extract(row_json,'$.name') AS name FROM sync_records WHERE table_name='notebook_meta' AND row_json IS NOT NULL ORDER BY notebook_id LIMIT 100",
+        ).all()
       ).results;
       return response(rows);
     }
@@ -203,7 +177,6 @@ export async function captureRoutes(
     if (library && request.method === "GET") {
       const [, book, lineage, generationId, route, noteId, resourceId] =
         library;
-      scope(book, lineage);
       if (generationId !== book || lineage !== book)
         fail("同步目录已变化，请刷新", 409);
       const parent = url.searchParams.get("parentId") || "root",
@@ -247,7 +220,6 @@ export async function captureRoutes(
         })
         .strict()
         .parse(await json(request));
-      scope(p.target.notebookId, p.target.lineageId);
       if (
         p.target.observedGenerationId !== p.target.notebookId ||
         p.target.lineageId !== p.target.notebookId ||
@@ -325,12 +297,15 @@ export async function captureRoutes(
     }
     if (path === "/v1/captures" && request.method === "GET") {
       if (!device) fail("请使用采集设备授权", 403);
+      const notebook = uuid
+        .nullable()
+        .parse(url.searchParams.get("notebookId"));
       return response(
         (
           await env.DB.prepare(
-            "SELECT id,status,created_at AS createdAt,note_id AS noteId,cleared FROM captures WHERE owner_id=? AND notebook_id=? AND lineage_id=? ORDER BY cleared ASC,created_at DESC LIMIT 100",
+            "SELECT id,notebook_id AS notebookId,status,created_at AS createdAt,note_id AS noteId,cleared FROM captures WHERE owner_id=? AND (? IS NULL OR notebook_id=?) ORDER BY cleared ASC,created_at DESC LIMIT 100",
           )
-            .bind(device.id, device.notebook_id, device.lineage_id)
+            .bind(device.id, notebook, notebook)
             .all()
         ).results,
       );
@@ -396,7 +371,6 @@ export async function captureRoutes(
         .first();
       if (!row || (device && row.owner_id !== device.id))
         fail("采集不存在", 404);
-      scope(row.notebook_id, row.lineage_id);
       const m = captureManifestSchema.parse(JSON.parse(row.manifest_json));
       const descriptor = [m.body, ...m.assets].find((a) => a.sha256 === hash);
       if (!operation && request.method === "DELETE") {

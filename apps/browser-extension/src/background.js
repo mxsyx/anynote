@@ -27,6 +27,13 @@ async function configure() {
 chrome.runtime.onInstalled.addListener(() => void configure());
 chrome.runtime.onStartup.addListener(() => void configure());
 
+function requestMediaPermission() {
+  // Media hosts are discovered asynchronously, but permission requires the capture gesture.
+  return chrome.permissions
+    .request({ origins: ["https://*/*", "http://*/*"] })
+    .catch(() => false);
+}
+
 async function store(input) {
   // Pending source HTML lives only in session storage until the panel converts it.
   await chrome.storage.session.set({
@@ -35,6 +42,7 @@ async function store(input) {
 }
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId !== "capture.selection" || !tab?.id) return;
+  const mediaPermission = requestMediaPermission();
   const reading = chrome.scripting.executeScript({
     target: { tabId: tab.id, frameIds: [info.frameId ?? 0] },
     func: readSelection,
@@ -51,6 +59,7 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
       });
       if (check[0]?.result !== result.result.url)
         throw Error("页面已经切换，请重新采集");
+      await mediaPermission;
       await store(result.result);
     })
     .catch((error) => store({ error: error.message }));
@@ -64,10 +73,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     !sender.url?.startsWith("https://chatgpt.com/")
   )
     return;
-  // Capture discovers media hosts asynchronously, so request optional access in the click gesture.
-  const mediaPermission = chrome.permissions
-    .request({ origins: ["https://*/*", "http://*/*"] })
-    .catch(() => false);
+  const mediaPermission = requestMediaPermission();
   void chrome.sidePanel.open({ tabId: sender.tab.id }).catch(() => {});
   void chrome.scripting
     .executeScript({

@@ -44,6 +44,7 @@ try {
   const states = ["queued", "applied", "synced", "needs-target"];
   const noteBody = "# 云端笔记\n\n用于侧栏交互验收。";
   const bodyHash = createHash("sha256").update(noteBody).digest("hex");
+  const uploaded = new Map();
   let plan, releaseCommit;
   const commitGate = new Promise((resolve) => {
     releaseCommit = resolve;
@@ -64,9 +65,16 @@ try {
       return send([
         {
           notebookId: "book",
+          name: "笔记本一",
           lineageId: "lineage",
           generationId: "generation",
           publishedAt: "2026-12-07T02:42:00Z",
+        },
+        {
+          notebookId: "other-book",
+          name: "笔记本二",
+          lineageId: "other-lineage",
+          generationId: "other-generation",
         },
       ]);
     if (path.endsWith("/tree")) {
@@ -93,7 +101,19 @@ try {
       );
     if (path === "/v1/captures/plan") {
       plan = route.request().postDataJSON();
-      return send({ missing: [] });
+      return send({
+        missing: [
+          plan.manifest.body.sha256,
+          ...plan.manifest.assets.map((asset) => asset.sha256),
+        ],
+      });
+    }
+    if (path.includes("/objects/") && route.request().method() === "PUT") {
+      const bytes = route.request().postDataBuffer();
+      const hash = path.split("/").at(-1);
+      assert.equal(createHash("sha256").update(bytes).digest("hex"), hash);
+      uploaded.set(hash, bytes);
+      return send({ ok: true });
     }
     if (path.endsWith("/commit")) {
       await commitGate;
@@ -121,6 +141,13 @@ try {
   await expect(page.locator("#empty-state")).toBeVisible();
   await page.screenshot({ path: join(output, "empty.png") });
   await page.locator("#empty-settings").click();
+  await expect(page.locator(".pairing-help p").first()).toBeVisible();
+  await expect(page.locator(".pairing-help summary")).toHaveCount(0);
+  await expect(page.locator("#close-settings")).toHaveText("");
+  await expect(page.getByRole("button", { name: "返回采集" })).toBeVisible();
+  await expect(
+    page.getByText("授权仅在本次浏览器会话有效。", { exact: true }),
+  ).toHaveCount(0);
   await page.locator("#cloud-connect").click();
   await expect(page.locator("#cloud-endpoint")).toBeFocused();
   await expect(page.locator("#endpoint-error")).toBeVisible();
@@ -147,6 +174,25 @@ try {
   await expect(page.locator("#cloud-select-target")).toBeEnabled();
   await page.locator("#cloud-select-target").click();
   await expect(page.locator("#cloud-target")).toHaveText("研究笔记 / Rust");
+  await page.locator("#cloud-notebook").selectOption("other-book");
+  await expect(page.locator("#settings-page")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+  await expect(page.locator("#cloud-target")).toHaveText("笔记本根目录");
+  await page.locator("#cloud-refresh").click();
+  await expect(page.locator("#settings-page")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+  await expect(page.locator("#cloud-notebook")).toHaveValue("other-book");
+  await page.locator("summary", { hasText: "研究笔记" }).click();
+  await expect(page.locator("#settings-page")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+  await page.locator("summary", { hasText: "Rust" }).click();
+  await page.locator("#cloud-select-target").click();
   await page.screenshot({ path: join(output, "directory.png") });
   await page.getByRole("button", { name: "所有权与生命周期" }).click();
   await expect(page.locator("#cloud-note")).toContainText(noteBody);
@@ -184,7 +230,7 @@ try {
         id: crypto.randomUUID(),
         kind: "selection",
         title: "理解 Rust 的所有权与借用",
-        html: "<h1>理解 Rust 的所有权与借用</h1><p>所有权转移与不可变借用。</p>",
+        html: '<h1>理解 Rust 的所有权与借用</h1><p>所有权转移与不可变借用。</p><img alt="图解" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=" />',
         url: "https://example.com/rust",
         capturedAt: new Date().toISOString(),
       },
@@ -198,27 +244,36 @@ try {
   await expect(page.locator("#export")).toBeDisabled();
   await expect(page.locator("#body")).toBeDisabled();
   await expect.poll(() => plan?.target.parentId).toBe("rust");
+  assert.equal(plan.target.notebookId, "other-book");
+  assert.equal(plan.target.lineageId, "other-lineage");
+  await expect.poll(() => uploaded.size).toBe(2);
+  assert.equal(plan.manifest.assets.length, 1);
+  assert.equal(
+    uploaded.get(plan.manifest.assets[0].sha256).length,
+    plan.manifest.assets[0].size,
+  );
   releaseCommit();
   await expect(page.locator("#status")).toContainText("已保存到云端采集箱");
   await expect(page.locator("#export")).toBeEnabled();
   await page.locator("#title").fill("已编辑的标题");
   await page.locator("#body").fill("# 修改后的正文");
   await page.locator("#copy").focus();
-  await page.reload();
+  await page.locator("#open-settings").click();
+  await page.locator("#close-settings").click();
+  await expect(page.locator("#capture-page")).toBeVisible();
   await expect(page.locator("#title")).toHaveValue("已编辑的标题");
   await expect(page.locator("#body")).toHaveValue("# 修改后的正文");
-  await page.locator("#toggle-media").click();
-  await expect(page.locator("#media")).toBeHidden();
-  await page.locator("#toggle-media").click();
-  await expect(page.locator("#media")).toBeVisible();
+  await expect(page.locator("#toggle-media")).toHaveCount(0);
+  await expect(page.locator("#media .media-thumbnail")).toHaveCount(1);
   await page.locator("#title").focus();
-  assert.deepEqual(
-    await page.locator("#title").evaluate((el) => {
-      const style = getComputedStyle(el);
-      return [style.outlineStyle, style.borderColor];
-    }),
-    ["none", "rgb(184, 179, 223)"],
-  );
+  await expect
+    .poll(() =>
+      page.locator("#title").evaluate((el) => {
+        const style = getComputedStyle(el);
+        return [style.outlineStyle, style.borderColor];
+      }),
+    )
+    .toEqual(["none", "rgb(184, 179, 223)"]);
   const layout = [];
   for (const width of [320, 360, 400, 480]) {
     await page.setViewportSize({ width, height: 700 });
@@ -234,6 +289,8 @@ try {
     layout.push(result);
   }
   await page.setViewportSize({ width: 400, height: 860 });
+  await expect(page.locator("#status")).toBeHidden({ timeout: 6000 });
+  await expect(page.locator(".capture-footer")).toBeInViewport();
   await page.screenshot({ path: join(output, "capture.png") });
   await page.locator("#open-settings").click();
   await expect(page.locator("#settings-page")).toBeVisible();
@@ -241,8 +298,8 @@ try {
   await expect(page.locator("#cloud-login")).toBeVisible();
   await page.locator("#close-settings").click();
   await expect(page.locator("#capture-target")).toHaveCount(0);
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.locator("#delete-task").click();
+  await expect(page.locator("#download, #tasks, #delete-task")).toHaveCount(0);
+  await page.reload();
   await expect(page.locator("#empty-state")).toBeVisible();
   await expect(page.locator("#capture")).toBeHidden();
   assert.deepEqual(errors, []);

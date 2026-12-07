@@ -80,8 +80,7 @@ impl Manager<'_> {
                     r = r.line(
                         &d.id,
                         anynote_core::tr!(
-                            "management.notebook_expires",
-                            d.notebook_id,
+                            "management.capture.device_expires",
                             if d.revoked == 0 {
                                 anynote_core::tr!("management.available")
                             } else {
@@ -117,13 +116,10 @@ impl Manager<'_> {
                     "management.device_capture_access_revoked"
                 ))
             }
-            PairDevice {
-                connection,
-                notebook,
-            } => {
+            PairDevice { connection } => {
                 let pairing = self
                     .client(&connection)?
-                    .pair_capture_device(&notebook, &notebook, cancel)
+                    .pair_capture_device(cancel)
                     .await?;
                 Report::new(anynote_core::tr!("management.pair_capture_device"))
                     .line(anynote_core::tr!("management.code"), pairing.code)

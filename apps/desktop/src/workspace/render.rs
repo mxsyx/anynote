@@ -553,24 +553,6 @@ impl Workspace {
                             ),
                     )
                     .child(
-                        Button::new("workspace-import")
-                            .small()
-                            .size_8()
-                            .p_0()
-                            .ghost()
-                            .child(Icon::new(IconName::Import).size(rems(14. / 16.)))
-                            .accessibility_label(anynote_core::tr!("workspace.import.menu"))
-                            .tooltip_with_action(
-                                anynote_core::tr!("workspace.import.menu"),
-                                &ImportFiles,
-                                None,
-                            )
-                            .disabled(self.busy || self.book.is_none())
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.pick(false, window, cx)),
-                            ),
-                    )
-                    .child(
                         Button::new("workspace-new-note")
                             .focus_ring(false)
                             .small()

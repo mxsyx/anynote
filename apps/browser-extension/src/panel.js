@@ -1,10 +1,10 @@
 import { decorateButtons } from "./icons.js";
 import { cloudPanel } from "./cloud.js";
-import { mediaRow } from "./components.js";
+import { mediaTile } from "./components.js";
 /* global chrome */
 import "./style.css";
 import { draft } from "./convert.js";
-import { saveTask, tasks, deleteTask, readAsset } from "./store.js";
+import { clearAssets, readAsset } from "./store.js";
 import { downloadMedia, mediaOrigin } from "./media.js";
 import { copyMarkdown, rewriteLinks } from "@anynote/capture/markdown.js";
 import {
@@ -14,6 +14,8 @@ import {
 } from "@anynote/capture/format.js";
 
 const $ = (id) => document.getElementById(id);
+// Remove drafts and media persisted by earlier extension versions.
+indexedDB.deleteDatabase("anynote.capture");
 decorateButtons();
 function showPage() {
   const settings = location.hash === "#settings";
@@ -29,11 +31,6 @@ $("open-settings").onclick = () => {
   location.hash = "settings";
 };
 $("empty-settings").onclick = $("open-settings").onclick;
-$("toggle-media").onclick = () => {
-  const expanded = $("toggle-media").getAttribute("aria-expanded") !== "true";
-  $("toggle-media").setAttribute("aria-expanded", String(expanded));
-  $("media").hidden = !expanded;
-};
 $("close-settings").onclick = () => {
   location.hash = "capture";
 };
@@ -88,24 +85,6 @@ function thumbnail(item) {
   }
   return thumbnails.get(path).promise;
 }
-async function persist() {
-  if (!current) return;
-  // Network URLs (especially signed URLs) are deliberately not persisted on disk.
-  await saveTask({
-    ...current,
-    media: current.media.map(({ url: _url, ...item }) => item),
-  });
-  const list = await tasks();
-  $("tasks").replaceChildren(
-    ...list.map((task) => {
-      const option = document.createElement("option");
-      option.value = task.id;
-      option.textContent = task.title;
-      return option;
-    }),
-  );
-  $("tasks").value = current.id;
-}
 function render() {
   const locked = busy || processing;
   $("capture").hidden = !current;
@@ -120,26 +99,21 @@ function render() {
   $("source").textContent = current.source.url;
   $("source").title = current.source.url;
   $("media").replaceChildren(
-    ...current.media.map((item) => mediaRow(item, false, thumbnail(item))),
-    ...current.missing.map((item) => mediaRow(item, true)),
+    ...current.media.map((item) => mediaTile(item, thumbnail(item))),
+    ...current.missing.map((item) => mediaTile(item)),
   );
-  $("download").disabled =
-    locked || !current.media.some((item) => item.status !== "saved");
-  for (const id of [
-    "delete-task",
-    "export",
-    "copy",
-    "cloud-upload",
-    "title",
-    "body",
-    "tasks",
-  ])
+  for (const id of ["export", "copy", "cloud-upload", "title", "body"])
     $(id).disabled = locked;
 }
 async function receive(input) {
   if (!input || received.has(input.id)) return;
   received.add(input.id);
   pending.push(input);
+  const stored = (await chrome.storage.session.get("capture.pending"))[
+    "capture.pending"
+  ];
+  if (stored?.id === input.id)
+    await chrome.storage.session.remove("capture.pending");
   await drain();
 }
 async function drain() {
@@ -151,19 +125,15 @@ async function drain() {
       try {
         if (input.error) throw Error(input.error);
         status("");
-        current = draft(input);
-        await persist();
+        const next = draft(input);
+        clearAssets();
+        pruneThumbnails();
+        current = next;
         render();
         if (location.hash === "#settings") location.hash = "capture";
         await downloadCurrent();
       } catch (error) {
         status(error.message);
-      } finally {
-        const stored = (await chrome.storage.session.get("capture.pending"))[
-          "capture.pending"
-        ];
-        if (stored?.id === input.id)
-          await chrome.storage.session.remove("capture.pending");
       }
     }
   } finally {
@@ -171,35 +141,14 @@ async function drain() {
     render();
   }
 }
-$("tasks").onchange = async () => {
-  if (busy || processing) return;
-  current = (await tasks()).find((task) => task.id === $("tasks").value);
-  render();
-};
 for (const field of ["title", "body"])
   $(field).onchange = () => {
     if (!current) return;
     current[field] = $(field).value;
     delete current.frozen;
-    void persist().catch((error) => status(error.message));
   };
 
-$("download").onclick = async () => {
-  if (!current || busy || processing) return;
-  const origins = new Set();
-  for (const item of current.media.filter((m) => m.status !== "saved"))
-    try {
-      if (item.url && !item.url.startsWith("data:"))
-        origins.add(mediaOrigin(item.url));
-    } catch {}
-  // Request permissions in the click stack, before any fetch or IndexedDB work.
-  const permission = origins.size
-    ? chrome.permissions.request({ origins: [...origins] })
-    : Promise.resolve(true);
-  await downloadCurrent(permission);
-};
-
-async function downloadCurrent(permission = Promise.resolve(true)) {
+async function downloadCurrent() {
   if (
     !current ||
     busy ||
@@ -210,7 +159,6 @@ async function downloadCurrent(permission = Promise.resolve(true)) {
   render();
   controller = new AbortController();
   try {
-    if (!(await permission)) throw Error("媒体站点未获授权");
     let total = current.media.reduce((n, m) => n + (m.asset?.size || 0), 0);
     // One bounded resource at a time avoids four simultaneous decoded image buffers.
     for (const item of current.media.filter((m) => m.status !== "saved")) {
@@ -224,7 +172,7 @@ async function downloadCurrent(permission = Promise.resolve(true)) {
             origins: [mediaOrigin(item.url)],
           }))
         )
-          throw Error("媒体站点未获授权，请点击下载媒体授权后重试");
+          throw Error("媒体站点未获授权，请重新采集并允许访问媒体站点");
         const asset = await downloadMedia(
           item,
           controller.signal,
@@ -241,7 +189,6 @@ async function downloadCurrent(permission = Promise.resolve(true)) {
         item.error = error.message;
       }
       delete current.frozen;
-      await persist();
       render();
     }
     if (current.media.some((item) => item.status !== "saved"))
@@ -300,7 +247,6 @@ async function freeze() {
     complete: missing.length === 0,
   });
   current.frozen = { manifest, body };
-  await persist();
   return current.frozen;
 }
 $("copy").onclick = () => {
@@ -321,11 +267,17 @@ $("export").onclick = async () => {
     worker = new Worker(new URL("./package-worker.js", import.meta.url), {
       type: "module",
     });
+    const assets = await Promise.all(
+      capture.manifest.assets.map(async ({ path }) => [
+        path,
+        await readAsset(path),
+      ]),
+    );
     const blob = await new Promise((resolve, reject) => {
       worker.onmessage = (e) =>
         e.data.error ? reject(Error(e.data.error)) : resolve(e.data.blob);
       worker.onerror = (e) => reject(Error(e.message || "采集包生成失败"));
-      worker.postMessage(capture);
+      worker.postMessage({ capture, assets });
     });
     const url = URL.createObjectURL(blob),
       link = document.createElement("a");
@@ -350,6 +302,7 @@ $("export").onclick = async () => {
 };
 window.addEventListener("pagehide", () => {
   pruneThumbnails();
+  clearAssets();
   clearTimeout(notificationTimer);
   controller?.abort();
   worker?.terminate();
@@ -369,38 +322,6 @@ cloudPanel({
   },
 });
 
-$("delete-task").onclick = async () => {
-  if (
-    !current ||
-    busy ||
-    processing ||
-    !confirm("删除这条本地采集记录及其未共享的媒体？")
-  )
-    return;
-  busy = true;
-  render();
-  try {
-    await deleteTask(current.id);
-    current = (await tasks())[0];
-    await persist();
-    if (!current) $("tasks").replaceChildren();
-    render();
-    status("本地记录已删除。");
-  } catch (error) {
-    status(error.message);
-  } finally {
-    busy = false;
-    render();
-    void drain();
-  }
-};
-
-const previous = await tasks();
-current = previous[0];
-if (current) {
-  await persist();
-  render();
-}
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "session" && changes["capture.pending"]?.newValue)
     void receive(changes["capture.pending"].newValue);

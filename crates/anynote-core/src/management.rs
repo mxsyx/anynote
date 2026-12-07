@@ -98,7 +98,6 @@ pub enum Operation {
     },
     PairDevice {
         connection: String,
-        notebook: String,
     },
     RevokeDevice {
         connection: String,

@@ -241,6 +241,16 @@ impl ManagementView {
                     Err(e) => this.error = message(&e).into(),
                     _ => (),
                 }
+                if this.page == Page::Devices
+                    && !this.busy()
+                    && this.current_target().is_some_and(|choice| {
+                        this.devices
+                            .as_ref()
+                            .is_none_or(|devices| devices.connection != choice.id())
+                    })
+                {
+                    this.refresh_devices(window, cx);
+                }
                 if this.selected_target.is_none()
                     && !this.jobs.iter().any(|j| j.task().status().is_active())
                     && let Some(choice) = this.current_target().cloned()

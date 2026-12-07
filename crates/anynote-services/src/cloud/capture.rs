@@ -21,8 +21,6 @@ pub struct CapturePairing {
 #[serde(rename_all = "camelCase")]
 pub struct CaptureDevice {
     pub id: String,
-    pub notebook_id: String,
-    pub lineage_id: String,
     pub expires_at: u64,
     pub revoked: u8,
 }
@@ -35,23 +33,12 @@ impl CloudClient {
     }
     pub async fn pair_capture_device(
         &self,
-        notebook: &str,
-        lineage: &str,
         cancel: &CancellationToken,
     ) -> CloudResult<CapturePairing> {
-        ensure(
-            valid_uuid(notebook) && valid_uuid(lineage),
-            "CAPTURE_IDENTITY",
-        )?;
         self.capture_capability(cancel).await?;
         let pairing: CapturePairing = serde_json::from_value(
-            self.json(
-                Method::POST,
-                "/v1/pairings",
-                Some(json!({"notebookId":notebook,"lineageId":lineage})),
-                cancel,
-            )
-            .await?,
+            self.json(Method::POST, "/v1/pairings", Some(json!({})), cancel)
+                .await?,
         )?;
         ensure(
             hash_valid(&pairing.code) && pairing.expires_at <= JS_SAFE,
@@ -68,13 +55,9 @@ impl CloudClient {
             serde_json::from_value(self.json(Method::GET, "/v1/devices", None, cancel).await?)?;
         ensure(
             devices.len() <= 100
-                && devices.iter().all(|d| {
-                    valid_uuid(&d.id)
-                        && valid_uuid(&d.notebook_id)
-                        && valid_uuid(&d.lineage_id)
-                        && d.expires_at <= JS_SAFE
-                        && d.revoked <= 1
-                }),
+                && devices
+                    .iter()
+                    .all(|d| valid_uuid(&d.id) && d.expires_at <= JS_SAFE && d.revoked <= 1),
             "DEVICE_RESPONSE",
         )?;
         Ok(devices)

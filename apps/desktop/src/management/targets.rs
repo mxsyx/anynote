@@ -213,21 +213,7 @@ impl ManagementView {
                 .justify_end()
                 .gap_2()
                 .when(cloud, |row| {
-                    let focus = self.trigger("management-capture-devices", cx);
                     row.child(
-                        Button::new("management-capture-devices")
-                            .track_focus(&focus)
-                            .label(anynote_core::tr!("management.capture.open"))
-                            .disabled(
-                                self.busy()
-                                    || self.current_target().is_none()
-                                    || self.cloud_form.dirty(cx),
-                            )
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.open_devices(window, cx)),
-                            ),
-                    )
-                    .child(
                         Button::new("management-sync-now")
                             .label(anynote_core::tr!("management.sync_now"))
                             .disabled(

@@ -1878,12 +1878,11 @@ fn context_menus_import_into_folder_and_export_note(cx: &mut TestAppContext) {
     std::fs::write(&source, "# 导入内容\n\n保留正文").unwrap();
     cx.update_window(window, |_, w, cx| {
         let folder = w.find("workspace-new-folder").bounds();
-        let import = w.find("workspace-import").bounds();
         let note = w.find("workspace-new-note").bounds();
-        assert!(folder.right() <= import.left() && import.right() <= note.left());
-        assert_eq!(folder.center().y, import.center().y);
-        assert_eq!(w.find("workspace-import").label(), Some("导入笔记…"));
-        w.click("workspace-import", cx);
+        assert!(folder.right() <= note.left());
+        assert_eq!(folder.center().y, note.center().y);
+        assert!(w.try_find("workspace-import").is_none());
+        w.dispatch_action(Box::new(anynote_desktop::workspace::ImportFiles), cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -2039,7 +2038,7 @@ fn system_capture_open_waits_for_notebook_and_imports_after_startup(cx: &mut Tes
     })
     .unwrap();
     spin(cx, window, |w, _| {
-        w.try_find("workspace-import")
+        w.try_find("workspace-new-note")
             .is_some_and(|button| button.disabled() != Some(true))
             && matches!(workspace_reply(&backend, WorkspaceCommand::Nodes {
                 book: book.id, trash: false, offset: 0,
@@ -2773,7 +2772,7 @@ fn capture_import_opens_result(cx: &mut TestAppContext, drop_target: Option<&'st
             } else {
                 w.click(format!("open-{}", notes[0].id.note()), cx);
                 w.render_frame(cx);
-                w.click("workspace-import", cx);
+                w.dispatch_action(Box::new(anynote_desktop::workspace::ImportFiles), cx);
             }
         })
         .unwrap();

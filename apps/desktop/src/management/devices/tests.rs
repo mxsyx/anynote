@@ -1,5 +1,14 @@
 use super::*;
-use gpui_kit::{TestAppContext, WindowOptions, test::TestWindowExt};
+use gpui_kit::{
+    SharedString, TestAppContext, WindowOptions,
+    test::{TestEventExt, TestQueryExt, TestWindowExt},
+};
+
+fn click_tab(window: &mut Window, label: &str, cx: &mut gpui_kit::App) {
+    let point = window.find_all_by_label(label)[0].bounds().center();
+    window.pointer_down(point, gpui_kit::MouseButton::Left, cx);
+    window.pointer_up(point, gpui_kit::MouseButton::Left, cx);
+}
 
 fn cloud_view(window: &mut Window, cx: &mut Context<ManagementView>) -> ManagementView {
     let mut view = ManagementView::new(window, cx);
@@ -22,7 +31,6 @@ fn pairing_result(view: &mut ManagementView, status: TaskStatus) {
         task,
         &Operation::PairDevice {
             connection: devices.connection.clone(),
-            notebook: Uuid::new_v4().to_string(),
         },
     );
     assert!(job.operation().is_none());
@@ -38,7 +46,7 @@ fn pairing_result(view: &mut ManagementView, status: TaskStatus) {
 }
 
 #[gpui_kit::test]
-fn capture_entry_selection_pairing_copy_and_return(cx: &mut TestAppContext) {
+fn capture_tab_pairs_without_notebook_and_copies_code(cx: &mut TestAppContext) {
     cx.update(gpui_kit::init);
     let (window, view) = cx.update(|cx| {
         gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
@@ -46,59 +54,14 @@ fn capture_entry_selection_pairing_copy_and_return(cx: &mut TestAppContext) {
         })
         .unwrap()
     });
-    let notebook = Uuid::new_v4();
     cx.update_window(window, |_, window, cx| {
         window.render_frame(cx);
-        assert_ne!(
-            window.find("management-capture-devices").disabled(),
-            Some(true)
-        );
-        window.click("management-capture-devices", cx);
+        assert!(window.try_find("management-capture-devices").is_none());
+        click_tab(window, anynote_core::tr!("management.capture_devices"), cx);
         window.render_frame(cx);
-        assert_eq!(window.find("management-pair-device").disabled(), Some(true));
-        view.update(cx, |view, cx| {
-            view.devices
-                .as_ref()
-                .unwrap()
-                .notebooks
-                .update(cx, |state, cx| {
-                    state.set_items(
-                        vec![Notebook(Book::new(notebook, "Research".into()))],
-                        window,
-                        cx,
-                    );
-                });
-            cx.notify();
-        });
-        window.render_frame(cx);
-        window.click("management-capture-notebook", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(window, |_, window, cx| {
-        window.render_frame(cx);
-        assert_eq!(
-            window.find("management-capture-notebook").expanded(),
-            Some(true)
-        );
-        window.press("down", cx);
-        window.render_frame(cx);
-        window.press("enter", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(window, |_, window, cx| {
-        window.render_frame(cx);
-        assert_eq!(
-            view.read(cx)
-                .devices
-                .as_ref()
-                .unwrap()
-                .notebooks
-                .read(cx)
-                .selected_value(),
-            Some(&notebook)
-        );
+        assert!(view.read(cx).page == Page::Devices);
+        assert!(window.try_find("management-capture-notebook").is_none());
+        assert!(window.try_find("management-devices-back").is_none());
         assert_ne!(window.find("management-pair-device").disabled(), Some(true));
         window.click("management-pair-device", cx);
         assert!(!view.read(cx).error.is_empty());
@@ -112,15 +75,6 @@ fn capture_entry_selection_pairing_copy_and_return(cx: &mut TestAppContext) {
             cx.read_from_clipboard().unwrap().text().unwrap(),
             "a".repeat(64)
         );
-        window.click("management-capture-notebook", cx);
-        window.press("down", cx);
-        window.press("enter", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(window, |_, window, cx| {
-        window.render_frame(cx);
-        assert!(window.try_find("management-copy-pairing").is_none());
         view.update(cx, |view, cx| {
             pairing_result(view, TaskStatus::Failed);
             cx.notify();
@@ -134,19 +88,19 @@ fn capture_entry_selection_pairing_copy_and_return(cx: &mut TestAppContext) {
                 .unwrap()
                 .contains("配对失败")
         );
-        window.click("management-devices-back", cx);
+        click_tab(window, anynote_core::tr!("management.local_backup"), cx);
         window.render_frame(cx);
-        assert!(view.read(cx).page == Page::Cloud);
-        assert!(view.read(cx).devices.is_none());
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(window, |_, window, cx| {
+        assert!(view.read(cx).page == Page::Local);
+        click_tab(window, anynote_core::tr!("management.capture_devices"), cx);
         window.render_frame(cx);
-        assert_eq!(
-            window.find("management-capture-devices").focused(),
-            Some(true)
-        );
+        assert!(view.read(cx).page == Page::Devices);
+        assert!(window.try_find("management-copy-pairing").is_none());
+        view.update(cx, |view, cx| {
+            assert!(
+                !view.back(window, cx),
+                "Escape should close the dialog from a tab"
+            );
+        });
     })
     .unwrap();
 }
@@ -167,8 +121,11 @@ fn capture_controls_guard_busy_state_and_revoke_requires_confirmation(cx: &mut T
             cx.notify();
         });
         window.render_frame(cx);
+        click_tab(window, anynote_core::tr!("management.capture_devices"), cx);
+        window.render_frame(cx);
+        assert_eq!(window.find("management-pair-device").disabled(), Some(true));
         assert_eq!(
-            window.find("management-capture-devices").disabled(),
+            window.find("management-refresh-devices").disabled(),
             Some(true)
         );
         view.update(cx, |view, cx| {
@@ -176,7 +133,7 @@ fn capture_controls_guard_busy_state_and_revoke_requires_confirmation(cx: &mut T
             cx.notify();
         });
         window.render_frame(cx);
-        window.click("management-capture-devices", cx);
+        window.click("management-refresh-devices", cx);
         let revoke = Operation::RevokeDevice {
             connection: view.read(cx).devices.as_ref().unwrap().connection.clone(),
             device: Uuid::new_v4().to_string(),
@@ -202,6 +159,11 @@ fn capture_controls_guard_busy_state_and_revoke_requires_confirmation(cx: &mut T
             cx.notify();
         });
         window.render_frame(cx);
+        assert!(window.try_find("management-report-status").is_none());
+        assert_eq!(
+            window.find("management-report-summary").label(),
+            Some("1 台采集设备")
+        );
         window.click(SharedString::from(button.clone()), cx);
         window.render_frame(cx);
         assert!(view.read(cx).confirmation.is_some());

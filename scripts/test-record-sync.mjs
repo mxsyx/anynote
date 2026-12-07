@@ -328,12 +328,7 @@ try {
       }),
       env,
     );
-  const pairing = await (
-    await send("/v1/pairings", "POST", {
-      notebookId: notebook,
-      lineageId: notebook,
-    })
-  ).json();
+  const pairing = await (await send("/v1/pairings", "POST", {})).json();
   const device = await (
     await send("/v1/pairings/redeem", "POST", { code: pairing.code }, "none")
   ).json();

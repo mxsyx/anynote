@@ -8,32 +8,16 @@ export function statusBadge(label, state) {
   return badge;
 }
 
-export function mediaRow(item, missing = false, thumbnail) {
-  const row = document.createElement("li");
-  row.className = "media-row";
-  const name = document.createElement("span");
-  name.className = "media-name";
-  name.textContent = item.name;
-  const error = item.error || item.reason;
-  if (error) {
-    const reason = document.createElement("small");
-    reason.textContent = error;
-    name.append(reason);
-  }
-  const state = missing ? "missing" : item.status;
-  const label =
-    {
-      saved: "已保存",
-      downloading: "下载中",
-      failed: "下载失败",
-      missing: "未转换",
-    }[state] || "待下载";
+export function mediaTile(item, thumbnail) {
+  const tile = document.createElement("li");
+  tile.className = "media-tile";
+  tile.setAttribute("aria-label", item.name);
   const preview = icon("image");
-  row.append(preview, name, statusBadge(label, state || "pending"));
+  tile.append(preview);
   if (thumbnail)
     void thumbnail
       .then((url) => {
-        if (!url || !row.isConnected) return;
+        if (!url || !tile.isConnected) return;
         const image = document.createElement("img");
         image.className = "media-thumbnail";
         image.alt = "";
@@ -42,7 +26,7 @@ export function mediaRow(item, missing = false, thumbnail) {
         preview.replaceWith(image);
       })
       .catch(() => {});
-  return row;
+  return tile;
 }
 
 export function bindTabs(tabs, onChange) {

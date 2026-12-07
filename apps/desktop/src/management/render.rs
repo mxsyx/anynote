@@ -51,15 +51,20 @@ impl ManagementView {
                     | Operation::ResolveSync { .. }
             )
         );
-        view = view.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(job.title().to_owned())
-                .child(status_tag(status)),
-        );
-        if status.is_active() || job.report().progress().is_some() {
+        let listing_devices = matches!(job.operation(), Some(Operation::Devices { .. }));
+        if !listing_devices {
+            view = view.child(
+                div()
+                    .id("management-report-status")
+                    .test_support()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(job.title().to_owned())
+                    .child(status_tag(status)),
+            );
+        }
+        if !listing_devices && (status.is_active() || job.report().progress().is_some()) {
             let value = job.report().progress().map(|(done, total)| {
                 if total == 0 {
                     0.
@@ -283,9 +288,6 @@ impl Render for ManagementView {
         if self.confirmation.is_some() {
             return self.confirmation_view(window, cx);
         }
-        if self.page == Page::Devices {
-            return self.devices_view(window, cx);
-        }
         let tabs = [
             (
                 "local",
@@ -296,6 +298,11 @@ impl Render for ManagementView {
                 "cloud",
                 anynote_core::tr!("management.cloud_backup"),
                 Page::Cloud,
+            ),
+            (
+                "devices",
+                anynote_core::tr!("management.capture_devices"),
+                Page::Devices,
             ),
         ];
         let navigation = gpui_kit::component::tab::TabBar::new("management-tabs")
@@ -315,13 +322,18 @@ impl Render for ManagementView {
             .on_click(cx.listener(move |this, index: &usize, window, cx| {
                 this.page = tabs[*index].2;
                 this.selected_target = None;
+                this.selected = None;
+                this.error.clear();
+                if this.page == Page::Devices {
+                    this.refresh_devices(window, cx);
+                }
                 this.refresh(window, cx);
                 cx.notify();
             }));
         let page = match self.page {
             Page::Local => self.targets_view(false, window, cx).into_any_element(),
             Page::Cloud => self.targets_view(true, window, cx).into_any_element(),
-            Page::Devices => unreachable!(),
+            Page::Devices => self.devices_view(cx).into_any_element(),
         };
         self.surface(
             anynote_core::tr!("workspace.backup_and_restore"),

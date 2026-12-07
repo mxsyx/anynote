@@ -90,7 +90,7 @@ pnpm install --frozen-lockfile
 pnpm run cloud:deploy
 ```
 
-For a custom deployment, keep passing the same `--name`. The script uses the saved account and token, looks up and reuses resources with the same name, applies new database migrations, and then deploys the Worker. Retry failures with the same command. Missing resources are recreated, but deleted data is not restored. This version retains only the final schema in `migrations/0001.sql` and provides no legacy data compatibility or upgrade migration. Create a fresh D1 database and R2 bucket (or clear and recreate them yourself), then deploy matching Worker and desktop versions. Updating only the Worker does not recreate old tables.
+For a custom deployment, keep passing the same `--name`. The script uses the saved account and token, looks up and reuses resources with the same name, applies new database migrations, and then deploys the Worker. Retry failures with the same command. Missing resources are recreated, but deleted data is not restored. Only `migrations/0001.sql` is retained. It initializes a fresh database with the final schema, including service-wide capture authorization; it does not upgrade existing schemas. Deploy matching Worker, desktop, and extension versions against a database initialized with this schema. Updating only the Worker does not change existing tables.
 
 Use matching Worker and client versions. Check actual bidirectional synchronization again after deployment. Rolling back Worker code does not undo database migrations; roll back code only after confirming that the new schema is compatible with the old code.
 
@@ -145,7 +145,7 @@ Each record is limited to 1 MiB and each control request to 5 MiB; the client st
 
 The browser extension uses `browse-sync-v1` to read current synchronized records, without a separate backup publication step. Capture receipts are acknowledged with the note sync commit; only synchronized capture copies can be cleaned up.
 
-Use matching Worker, desktop, and browser extension versions. D1 migrations retain only `0001.sql`, which directly creates the final tables for sync, capture, and attachment storage. It includes neither old backup tables nor historical data conversion. This file initializes new databases and cannot serve as an incremental upgrade for old databases. The `sync-v1` Durable Object migration in the configuration retires the old backup maintenance coordinator.
+Use matching Worker, desktop, and browser extension versions. `0001.sql` is the only D1 migration and directly creates the final tables and indexes for sync, capture, and attachment storage. It contains no incremental schema changes or historical data conversion. The `sync-v1` Durable Object migration in the configuration retires the old backup maintenance coordinator.
 
 ### Notes and Sync API
 

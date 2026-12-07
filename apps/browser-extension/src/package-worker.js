@@ -1,16 +1,16 @@
 import { writeCapture } from "@anynote/capture/archive.js";
 import { sha256 } from "@anynote/capture/format.js";
-import { readAsset } from "./store.js";
 
 self.onmessage = async (event) => {
   try {
-    const capture = event.data,
+    const { capture, assets } = event.data,
+      media = new Map(assets),
       parts = [];
     await writeCapture(
       capture,
       async function* (path) {
-        const blob = await readAsset(path);
-        if (!blob) throw Error("本地媒体已丢失，请重新下载");
+        const blob = media.get(path);
+        if (!blob) throw Error("本地媒体已丢失，请重新采集");
         const bytes = new Uint8Array(await blob.arrayBuffer());
         const expected = capture.manifest.assets.find(
           (asset) => asset.path === path,

@@ -78,7 +78,7 @@ struct Server {
     worker: Option<std::thread::JoinHandle<()>>,
 }
 impl Server {
-    fn new(notebook: String) -> Self {
+    fn new() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
@@ -87,7 +87,6 @@ impl Server {
         let requests = Arc::new(Mutex::new(Vec::new()));
         let (d, s, r) = (denied.clone(), stop.clone(), requests.clone());
         let device = id();
-        let lineage = id();
         let worker = std::thread::spawn(move || {
             while !s.load(Ordering::SeqCst) {
                 let Ok((mut stream, _)) = listener.accept() else {
@@ -144,7 +143,7 @@ impl Server {
                     )
                 } else if path == "/v1/devices" {
                     (
-                        json!([{"id":device,"notebookId":notebook,"lineageId":lineage,"expiresAt":2000000000000u64,"revoked":0}]),
+                        json!([{"id":device,"expiresAt":2000000000000u64,"revoked":0}]),
                         "200 OK",
                     )
                 } else if path.starts_with("/v1/devices/") {
@@ -179,7 +178,7 @@ impl Drop for Server {
 #[test]
 fn cloud_adapter_rechecks_device_permissions() {
     let f = Fixture::new();
-    let server = Server::new(id());
+    let server = Server::new();
     let connection = id();
     {
         let state = RuntimeState::open(&f.root.path().join("management")).unwrap();
@@ -254,7 +253,7 @@ fn cloud_adapter_rechecks_device_permissions() {
 #[test]
 fn pairing_result_is_available_in_session_but_not_persisted() {
     let f = Fixture::new();
-    let server = Server::new(f.notebook.clone());
+    let server = Server::new();
     let connection = id();
     let state = RuntimeState::open(&f.root.path().join("management")).unwrap();
     save_recovery_connection(
@@ -270,10 +269,7 @@ fn pairing_result_is_available_in_session_but_not_persisted() {
     )
     .unwrap();
     drop(state);
-    let operation = Operation::PairDevice {
-        connection,
-        notebook: f.notebook.clone(),
-    };
+    let operation = Operation::PairDevice { connection };
     let outcome = f.run(operation.clone(), false);
     assert_eq!(
         outcome.status(),

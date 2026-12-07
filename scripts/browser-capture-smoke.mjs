@@ -56,6 +56,44 @@ try {
     if (m.type() === "error") console.error(m.text());
   });
   await page.goto(`chrome-extension://${id}/index.html`);
+  await page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const request = indexedDB.open("anynote.capture", 1);
+        request.onupgradeneeded = () => {
+          request.result.createObjectStore("capture.tasks", { keyPath: "id" });
+          request.result.createObjectStore("capture.assets");
+        };
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const db = request.result;
+          const transaction = db.transaction(
+            ["capture.tasks", "capture.assets"],
+            "readwrite",
+          );
+          transaction
+            .objectStore("capture.tasks")
+            .put({ id: "legacy", title: "Legacy capture" });
+          transaction
+            .objectStore("capture.assets")
+            .put(new Blob(["old media"]), "old.bin");
+          transaction.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          transaction.onerror = () => reject(transaction.error);
+        };
+      }),
+  );
+  await page.reload();
+  await expect(page.locator("#empty-state")).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(async () =>
+        (await indexedDB.databases()).map((db) => db.name),
+      ),
+    )
+    .toEqual([]);
   await expect(
     page.getByRole("button", { name: "设置", exact: true }),
   ).toBeVisible();
@@ -172,6 +210,12 @@ try {
   });
   await page.setViewportSize({ width: 440, height: 980 });
   await page.reload();
+  await expect(page.locator("#empty-state")).toBeVisible();
+  await worker.evaluate(async (input) => {
+    await chrome.storage.session.set({
+      "capture.pending": { ...input, id: crypto.randomUUID() },
+    });
+  }, selection);
   await expect(page.locator("#title")).toHaveValue("网页采集验收");
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await expect(page.locator("#capture-page")).toBeHidden();
@@ -209,7 +253,7 @@ try {
     /image_group|[\uE200-\uE202]/,
   );
   await expect(page.locator("#body")).toHaveValue(/!\[Fixture image\]/);
-  await expect(page.locator("#media")).toContainText("已保存");
+  await expect(page.locator(".media-thumbnail")).toHaveCount(1);
   await expect
     .poll(() =>
       page
@@ -226,7 +270,7 @@ try {
         ),
     )
     .toBe(true);
-  await expect(page.locator("#download")).toBeDisabled();
+  await expect(page.locator("#download, #tasks, #delete-task")).toHaveCount(0);
   await page.screenshot({ path: join(output, "automatic-media.png") });
   const richDownload = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出 .anyclip" }).click();
@@ -269,10 +313,28 @@ try {
     },
   );
   await expect(page.locator("#title")).toHaveValue("Synthetic API history");
-  await expect(page.locator("#media")).toContainText("真实媒体占位测试");
+  await expect(
+    page.locator('#media [aria-label="真实媒体占位测试"]'),
+  ).toHaveCount(1);
   await expect(
     page.locator("#allow-missing, #capture-status, #capture-target"),
   ).toHaveCount(0);
+  await expect(page.locator("#media")).toHaveText("");
+  const grid = await page.locator("#media").evaluate((element) => {
+    const style = getComputedStyle(element);
+    const tiles = [...element.children].map((tile) =>
+      tile.getBoundingClientRect(),
+    );
+    return {
+      display: style.display,
+      columns: style.gridTemplateColumns.split(" ").length,
+      square: tiles.every((tile) => Math.abs(tile.width - tile.height) < 1),
+      sameRow: tiles.length > 1 && tiles[0].top === tiles[1].top,
+    };
+  });
+  assert.equal(grid.display, "grid");
+  assert.ok(grid.columns > 1 && grid.square && grid.sameRow);
+  await page.screenshot({ path: join(output, "media-grid.png") });
   const partialDownload = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出 .anyclip" }).click();
   await (await partialDownload).saveAs(join(output, "partial.anyclip"));
@@ -290,21 +352,12 @@ try {
     fullPage: true,
   });
   await page.goto(`chrome-extension://${id}/index.html#settings`);
+  await page.reload();
   await expect(page.locator("#settings-page")).toBeVisible();
   await expect(page.locator("#capture-page")).toBeHidden();
   await page.getByRole("button", { name: "返回采集" }).click();
-  await expect(page.locator("#title")).toHaveValue("Synthetic API history");
-  await expect
-    .poll(() =>
-      page
-        .locator(".media-thumbnail")
-        .evaluateAll(
-          (images) =>
-            images.length === 1 &&
-            images.every((img) => img.complete && img.naturalWidth > 0),
-        ),
-    )
-    .toBe(true);
+  await expect(page.locator("#empty-state")).toBeVisible();
+  await expect(page.locator(".media-thumbnail")).toHaveCount(0);
   // Queue a capture while the preceding automatic download is still pending.
   let releaseImage;
   const imageGate = new Promise((resolve) => {
@@ -356,7 +409,7 @@ try {
   });
   await expect(page.locator("#title")).toHaveValue("Middle capture");
   await expect(page.locator("#export")).toBeEnabled();
-  await expect(page.locator("#media")).toContainText("图片格式暂不支持");
+  await expect(page.locator("#media .media-tile")).toHaveCount(1);
   const failedDownload = page.waitForEvent("download");
   await page.locator("#export").click();
   const failedFile = join(output, "failed-media.anyclip");
@@ -367,33 +420,63 @@ try {
   );
   assert.equal(failedManifest.complete, false);
   assert.match(failedManifest.missing[0].reason, /图片格式暂不支持/);
-  assert.deepEqual(
-    (
-      await page
-        .locator("#tasks option")
-        .evaluateAll((options) => options.map((option) => option.value))
-    ).slice(0, 3),
-    ["a-newer", "m-middle", "z-older"],
-  );
+  await expect(page.locator("#tasks, #delete-task")).toHaveCount(0);
   await page.reload();
-  await expect(page.locator("#title")).toHaveValue("Newer capture");
-  page.once("dialog", (dialog) => dialog.accept());
-  await page.locator("#delete-task").click();
-  await expect(page.locator("#title")).toHaveValue("Middle capture");
+  await expect(page.locator("#empty-state")).toBeVisible();
+  await expect(page.locator("#capture")).toBeHidden();
+  assert.deepEqual(
+    await page.evaluate(async () =>
+      (await indexedDB.databases()).map((db) => db.name),
+    ),
+    [],
+  );
+  let releaseInterruptedImage;
+  const interruptedImage = new Promise((resolve) => {
+    releaseInterruptedImage = resolve;
+  });
+  await page.route(
+    "https://images.example.com/interrupted.png",
+    async (route) => {
+      await interruptedImage;
+      await imageResponse(route).catch(() => {});
+    },
+  );
+  await capture({
+    id: "interrupted-capture",
+    title: "Interrupted capture",
+    capturedAt: new Date().toISOString(),
+    body: "![Interrupted](https://images.example.com/interrupted.png)",
+  });
+  await expect(page.locator("#title")).toHaveValue("Interrupted capture");
+  await expect(page.locator("#export")).toBeDisabled();
+  await page.reload();
+  releaseInterruptedImage();
+  await expect(page.locator("#empty-state")).toBeVisible();
+  await expect(page.locator("#capture")).toBeHidden();
+  await capture({
+    id: "fresh-capture",
+    title: "Fresh capture",
+    capturedAt: new Date().toISOString(),
+    body: "Fresh body",
+  });
+  await expect(page.locator("#title")).toHaveValue("Fresh capture");
   await expect(page.locator("#export")).toBeEnabled();
-  await page.selectOption("#tasks", "z-older");
-  await expect(page.locator("#media")).toContainText("已保存");
   await expect
     .poll(() =>
-      page
-        .locator(".media-thumbnail")
-        .evaluateAll(
-          (images) =>
-            images.length === 1 &&
-            images.every((img) => img.complete && img.naturalWidth > 0),
-        ),
+      worker.evaluate(
+        async () =>
+          (await chrome.storage.session.get("capture.pending"))[
+            "capture.pending"
+          ] ?? null,
+      ),
     )
-    .toBe(true);
+    .toBe(null);
+  await page.close();
+  const reopened = await browser.newPage();
+  await reopened.goto(`chrome-extension://${id}/index.html`);
+  await expect(reopened.locator("#empty-state")).toBeVisible();
+  await expect(reopened.locator("#capture")).toBeHidden();
+  await reopened.close();
   assert.deepEqual(errors, []);
   writeFileSync(
     join(output, "result.json"),
@@ -406,12 +489,12 @@ try {
           "selection Range conversion",
           "ChatGPT API fixture and selected branch (not live verification)",
           "archive download",
-          "persistent draft",
+          "temporary capture cleared on reload and panel close",
           "settings navigation preserves capture and connection form",
           "automatic ChatGPT button after navigation and reload; real capture message flow",
           "rendered image group mapping, image download bytes, inline card and complete rich archive",
           "automatic image downloads and local thumbnails; missing content exports without consent toggle",
-          "captures queued during download; records ordered by capture time; latest selected on reload and deletion",
+          "captures queued during download; new capture replaces previous content without persistent records",
           "unsupported image retains missing reason in export",
           "no horizontal overflow",
           "no page errors",
