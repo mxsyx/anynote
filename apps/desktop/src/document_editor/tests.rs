@@ -3529,40 +3529,47 @@ mod ui {
 
     #[gpui_kit::test]
     fn table_horizontal_scroll_is_shared_and_does_not_move_document(cx: &mut TestAppContext) {
-        let (window, editor) = open(
-            cx,
-            "| a | b | c | d | e | f |\n|---|---|---|---|---|---|\n| g | h | i | j | k | l |\n\nend",
-        );
-        cx.update_window(window, |_, window, cx| {
-            window.render_frame(cx);
-            let keys = editor.read(cx).keys.clone();
-            let top = editor.read(cx).layout.logical_scroll_top();
-            let before = editor.read(cx).geometry.borrow().leaves[&keys[0]]
-                .bounds()
-                .left();
-            window.dispatch_event(
-                gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
-                    position: window.find(("table-scroll", keys[0])).bounds().center(),
-                    delta: ScrollDelta::Pixels(point(px(0.), px(-240.))),
-                    modifiers: gpui_kit::Modifiers {
-                        shift: true,
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                }),
-                cx,
+        for delta in [
+            ScrollDelta::Lines(point(0., -9.)),
+            ScrollDelta::Pixels(point(px(0.), px(-240.))),
+            ScrollDelta::Pixels(point(px(-240.), px(0.))),
+        ] {
+            let tail = "\n\nparagraph".repeat(50);
+            let source = format!(
+                "| a | b | c | d | e | f |\n|---|---|---|---|---|---|\n| g | h | i | j | k | l |{tail}"
             );
-            window.render_frame(cx);
-            let view = editor.read(cx);
-            assert_eq!(view.layout.logical_scroll_top(), top);
-            assert!(view.table_scroll.values().next().unwrap().offset().x < px(-100.));
-            let geometry = view.geometry.borrow();
-            let header = geometry.leaves[&keys[0]].bounds().left();
-            let body = geometry.leaves[&keys[6]].bounds().left();
-            assert!(header < before - px(100.));
-            assert!((header - body).abs() < px(1.));
-        })
-        .unwrap();
+            let (window, editor) = open(cx, &source);
+            cx.update_window(window, |_, window, cx| {
+                window.render_frame(cx);
+                let keys = editor.read(cx).keys.clone();
+                let top = editor.read(cx).layout.logical_scroll_top();
+                let before = editor.read(cx).geometry.borrow().leaves[&keys[0]]
+                    .bounds()
+                    .left();
+                window.dispatch_event(
+                    gpui_kit::PlatformInput::Scroll(gpui_kit::ScrollEvent {
+                        position: window.find(("table-scroll", keys[0])).bounds().center(),
+                        delta,
+                        modifiers: gpui_kit::Modifiers {
+                            shift: true,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                window.render_frame(cx);
+                let view = editor.read(cx);
+                assert_eq!(view.layout.logical_scroll_top(), top);
+                assert!(view.table_scroll.values().next().unwrap().offset().x < px(-100.));
+                let geometry = view.geometry.borrow();
+                let header = geometry.leaves[&keys[0]].bounds().left();
+                let body = geometry.leaves[&keys[6]].bounds().left();
+                assert!(header < before - px(100.));
+                assert!((header - body).abs() < px(1.));
+            })
+            .unwrap();
+        }
     }
 
     #[gpui_kit::test]
@@ -3583,7 +3590,10 @@ mod ui {
                 let top = editor.read(cx).layout.logical_scroll_top();
                 window.scroll(("table-scroll", key), delta, cx);
                 let view = editor.read(cx);
-                assert_eq!(view.table_scroll.values().next().unwrap().offset().x, px(0.));
+                assert_eq!(
+                    view.table_scroll.values().next().unwrap().offset().x,
+                    px(0.)
+                );
                 assert_ne!(view.layout.logical_scroll_top(), top);
             })
             .unwrap();

@@ -1901,7 +1901,7 @@ fn context_menus_import_into_folder_and_export_note(cx: &mut TestAppContext) {
                 .is_some()
         });
         cx.update_window(window, |_, w, cx| {
-            assert!(w.try_find_by_label("导出 Markdown（ZIP）…").is_none());
+            assert!(w.try_find_by_label("导出").is_none());
             let point = w
                 .within("popup-menu")
                 .find_by_label("导入笔记…")
@@ -1965,16 +1965,14 @@ fn context_menus_import_into_folder_and_export_note(cx: &mut TestAppContext) {
         w.right_click(other_row.clone(), cx);
     })
     .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find_by_label("导出 Markdown（ZIP）…").is_some()
-    });
+    spin(cx, window, |w, _| w.try_find_by_label("导出").is_some());
     cx.update_window(window, |_, w, cx| {
         assert!(
             w.within("popup-menu")
                 .try_find_by_label("导入笔记…")
                 .is_none()
         );
-        click_label(w, "导出 Markdown（ZIP）…", cx);
+        click_label(w, "导出", cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -1983,13 +1981,9 @@ fn context_menus_import_into_folder_and_export_note(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update_window(window, |_, w, cx| w.right_click(other_row.clone(), cx))
         .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find_by_label("导出 Markdown（ZIP）…").is_some()
-    });
-    cx.update_window(window, |_, w, cx| {
-        click_label(w, "导出 Markdown（ZIP）…", cx)
-    })
-    .unwrap();
+    spin(cx, window, |w, _| w.try_find_by_label("导出").is_some());
+    cx.update_window(window, |_, w, cx| click_label(w, "导出", cx))
+        .unwrap();
     cx.run_until_parked();
     let output = backend.root.join("note.zip");
     cx.simulate_new_path_selection(|_| Some(output.clone()));

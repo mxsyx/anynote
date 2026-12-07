@@ -875,6 +875,17 @@ impl Workspace {
                         }),
                 );
             }
+            let owner_rename = owner.clone();
+            let rename_id = node.id.clone();
+            menu = menu.item(
+                PopupMenuItem::new(anynote_core::tr!("workspace.rename"))
+                    .action(Box::new(RenameSelected))
+                    .on_click(move |_, window, cx| {
+                        let _ = owner_rename.update(cx, |this, cx| {
+                            this.rename_node(rename_id.clone(), window, cx)
+                        });
+                    }),
+            );
             if !node.folder && !node.deleted && node.kind == "markdown" {
                 let owner_export = owner.clone();
                 let node = node.clone();
@@ -888,16 +899,16 @@ impl Workspace {
                         }),
                 );
             }
-            let owner_rename = owner.clone();
-            let rename_id = node.id.clone();
+            let owner_move = owner.clone();
+            let move_node = node.clone();
             menu = menu.item(
-                PopupMenuItem::new(anynote_core::tr!("workspace.rename"))
-                    .action(Box::new(RenameSelected))
-                    .on_click(move |_, window, cx| {
-                        let _ = owner_rename.update(cx, |this, cx| {
-                            this.rename_node(rename_id.clone(), window, cx)
+                PopupMenuItem::new(anynote_core::tr!("workspace.move_to_notebook")).on_click(
+                    move |_, window, cx| {
+                        let _ = owner_move.update(cx, |this, cx| {
+                            this.transfer_dialog(move_node.clone(), window, cx)
                         });
-                    }),
+                    },
+                ),
             );
             let id = node.id.clone();
             let restore = node.deleted;
@@ -914,17 +925,6 @@ impl Workspace {
                         this.trash_node(id.clone(), restore, window, cx);
                     });
                 }),
-            );
-            let owner_move = owner.clone();
-            let node = node.clone();
-            menu = menu.item(
-                PopupMenuItem::new(anynote_core::tr!("workspace.move_to_notebook")).on_click(
-                    move |_, window, cx| {
-                        let _ = owner_move.update(cx, |this, cx| {
-                            this.transfer_dialog(node.clone(), window, cx)
-                        });
-                    },
-                ),
             );
         }
 

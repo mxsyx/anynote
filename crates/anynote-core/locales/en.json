@@ -723,7 +723,7 @@
   "workspace.import.working": "Importing notes",
   "workspace.import.failed_files": "Could not import: {}. Check the files and try again.",
   "workspace.import.menu": "Import notes…",
-  "workspace.export.menu": "Export Markdown (ZIP)…",
+  "workspace.export.menu": "Export",
   "workspace.export.working": "Exporting note",
   "workspace.export.done": "Note exported",
   "workspace.export.failed": "Could not export. Choose an unused filename in a writable folder and try again.",

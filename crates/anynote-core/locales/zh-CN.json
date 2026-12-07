@@ -723,7 +723,7 @@
   "workspace.import.working": "正在导入笔记",
   "workspace.import.failed_files": "无法导入：{}。请检查文件后重试。",
   "workspace.import.menu": "导入笔记…",
-  "workspace.export.menu": "导出 Markdown（ZIP）…",
+  "workspace.export.menu": "导出",
   "workspace.export.working": "正在导出笔记",
   "workspace.export.done": "笔记已导出",
   "workspace.export.failed": "无法导出，请选择可写目录和未使用的文件名后重试。",
