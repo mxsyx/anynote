@@ -257,7 +257,7 @@ fn app_settings_updates_preferences_switches_sections_and_restores_focus(cx: &mu
             w.render_frame(cx);
             assert!(w.try_find("settings-done").is_some());
             if page == "devices" {
-                assert!(w.try_find("management-pair-device").is_some());
+                assert!(w.try_find("management-pair-device").is_none());
                 assert!(w.try_find("management-tabs").is_none());
                 assert!(
                     w.find("settings-nav-devices").bounds().top()

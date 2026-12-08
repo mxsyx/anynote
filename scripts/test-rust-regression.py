@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Protect the acceptance report from false positive gates."""
 import importlib.util
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -45,6 +47,23 @@ class Reporting(unittest.TestCase):
         self.assertEqual(evaluated["cold_cache"]["status"], "not_measured")
         reports[0]["samples"]["input_draw_ms"] = [101] * 100
         self.assertEqual(regression.evaluate_native(reports)["input_p99"]["status"], "failed")
+
+    def test_failed_stage_prints_diagnostics_even_before_long_successful_output(self):
+        with tempfile.TemporaryDirectory(dir=regression.ROOT / "tmp") as directory:
+            output = Path(directory)
+            console = io.StringIO()
+            code = "print('early failure'); print('later success\\n' * 200); raise SystemExit(1)"
+            with contextlib.redirect_stdout(console):
+                result = regression.execute("diagnostics", [sys.executable, "-c", code], output)
+            self.assertEqual(result["status"], "failed")
+            self.assertIn(result["log"], console.getvalue())
+            self.assertIn("early failure", console.getvalue())
+            self.assertEqual(console.getvalue().splitlines().count("later success"), 200)
+            console = io.StringIO()
+            with contextlib.redirect_stdout(console):
+                result = regression.execute("success", [sys.executable, "-c", "print('ok')"], output)
+            self.assertEqual(result["status"], "passed")
+            self.assertEqual(console.getvalue(), "")
 
     def test_observed_forbidden_runtime_fails_and_missing_resources_stay_incomplete(self):
         self.assertEqual(regression.resources([])["status"], "incomplete")
@@ -128,7 +147,8 @@ class Reporting(unittest.TestCase):
         for entry in entries:
             self.assertTrue(entry["remaining"])
             for test in entry["tests"]:
-                self.assertTrue("fn " + test.split("::")[-1] + "(" in sources, f"{entry['id']}: missing test {test}")
+                with self.subTest(invariant=entry["id"], test=test):
+                    self.assertTrue("fn " + test.split("::")[-1] + "(" in sources, f"{entry['id']}: missing test {test}")
 
 
 if __name__ == "__main__":

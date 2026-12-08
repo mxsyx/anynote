@@ -134,6 +134,14 @@ def execute(name, argv, output, timeout=1800, sample=False, tests=False):
     except (OSError, subprocess.SubprocessError) as error:
         result.update(status="failed", error=str(error))
     result["seconds"] = time.monotonic() - start
+    if result["status"] == "failed":
+        print(f"RM31 {name}: failure details ({result['log']})", flush=True)
+        if "error" in result:
+            print(result["error"], flush=True)
+        try:
+            print(log.read_text(errors="replace"), flush=True)
+        except OSError as error:
+            print(f"Unable to read stage log: {error}", flush=True)
     return result
 
 

@@ -76,12 +76,20 @@ fn inline_connection_form_masks_token_and_preserves_draft_across_tabs(cx: &mut T
     });
     cx.update_window(window, |_, w, cx| open_dialog(w, cx))
         .unwrap();
-    spin(cx, window, |w, _| {
-        w.try_find("management-field-1").is_some()
+    spin(cx, window, |w, cx| {
+        if w.try_find("management-field-0").is_none() {
+            return false;
+        }
+        w.click("management-field-0", cx);
+        w.find("management-field-0").focused() == Some(true)
     });
     cx.update_window(window, |_, w, cx| {
-        w.click("management-field-0", cx);
+        assert_eq!(w.find("management-field-0").focused(), Some(true));
         w.input("http://draft.example", cx);
+        assert_eq!(
+            w.find("management-field-0").value(),
+            Some("http://draft.example")
+        );
         w.click("management-field-1", cx);
         w.input("secret-test-token", cx);
         assert_ne!(
@@ -95,9 +103,11 @@ fn inline_connection_form_masks_token_and_preserves_draft_across_tabs(cx: &mut T
         assert!(w.try_find("management-backup-now").is_none());
         assert_eq!(w.find("management-sync-now").disabled(), Some(true));
         assert!(w.try_find("management-capture-devices").is_none());
-        media_ui::click_label(w, anynote_core::tr!("management.capture_devices"), cx);
-        w.render_frame(cx);
-        assert_eq!(w.find("management-pair-device").disabled(), Some(true));
+        assert!(
+            w.find_all_by_label(anynote_core::tr!("management.capture_devices"))
+                .is_empty()
+        );
+        assert!(w.try_find("management-pair-device").is_none());
         media_ui::click_label(w, "本地备份", cx);
         w.render_frame(cx);
         media_ui::click_label(w, anynote_core::tr!("management.cloud_backup"), cx);

@@ -46,7 +46,7 @@
   {
     "id": "INV-07",
     "tests": [
-      "paste_width_reader_rotate_version_and_close_use_production_controls",
+      "image_context_menu_clipboard_download_and_resize_use_production_controls",
       "hundred_document_image_cycles_release_entities"
     ],
     "remaining": "真实照片/峰值显存/所有动画"
@@ -82,7 +82,10 @@
   },
   {
     "id": "INV-13",
-    "tests": ["durable_snapshot_pending_exclusive_lease_and_identity"],
+    "tests": [
+      "synchronized_transfer_lease_is_exclusive_and_scoped_to_notebook",
+      "cloud::session::tests::sync_pending_larger_than_manifest_survives_restart"
+    ],
     "remaining": "真实 Cloudflare/长时老化"
   },
   {
@@ -111,9 +114,7 @@
   },
   {
     "id": "INV-17",
-    "tests": [
-      "browse_tree_pages_are_bounded_and_deleted_ancestors_are_excluded"
-    ],
+    "tests": ["record_restore_and_sync_transactions_preserve_edits_and_cursor"],
     "remaining": "保留端互通单独阶段"
   },
   {
