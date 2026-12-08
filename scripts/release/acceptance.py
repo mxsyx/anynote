@@ -41,7 +41,8 @@ def inventory(root=n.ROOT):
         require(not owner_ids or mode == 'required', 'mapped scope cannot be deferred')
         task_rows.append({'id': boundary['id'], 'title': boundary['title'], 'deferable': mode == 'deferable'})
     inv = read_json(root / INVARIANTS)
-    require(len(inv) == 23 and {x['id'] for x in inv} == {f'INV-{i:02}' for i in range(1, 25) if i != 23}, 'regression inventory incomplete')
+    expected_ids = {f'INV-{i:02}' for i in range(1, 25) if i not in (10, 23)}
+    require(len(inv) == len(expected_ids) and {x['id'] for x in inv} == expected_ids, 'regression inventory incomplete')
     rows = list(areas)
     rows += [{'id': x['id'], 'remaining': x['remaining'], 'tests': x['tests']} for x in inv]
     rows += task_rows

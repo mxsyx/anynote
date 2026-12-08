@@ -65,7 +65,8 @@ class AcceptanceTests(unittest.TestCase):
 
     def test_inventory_covers_every_required_boundary(self):
         rows = a.inventory()
-        self.assertEqual(len([r for r in rows if r['id'].startswith('INV-')]), 23)
+        self.assertEqual({r['id'] for r in rows if r['id'].startswith('INV-')},
+                         {f'INV-{i:02}' for i in range(1, 25) if i not in (10, 23)})
         self.assertEqual(len([r for r in rows if r['id'].startswith('RM')]), 34)
         self.assertEqual(len(rows), len({r['id'] for r in rows}))
         by_id = {r['id']: r for r in rows}
@@ -96,6 +97,21 @@ class AcceptanceTests(unittest.TestCase):
             else:
                 bundle['records'][0]['id'] = 'invented'
             self.assertIn('duplicate, missing or unknown', a.evaluate(bundle, self.root)['errors'][-1])
+
+    def test_invalid_regression_inventory_is_rejected(self):
+        original = a.read_json(n.ROOT / a.INVARIANTS)
+        for change in ('duplicate', 'missing', 'unknown', 'retired'):
+            entries = copy.deepcopy(original)
+            if change == 'duplicate':
+                entries.append(entries[0])
+            elif change == 'missing':
+                entries.pop()
+            else:
+                entries[0]['id'] = 'INV-10' if change == 'retired' else 'INV-99'
+            path = self.write('invariants.json', entries)
+            with self.subTest(change=change), patch.object(a, 'INVARIANTS', str(path)):
+                with self.assertRaisesRegex(ValueError, 'regression inventory incomplete'):
+                    a.inventory()
 
     def test_candidate_hashes_and_identity(self):
         path = self.candidate()
